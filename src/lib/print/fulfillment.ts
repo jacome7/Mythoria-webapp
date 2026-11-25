@@ -98,6 +98,16 @@ function isAdminOrder(order: Order) {
   return Boolean(options && typeof options === 'object' && 'adminPrintOrder' in options);
 }
 
+function requireSquareLuluApproval(order: Order) {
+  if (!isStaffProof(order) && !approvedSquareSupplier()) {
+    throw new PrintError(
+      'square_supplier_not_approved',
+      'Record physical approval for the current Lulu square hardcover product before dispatching customer orders.',
+      409,
+    );
+  }
+}
+
 function renderInput(order: Order) {
   const edition = readSquareEdition(order.request.printingOptions);
   const provider = providerSchema.parse(order.fulfillment.provider);
@@ -707,6 +717,7 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
     if (chosen === 'manual')
       return editableUpdate(order, { ...proofRevisionChanges(order), provider: chosen });
 
+    requireSquareLuluApproval(order);
     const supplier = configuredSquareSupplier();
     if (!supplier)
       throw new PrintError(
@@ -890,6 +901,7 @@ export async function submitPrintOrder(
       'Prepare a new proof for the configured Lulu product.',
     );
   }
+  if (edition) requireSquareLuluApproval(order);
   const shippingAddress = validateLuluShipping(shippingSchema.parse(row.shippingSnapshot));
   if (edition) {
     const context = renderInput(order);

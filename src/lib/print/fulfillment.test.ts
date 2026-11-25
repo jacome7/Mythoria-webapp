@@ -357,10 +357,38 @@ describe('Lulu release safety', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  it('prepares Lulu for an existing manual order even when public square checkout is closed', async () => {
+  it('requires the matching physical approval for square customer conversion and release but permits a staff proof', async () => {
     process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
     process.env.LULU_PREMIUM_SQUARE_POD_PACKAGE_ID = PREMIUM_SQUARE_PACKAGE;
-    delete process.env.PREMIUM_SQUARE_PRINT_APPROVAL;
+    process.env.PREMIUM_SQUARE_PRINT_APPROVAL = 'manual:physical-proof';
+    const paid = squareOrder({ provider: 'manual' });
+    const approval = { confirmationId, confirmedTotalEur: 30, checkedInbox: true, proofVersion: 1 };
+    const actor = 'operator@example.test';
+
+    await expect(revisePrintProof(paid, 'lulu')).rejects.toMatchObject({
+      code: 'square_supplier_not_approved',
+    });
+    await expect(submitPrintOrder(squareOrder(), approval, actor)).rejects.toMatchObject({
+      code: 'square_supplier_not_approved',
+    });
+    expect(mockQuote).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    const staff = squareOrder({ provider: 'manual', copies: 1 });
+    staff.request.printingOptions = {
+      ...(staff.request.printingOptions as object),
+      staffProofRevision: id,
+    };
+    mockCurrentOrder = staff;
+    await expect(revisePrintProof(staff, 'lulu')).resolves.toMatchObject({
+      fulfillment: { provider: 'lulu', status: 'pending', proofVersion: 2 },
+    });
+  });
+
+  it('prepares Lulu for an existing manual order with matching supplier approval', async () => {
+    process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
+    process.env.LULU_PREMIUM_SQUARE_POD_PACKAGE_ID = PREMIUM_SQUARE_PACKAGE;
+    process.env.PREMIUM_SQUARE_PRINT_APPROVAL = 'sandbox:physical-proof';
     const paid = squareOrder({ provider: 'manual' });
     const options = paid.request.printingOptions as { premiumEdition: Record<string, unknown> };
     delete options.premiumEdition.luluEnvironment;
@@ -554,6 +582,8 @@ describe('Lulu release safety', () => {
     'releases a verified %i-page proof once and reconciles an uncertain create before retrying',
     async (pageCount) => {
       process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
+      process.env.LULU_PREMIUM_SQUARE_POD_PACKAGE_ID = PREMIUM_SQUARE_PACKAGE;
+      process.env.PREMIUM_SQUARE_PRINT_APPROVAL = 'sandbox:physical-proof';
       mockSubmit.mockRejectedValueOnce(new Error('Lulu connection lost'));
       const actor = 'operator@example.test';
       const approval = {
