@@ -18,35 +18,57 @@ import {
   preparePrintOrderNow,
   printOrderView,
   queuePrintPreparation,
+  recordPrintProofReply,
   reconcilePrintOrder,
+  refreshPrintShipping,
   reserveManualPrint,
+  resolvePrintProofIssue,
   revisePrintProof,
+  selectPrintShipping,
   setPrintHold,
   submitPrintOrder,
   withPrintTicket,
 } from '@/lib/print/fulfillment';
 import { verifyPrintIdentity } from '@/lib/print/oidc';
-import { createAdminPrintOrder, createStaffPrintProof } from '@/lib/print/staff-proof';
+import { getSupportPrintOrder, supportPrintOrderLookupSchema } from '@/lib/print/purchaser-orders';
+import {
+  createAdminPrintOrder,
+  createStaffPrintProof,
+  findAdminPrintOrderMatches,
+  recoverAdminPrintOrder,
+  recoverLegacyPrintOrderLink,
+} from '@/lib/print/staff-proof';
 
 export const dynamic = 'force-dynamic';
 
 const ticket = z.object({ printRequestId: z.string().uuid(), ticketId: z.string().uuid() });
+const shippingQuoteVersion = z.object({
+  confirmationId: z.uuid(),
+  proofVersion: z.number().int().positive(),
+});
 const commandSchema = z.object({
   actor: z.object({ email: z.string().email().max(255) }),
   operation: z.enum([
     'getConfig',
+    'getSupportPrintOrder',
     'setConfig',
     'hasPaidOrderForStory',
     'getPremiumEdition',
     'getPremiumEditionImage',
     'createStaffProof',
     'createAdminOrder',
+    'recoverAdminOrder',
+    'findAdminOrderMatches',
     'get',
     'select',
     'prepare',
     'hold',
+    'recordProofReply',
+    'resolveProofIssue',
     'clear',
     'revise',
+    'selectShipping',
+    'refreshShipping',
     'submit',
     'reconcile',
     'cancel',
@@ -73,6 +95,9 @@ async function readPremiumEdition(storyId: string) {
 
 async function runCommand({ actor, operation, input }: z.infer<typeof commandSchema>) {
   if (operation === 'getConfig') return getPrintSettings();
+  if (operation === 'getSupportPrintOrder') {
+    return getSupportPrintOrder(supportPrintOrderLookupSchema.parse(input));
+  }
   if (operation === 'getPremiumEdition') {
     const { storyId } = z.object({ storyId: z.uuid().toLowerCase() }).parse(input);
     const book = await readPremiumEdition(storyId);
@@ -110,6 +135,7 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       .object({
         storyId: z.uuid().toLowerCase(),
         revision: z.uuid().toLowerCase(),
+        intentId: z.uuid().toLowerCase().optional(),
         shippingAddress: shippingSchema.extend({ phone_number: z.string().trim().min(1).max(30) }),
       })
       .parse(input);
@@ -125,10 +151,34 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
         orderKind: z.enum(['staff_proof', 'admin_order']),
         provider: providerSchema,
         shippingAddress: shippingSchema.extend({ phone_number: z.string().trim().min(1).max(30) }),
-        legacyTicketId: z.string().uuid().optional(),
+        legacyTicketId: z.uuid().toLowerCase().optional(),
+        intentId: z.uuid().toLowerCase().optional(),
+        revision: z.uuid().toLowerCase().optional(),
+        allowRepeat: z.boolean().optional(),
+        confirmSeparateLegacyShipment: z.boolean().optional(),
       })
       .parse(input);
     return createAdminPrintOrder(values, actor.email);
+  }
+  if (operation === 'recoverAdminOrder') {
+    const { storyId, intentId } = z
+      .object({ storyId: z.uuid().toLowerCase(), intentId: z.uuid().toLowerCase() })
+      .parse(input);
+    return recoverAdminPrintOrder(storyId, intentId, actor.email);
+  }
+  if (operation === 'findAdminOrderMatches') {
+    const { storyId, requestedThrough, revision } = z
+      .object({
+        storyId: z.uuid().toLowerCase(),
+        requestedThrough: z.iso.datetime({ offset: true }).optional(),
+        revision: z.uuid().toLowerCase().optional(),
+      })
+      .parse(input);
+    return findAdminPrintOrderMatches(
+      storyId,
+      requestedThrough ? new Date(requestedThrough) : undefined,
+      revision,
+    );
   }
   if (operation === 'hasPaidOrderForStory') {
     const { storyId, requestedThrough } = z
@@ -143,6 +193,8 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     const values = z
       .object({
         defaultProvider: z.enum(['none', 'lulu']),
+        automaticLuluRelease: z.boolean().optional(),
+        proofReviewHours: z.number().int().min(1).max(168).optional(),
         maxEurPerCopy: z.number().min(0).max(99999999.99),
         hardcoverCredits: z.number().int().positive().max(1000000).nullable().optional(),
       })
@@ -153,7 +205,18 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     );
   }
   const { printRequestId, ticketId } = ticket.parse(input);
-  const order = await withPrintTicket(printRequestId, ticketId);
+  const order = await withPrintTicket(printRequestId, ticketId).catch(async (error: unknown) => {
+    if (
+      operation !== 'get' ||
+      !(error instanceof PrintError) ||
+      error.code !== 'print_ticket_mismatch'
+    ) {
+      throw error;
+    }
+    // The Admin ticket already references this legacy upgrade, but the WebApp may have lost the reply.
+    if (!(await recoverLegacyPrintOrderLink(printRequestId, ticketId, actor.email))) throw error;
+    return withPrintTicket(printRequestId, ticketId);
+  });
 
   switch (operation) {
     case 'get':
@@ -184,8 +247,32 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       const { reason } = z.object({ reason: z.string().trim().min(1).max(800) }).parse(input);
       return printOrderView(await setPrintHold(order, reason));
     }
+    case 'recordProofReply': {
+      const reply = z
+        .object({
+          proofVersion: z.number().int().positive(),
+          senderEmail: z.email().max(255),
+          messageId: z.string().trim().min(1).max(255),
+          receivedAt: z.iso.datetime({ offset: true }),
+          disposition: z.enum(['approval', 'objection', 'cancellation', 'address_correction']),
+        })
+        .parse(input);
+      return recordPrintProofReply(order, reply);
+    }
+    case 'resolveProofIssue': {
+      const { issueId } = z.object({ issueId: z.string().regex(/^[a-f0-9]{64}$/) }).parse(input);
+      return printOrderView(await resolvePrintProofIssue(order, issueId));
+    }
     case 'clear':
       return printOrderView(await setPrintHold(order, null));
+    case 'selectShipping': {
+      const selection = shippingQuoteVersion
+        .extend({ shippingLevel: z.string().trim().min(1).max(80) })
+        .parse(input);
+      return printOrderView(await selectPrintShipping(order, selection));
+    }
+    case 'refreshShipping':
+      return printOrderView(await refreshPrintShipping(order, shippingQuoteVersion.parse(input)));
     case 'submit': {
       const approval = z
         .object({
@@ -204,10 +291,16 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       return printOrderView(await cancelSubmittedLuluOrder(order, reason, actor.email));
     }
     case 'correctShipping': {
-      const { shippingAddress } = z
-        .object({ customerConfirmed: z.literal(true), shippingAddress: shippingSchema })
+      const { shippingAddress, expectedProofVersion } = z
+        .object({
+          customerConfirmed: z.literal(true),
+          shippingAddress: shippingSchema,
+          expectedProofVersion: z.number().int().positive().optional(),
+        })
         .parse(input);
-      return printOrderView(await correctPrintShipping(order, shippingAddress, actor.email));
+      return printOrderView(
+        await correctPrintShipping(order, shippingAddress, actor.email, expectedProofVersion),
+      );
     }
     case 'reserveManual': {
       const approval = z

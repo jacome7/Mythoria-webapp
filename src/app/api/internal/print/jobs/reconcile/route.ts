@@ -4,7 +4,9 @@ import {
   pollLuluCosts,
   pollLuluOrders,
   processPrintProof,
+  releaseDueLuluOrders,
 } from '@/lib/print/fulfillment';
+import { processDuePrintReceipts } from '@/lib/print/order-receipt';
 import { verifyPrintIdentity } from '@/lib/print/oidc';
 
 export const dynamic = 'force-dynamic';
@@ -23,17 +25,22 @@ export async function POST(request: Request) {
       });
       return false;
     });
-  const [orders, polled, costs, webhookEnsured] = await Promise.all([
+  const [orders, polled, costs, webhookEnsured, releases, receipts] = await Promise.all([
     pendingPrintOrders(),
     pollLuluOrders(),
     pollLuluCosts(),
     webhookPromise,
+    releaseDueLuluOrders(),
+    processDuePrintReceipts(),
   ]);
   const results = await Promise.allSettled(orders.map(({ id }) => processPrintProof(id)));
   return Response.json({
     webhookEnsured,
     vendorOrdersScanned: polled.length,
     vendorCostsScanned: costs.length,
+    automaticReleasesScanned: releases.length,
+    printReceiptsScanned: receipts.scanned,
+    printReceiptsDeferred: receipts.deferred,
     scanned: results.length,
     processed: results.filter((result) => result.status === 'fulfilled').length,
   });

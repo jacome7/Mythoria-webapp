@@ -3,6 +3,7 @@
 const mockSubmit = jest.fn();
 const mockQuote = jest.fn();
 const mockWrite = jest.fn();
+const mockWriteWhere = jest.fn();
 const mockFind = jest.fn();
 const mockCancel = jest.fn();
 const mockGetJob = jest.fn();
@@ -16,8 +17,14 @@ const mockValidateDetailed = jest.fn();
 const mockVerifyProof = jest.fn();
 const mockEnsureAvailable = jest.fn();
 const mockReadBookManifest = jest.fn();
+const mockHasPurchaserPrintPayment = jest.fn();
+const mockPurchaserDelivery = jest.fn();
 let mockCeiling = '20';
+let mockAutomatic = false;
+let mockProvider = 'lulu';
+let mockProofReviewHours = 24;
 let mockCurrentOrder: ReturnType<typeof order> | undefined;
+let mockReleaseCandidates: (() => ReturnType<typeof order>[]) | undefined;
 let mockPublishedStory: unknown;
 let mockDispatchOptions: unknown;
 
@@ -26,8 +33,9 @@ function mockWriter() {
     set: (values: object) => {
       mockWrite(values);
       return {
-        where: () => ({
+        where: (condition: unknown) => ({
           returning: async () => {
+            if (mockWriteWhere(condition) === false) return [];
             if (mockCurrentOrder)
               mockCurrentOrder.fulfillment = { ...mockCurrentOrder.fulfillment, ...values };
             return [mockCurrentOrder?.fulfillment ?? { ...fulfillment, ...values }];
@@ -48,7 +56,8 @@ jest.mock('@/db', () => ({
           where: () => {
             if (selection?.countries) throw new Error('Unexpected order lookup');
             mockReadOrder();
-            return [mockCurrentOrder];
+            const limit = () => mockReleaseCandidates?.() ?? [];
+            return Object.assign([mockCurrentOrder], { limit, orderBy: () => ({ limit }) });
           },
         }),
       }),
@@ -71,8 +80,12 @@ jest.mock('@/db', () => ({
             : mockWriter(),
         select: (selection?: { conflictingPrintRequestId?: unknown }) => ({
           from: (table: object) => ({
-            where: () => ({
-              for: async () => (table === stories ? [mockPublishedStory] : [{ max: mockCeiling }]),
+            where: (condition: unknown) => ({
+              for: async (lock: unknown) => {
+                if (table === authors) return mockPurchaserDelivery(condition, lock) ?? [];
+                if (table === stories) return [mockPublishedStory];
+                return [{ max: mockCeiling, provider: mockProvider, automatic: mockAutomatic }];
+              },
               limit: () => {
                 if (!selection?.conflictingPrintRequestId) throw new Error('Unexpected lookup');
                 return mockOrderNumberLookup();
@@ -84,11 +97,19 @@ jest.mock('@/db', () => ({
   },
 }));
 jest.mock('./checkout', () => ({
-  getPrintSettings: async () => ({ maxEurPerCopy: Number(mockCeiling) }),
+  getPrintSettings: async () => ({
+    maxEurPerCopy: Number(mockCeiling),
+    proofReviewHours: mockProofReviewHours,
+    automaticLuluRelease: mockProvider === 'lulu' && mockAutomatic,
+  }),
+}));
+jest.mock('./purchaser-orders', () => ({
+  hasPurchaserPrintPayment: (...args: unknown[]) => mockHasPurchaserPrintPayment(...args),
 }));
 jest.mock('@/lib/lulu/client', () => ({
   luluConfigured: () => true,
   submitLuluJob: (...args: unknown[]) => mockSubmit(...args),
+  LuluAuthenticationError: jest.requireActual('@/lib/lulu/client').LuluAuthenticationError,
   LuluHttpError: class extends Error {
     constructor(
       public status: number,
@@ -105,7 +126,7 @@ jest.mock('@/lib/lulu/client', () => ({
       super(code);
     }
   },
-  quoteLuluOrder: (...args: unknown[]) => mockQuote(...args),
+  quoteLuluOrderOptions: (...args: unknown[]) => mockQuote(...args),
   findLuluJob: (...args: unknown[]) => mockFind(...args),
   getLuluJob: (...args: unknown[]) => mockGetJob(...args),
   getLuluJobCosts: (...args: unknown[]) => mockGetJobCosts(...args),
@@ -130,26 +151,42 @@ jest.mock('@/lib/premium-children-book/storage', () => ({
   loadPublishedPremiumBook: (...args: unknown[]) => mockReadBookManifest(...args),
 }));
 
-import { printRequests, stories } from '@/db/schema';
-import { LuluHttpError } from '@/lib/lulu/client';
+import { authors, printRequests, stories } from '@/db/schema';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { LuluAuthenticationError, LuluHttpError } from '@/lib/lulu/client';
 import { LULU_SKUS } from '@/lib/lulu/products';
 import { PREMIUM_SQUARE_PACKAGE } from './premium-edition';
+import { LuluAddressReviewError } from '@/lib/lulu/address-review';
 import {
   cancelSubmittedLuluOrder,
   correctSquareEdition,
+  correctPrintShipping,
   preparePrintOrderNow,
   printOrderView,
   processPrintProof,
+  queuePrintPreparation,
+  recordPrintProofReply,
+  recordPurchaserPrintProofDecision,
   reconcileLuluWebhook,
   reconcilePrintOrder,
+  refreshPrintShipping,
+  releaseApprovedLuluOrder,
+  releaseDueLuluOrders,
   reserveManualPrint,
   revisePrintProof,
+  selectPrintShipping,
+  setPrintHold,
   submitPrintOrder,
 } from './fulfillment';
+import type { PrintQuote } from './contracts';
+import type { CompletedProof } from './proof-validation';
+import { getPrintProofReview, proofReviewIdentity } from './proof-review';
 
 const id = '32c3cb83-00c2-4933-972b-916ec8065f18';
 const orderNumber = '32C3CB83';
 const confirmationId = 'b53517fe-a406-493b-bda7-9cad123bd371';
+const approval = { confirmationId, confirmedTotalEur: 30, proofVersion: 1, checkedInbox: true };
+const express = { shippingLevel: 'EXPRESS', totalEur: 30 };
 const proofFile = { bucket: 'b', object: 'o', generation: '1', sha256: 'a'.repeat(64), size: 55 };
 const proof = {
   interior: proofFile,
@@ -157,6 +194,7 @@ const proof = {
   pageCount: 48,
   qaPassed: true,
   qaCriticalCount: 0,
+  issues: [],
 };
 const shippingSnapshot = {
   name: 'Receiver',
@@ -194,32 +232,44 @@ const fulfillment = {
   proofSentAt: new Date(),
   proofVersion: 1,
   creditsSpent: 0,
-  proof,
+  proof: {
+    ...proof,
+    podPackageId: LULU_SKUS.paperback,
+    interiorValidationId: '111',
+    coverValidationId: '222',
+    sourcePageCount: 48,
+    normalizedPageCount: 48,
+    addedBlankPages: 0,
+    coverDimensions: { width: 868, height: 613 },
+  },
   copies: 2,
   runId: id,
-  holdReason: null,
+  holdReason: null as string | null,
   updatedAt: new Date(),
   vendor: null,
   luluExternalId: null as string | null,
   quote: {
     confirmationId,
     podPackageId: LULU_SKUS.paperback as string,
-    shippingLevel: 'EXPRESS',
-    totalEur: 30,
+    ...express,
     perCopyEur: 15,
-  },
+    options: [{ ...express, perCopyEur: 15 }],
+    cheapestShippingLevel: express.shippingLevel,
+  } as PrintQuote,
   shippingSnapshot,
   emailVariables,
 };
 
-function order(overrides: Partial<typeof fulfillment> = {}) {
+type FulfillmentOverrides = Partial<Omit<typeof fulfillment, 'proof'> & { proof: CompletedProof }>;
+
+function order(overrides: FulfillmentOverrides = {}) {
   return {
     fulfillment: { ...fulfillment, ...overrides },
     request: { id, storyId: id },
   } as unknown as Parameters<typeof submitPrintOrder>[0];
 }
 
-function squareOrder(overrides: Partial<typeof fulfillment> = {}, pageCount = 32) {
+function squareOrder(overrides: FulfillmentOverrides = {}, pageCount = 32) {
   const value = order({
     binding: 'hardcover',
     proof: {
@@ -233,7 +283,7 @@ function squareOrder(overrides: Partial<typeof fulfillment> = {}, pageCount = 32
         normalizedPageCount: pageCount,
         addedBlankPages: 0,
         coverDimensions: { width: 1368, height: 738 },
-        squareLuluValidated: true,
+        squareLuluValidated: true as const,
       },
     },
     quote: { ...fulfillment.quote, podPackageId: PREMIUM_SQUARE_PACKAGE },
@@ -262,9 +312,211 @@ function squareOrder(overrides: Partial<typeof fulfillment> = {}, pageCount = 32
   return value;
 }
 
+describe('Print inbox evidence', () => {
+  const purchasedAt = new Date('2026-11-21T11:00:00Z');
+  const proofSentAt = new Date('2026-11-21T13:00:00Z');
+  const reply = {
+    proofVersion: 1,
+    senderEmail: 'Owner@Example.test',
+    messageId: 'message-1',
+    receivedAt: '2026-11-21T14:00:00Z',
+    disposition: 'objection' as const,
+  };
+
+  function paidOrder(overrides: FulfillmentOverrides = {}) {
+    const paid = order({ creditsSpent: 10, proofSentAt, ...overrides });
+    paid.request.authorId = id;
+    paid.request.status = 'requested';
+    paid.request.requestedAt = purchasedAt;
+    paid.fulfillment.authorId = id;
+    paid.fulfillment.ticketId = id;
+    return paid;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockWriteWhere.mockReset();
+    mockHasPurchaserPrintPayment.mockReset().mockResolvedValue(true);
+    mockPurchaserDelivery.mockReset();
+    mockOrderNumberLookup.mockResolvedValue([]);
+    mockCurrentOrder = paidOrder();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('places an objection hold and rejects release of the current proof', async () => {
+    const current = mockCurrentOrder!;
+    await expect(recordPrintProofReply(current, reply)).resolves.toEqual({
+      outcome: 'hold_applied',
+      proofVersion: 1,
+    });
+    expect(mockHasPurchaserPrintPayment).toHaveBeenCalledWith(id, id);
+    expect(current.fulfillment).toMatchObject({
+      proofVersion: 1,
+      status: 'held',
+      holdReason: expect.stringContaining('purchaser reported a problem'),
+    });
+    await expect(submitPrintOrder(current, approval, 'staff@example.test')).rejects.toMatchObject({
+      code: 'print_not_approved',
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('prevents a release already being reviewed when the inbox hold commits first', async () => {
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
+    });
+    const snapshot = paidOrder();
+    const current = mockCurrentOrder!;
+    mockQuote.mockImplementationOnce(async () => {
+      await expect(recordPrintProofReply(current, reply)).resolves.toMatchObject({
+        outcome: 'hold_applied',
+      });
+      mockWriteWhere.mockImplementationOnce((condition) => {
+        const { params } = new PgDialect().sqlToQuery(condition);
+        expect(params).toContain(snapshot.fulfillment.updatedAt.toISOString());
+        expect(params).toContain('proof_ready');
+        return params.includes(current.fulfillment.status);
+      });
+      return { cheapest: express, options: [express] };
+    });
+
+    await expect(submitPrintOrder(snapshot, approval, 'staff@example.test')).rejects.toMatchObject({
+      code: 'stale_print_attempt',
+    });
+    expect(current.fulfillment.status).toBe('held');
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('preserves the original objection receipt after a manager clears the hold and revises the proof', async () => {
+    const current = mockCurrentOrder!;
+    await recordPrintProofReply(current, reply);
+    await setPrintHold(current, null);
+    await revisePrintProof(current, 'manual');
+    mockWrite.mockClear();
+    await expect(recordPrintProofReply(current, reply)).resolves.toEqual({
+      outcome: 'hold_applied',
+      proofVersion: 1,
+      duplicate: true,
+    });
+    await expect(
+      recordPrintProofReply(current, { ...reply, disposition: 'cancellation' }),
+    ).resolves.toMatchObject({ outcome: 'triage', reason: 'message_conflict' });
+    expect(current.fulfillment).toMatchObject({ status: 'pending', proofVersion: 2 });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('records approval as evidence and retains a pre-existing hold reason for an objection', async () => {
+    const current = paidOrder({ status: 'held', holdReason: 'Delivery information needs review.' });
+    mockCurrentOrder = current;
+    await expect(
+      recordPrintProofReply(current, { ...reply, disposition: 'approval' }),
+    ).resolves.toEqual({ outcome: 'evidence_only', proofVersion: 1 });
+    expect(mockWrite).not.toHaveBeenCalled();
+    await expect(recordPrintProofReply(current, reply)).resolves.toEqual({
+      outcome: 'already_held',
+      proofVersion: 1,
+    });
+    expect(current.fulfillment.holdReason).toBe('Delivery information needs review.');
+  });
+
+  it('routes stale proof, incorrect purchaser, and missing payment to triage', async () => {
+    const current = mockCurrentOrder!;
+    await expect(
+      recordPrintProofReply(current, { ...reply, senderEmail: shippingSnapshot.email }),
+    ).resolves.toMatchObject({ outcome: 'triage', reason: 'purchaser_mismatch' });
+    await expect(
+      recordPrintProofReply(current, { ...reply, proofVersion: 2 }),
+    ).resolves.toMatchObject({ outcome: 'triage', reason: 'proof_changed' });
+    await expect(
+      recordPrintProofReply(current, { ...reply, receivedAt: '2026-11-21T12:00:00Z' }),
+    ).resolves.toMatchObject({ outcome: 'triage', reason: 'reply_before_proof' });
+    mockHasPurchaserPrintPayment.mockResolvedValue(false);
+    await expect(recordPrintProofReply(current, reply)).resolves.toMatchObject({
+      outcome: 'triage',
+      reason: 'order_not_customer',
+    });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it.each(['cancellation', 'address_correction'] as const)(
+    'protects a paid order before proof email when the purchaser requests %s',
+    async (disposition) => {
+      const current = paidOrder({ status: 'pending' });
+      current.fulfillment.proofSentAt = null;
+      current.fulfillment.proof = null;
+      mockCurrentOrder = current;
+      await expect(recordPrintProofReply(current, reply)).resolves.toMatchObject({
+        outcome: 'triage',
+        reason: 'proof_not_sent',
+      });
+      await expect(
+        recordPrintProofReply(current, {
+          ...reply,
+          receivedAt: '2026-11-21T10:00:00Z',
+          disposition,
+        }),
+      ).resolves.toMatchObject({ outcome: 'triage', reason: 'reply_before_order' });
+      await expect(recordPrintProofReply(current, { ...reply, disposition })).resolves.toEqual({
+        outcome: 'hold_applied',
+        proofVersion: 1,
+      });
+      expect(mockWrite).toHaveBeenCalledTimes(1);
+      mockWriteWhere.mockImplementationOnce((condition) => {
+        const { sql, params } = new PgDialect().sqlToQuery(condition);
+        expect(sql).toContain('"hold_reason" is null');
+        expect(params).toEqual(expect.arrayContaining(['pending', 'preparing']));
+        return false;
+      });
+      await expect(processPrintProof(id)).resolves.toMatchObject({
+        fulfillment: { status: 'held' },
+      });
+      expect(mockRender).not.toHaveBeenCalled();
+      await setPrintHold(current, null);
+      await revisePrintProof(current, 'manual');
+      await expect(recordPrintProofReply(current, { ...reply, disposition })).resolves.toEqual({
+        outcome: 'hold_applied',
+        proofVersion: 1,
+        duplicate: true,
+      });
+      expect(current.fulfillment).toMatchObject({ status: 'pending', proofVersion: 2 });
+    },
+  );
+
+  it('routes an in-flight preparation or a concurrent release to a manager without changing it', async () => {
+    const previous = paidOrder({ status: 'pending' });
+    const preparing = paidOrder({ status: 'preparing' });
+    preparing.fulfillment.leaseId = id;
+    mockWriteWhere.mockImplementationOnce((condition) => {
+      const { sql, params } = new PgDialect().sqlToQuery(condition);
+      expect(sql).toContain('"lease_id" is null');
+      expect(params).toContain('pending');
+      mockCurrentOrder = preparing;
+      return false;
+    });
+    await expect(
+      recordPrintProofReply(previous, { ...reply, disposition: 'cancellation' }),
+    ).resolves.toMatchObject({ outcome: 'triage', reason: 'fulfillment_locked' });
+    expect(preparing.fulfillment).toMatchObject({ status: 'preparing', leaseId: id });
+
+    const ready = paidOrder();
+    const submitting = paidOrder({ status: 'submitting' });
+    mockWriteWhere.mockImplementationOnce(() => {
+      mockCurrentOrder = submitting;
+      return false;
+    });
+    await expect(recordPrintProofReply(ready, reply)).resolves.toMatchObject({
+      outcome: 'triage',
+      reason: 'fulfillment_locked',
+    });
+    expect(submitting.fulfillment.holdReason).toBeNull();
+  });
+});
+
 describe('Lulu release safety', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWriteWhere.mockReset();
     mockRender.mockReset();
     mockValidate.mockReset();
     mockValidateDetailed.mockImplementation(async (kind, options, savedId, remember) => {
@@ -283,7 +535,7 @@ describe('Lulu release safety', () => {
     mockPublishedStory = undefined;
     mockDispatchOptions = undefined;
     mockOrderNumberLookup.mockResolvedValue([]);
-    mockQuote.mockResolvedValue({ shippingLevel: 'EXPRESS', totalEur: 30 });
+    mockQuote.mockResolvedValue({ cheapest: express, options: [express] });
     mockGetJobCosts.mockResolvedValue({
       currency: 'EUR',
       total: 30,
@@ -617,7 +869,7 @@ describe('Lulu release safety', () => {
         Number(mismatch === 'the completed render'),
       );
       expect(mockValidate).not.toHaveBeenCalled();
-      expect(mockQuote).not.toHaveBeenCalled();
+      expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount: 33 }));
       expect(send).not.toHaveBeenCalled();
     },
   );
@@ -654,7 +906,7 @@ describe('Lulu release safety', () => {
       expect(mockRender).toHaveBeenCalledTimes(1);
       expect(mockDimensions).not.toHaveBeenCalled();
       expect(mockValidate).not.toHaveBeenCalled();
-      expect(mockQuote).not.toHaveBeenCalled();
+      expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount }));
       expect(send).not.toHaveBeenCalled();
     },
   );
@@ -702,7 +954,7 @@ describe('Lulu release safety', () => {
       fulfillment: { status: 'pending', proofSentAt: null, quote: null },
     });
     expect(send).not.toHaveBeenCalled();
-    expect(mockQuote).not.toHaveBeenCalled();
+    expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount: 33 }));
     await expect(processPrintProof(id)).resolves.toMatchObject({
       fulfillment: { status: 'proof_ready', proof: { squareLuluValidated: true } },
     });
@@ -848,7 +1100,6 @@ describe('Lulu release safety', () => {
 
   it('rejects wrong product profiles and oversized carrier addresses before contacting Lulu', async () => {
     const actor = 'operator@example.test';
-    const approval = { confirmationId, confirmedTotalEur: 30 };
     const wrongBinding = order();
     wrongBinding.fulfillment.quote = { ...fulfillment.quote, podPackageId: LULU_SKUS.hardcover };
     await expect(submitPrintOrder(wrongBinding, approval, actor)).rejects.toMatchObject({
@@ -864,7 +1115,6 @@ describe('Lulu release safety', () => {
 
   it('requires the current sent, clear, QA-passed proof and exact price', async () => {
     const actor = 'operator@example.test';
-    const approval = { confirmationId, confirmedTotalEur: 30 };
     const candidates = [
       order({ proofSentAt: null as unknown as Date }),
       order({ holdReason: 'review guest address' as unknown as null }),
@@ -882,40 +1132,461 @@ describe('Lulu release safety', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  it('refreshes a changed cost without creating a supplier job', async () => {
-    mockQuote.mockResolvedValue({ shippingLevel: 'EXPRESS', totalEur: 32 });
-    const result = await submitPrintOrder(
-      order(),
-      { confirmationId, confirmedTotalEur: 30 },
-      'operator@example.test',
+  it('identifies a one-copy A5 staff proof without a premium revision', async () => {
+    const staff = order({ copies: 1 });
+    staff.request.printingOptions = {
+      adminPrintOrder: true,
+      orderKind: 'staff_proof',
+      bookFormat: 'standard_a5',
+    };
+    await expect(printOrderView(staff)).resolves.toMatchObject({
+      orderOrigin: 'staff_proof',
+      proofOnly: true,
+      purchaserEmail: null,
+    });
+  });
+
+  it('checks A5 shipping after initial pagination and stops before sizing the cover', async () => {
+    const pending = order();
+    Object.assign(pending.fulfillment, {
+      ticketId: id,
+      status: 'pending',
+      proof: null,
+      quote: null,
+      proofSentAt: null,
+    });
+    mockCurrentOrder = pending;
+    mockRender.mockResolvedValueOnce(proof);
+    mockQuote.mockRejectedValueOnce(new LuluAddressReviewError({ street1: 'Example 11' }));
+    const result = await processPrintProof(id);
+    expect(mockRender).toHaveBeenCalledTimes(1);
+    expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount: proof.pageCount }));
+    expect(mockDimensions).not.toHaveBeenCalled();
+    expect(result.fulfillment).toMatchObject({ status: 'held', proofSentAt: null, quote: null });
+  });
+
+  it('pins the A5 interior and validates a cover sized to the supplier-normalized page count', async () => {
+    const pending = order();
+    Object.assign(pending.fulfillment, {
+      ticketId: id,
+      status: 'pending',
+      proof: null,
+      quote: null,
+      proofSentAt: null,
+    });
+    mockCurrentOrder = pending;
+    const dimensions = { width: 868, height: 613 };
+    const source = { ...proof, pageCount: 47 };
+    mockRender.mockResolvedValue(source);
+    mockDimensions.mockResolvedValue(dimensions);
+    mockValidateDetailed
+      .mockImplementationOnce(async (_kind, _options, _existing, remember) => {
+        await remember('expired-interior');
+        throw new Error('LULU_VALIDATION_PENDING');
+      })
+      .mockRejectedValueOnce(new LuluHttpError(404))
+      .mockResolvedValueOnce({
+        id: 'accepted-interior',
+        sourcePageCount: 47,
+        normalizedPageCount: 48,
+        addedBlankPages: 1,
+      });
+    mockValidate
+      .mockImplementationOnce(async (_kind, _options, _existing, remember) => {
+        await remember('cover');
+        throw new Error('LULU_VALIDATION_PENDING');
+      })
+      .mockResolvedValueOnce('cover');
+    const send = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(Response.json({ success: true, data: { deliveryStatus: 'sent' } }));
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const waiting = await processPrintProof(id);
+      expect(waiting.fulfillment).toMatchObject({
+        status: 'pending',
+        proofSentAt: null,
+        quote: null,
+      });
+      await expect(printOrderView(waiting)).resolves.toMatchObject({ proof: null });
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(mockDimensions).toHaveBeenCalledTimes(1);
+    expect(mockDimensions).toHaveBeenCalledWith({
+      pageCount: 48,
+      podPackageId: LULU_SKUS.paperback,
+    });
+    expect(mockRender).toHaveBeenCalledTimes(2);
+    expect(mockRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: 'lulu', binding: 'paperback' }),
+      dimensions,
+      48,
     );
+
+    const ready = await processPrintProof(id);
+    expect(ready.fulfillment).toMatchObject({
+      status: 'proof_ready',
+      proofSentAt: expect.any(Date),
+      lastError: null,
+      proof: {
+        interior: source.interior,
+        pageCount: 47,
+        normalizedPageCount: 48,
+        addedBlankPages: 1,
+        a5LuluValidated: true,
+      },
+      quote: { normalizedPageCount: 48 },
+    });
+    expect(mockValidateDetailed.mock.calls.map(([, , savedId]) => savedId)).toEqual([
+      undefined,
+      'expired-interior',
+      undefined,
+    ]);
+    expect(
+      mockValidate.mock.calls.map(([, options, savedId]) => [options.pageCount, savedId]),
+    ).toEqual([
+      [48, undefined],
+      [48, 'cover'],
+    ]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(send.mock.calls[0][1]?.body))).toMatchObject({
+      printRequestId: id,
+      proofVersion: 1,
+      purchaserOrderPageAvailable: true,
+      interiorGeneration: source.interior.generation,
+      interiorSha256: source.interior.sha256,
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('requires a new version for a legacy A5 proof sized before Lulu added a blank', async () => {
+    const legacy = order({
+      proof: { ...fulfillment.proof, pageCount: 47, sourcePageCount: 47, addedBlankPages: 1 },
+      quote: { ...fulfillment.quote, normalizedPageCount: 48 },
+    });
+    await expect(printOrderView(legacy)).resolves.toMatchObject({
+      proof: { supplierValidated: false },
+    });
+    await expect(submitPrintOrder(legacy, approval, 'operator@example.test')).rejects.toMatchObject(
+      {
+        code: 'print_not_approved',
+      },
+    );
+    await expect(queuePrintPreparation(legacy)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'pending',
+        proofVersion: 2,
+        proof: null,
+        quote: null,
+        proofSentAt: null,
+      },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('coalesces a repeated queue request and does not render when another worker owns the lease', async () => {
+    const stale = order({ status: 'manual_review' });
+    mockCurrentOrder = order({ status: 'pending' });
+    mockWriteWhere.mockReturnValueOnce(false);
+    await expect(queuePrintPreparation(stale)).resolves.toMatchObject({
+      fulfillment: { status: 'pending', proofVersion: 1 },
+    });
+
+    mockCurrentOrder.fulfillment.status = 'preparing';
+    mockWriteWhere.mockImplementationOnce((condition) => {
+      const { sql } = new PgDialect().sqlToQuery(condition);
+      expect(sql).toContain('"ticket_id" is not null');
+      expect(sql).toContain('"hold_reason" is null');
+      expect(sql).toContain('"lease_until" <=');
+      return false;
+    });
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: { status: 'preparing', proofVersion: 1 },
+    });
+    expect(mockRender).not.toHaveBeenCalled();
+  });
+
+  it('holds a square order with the proposed fields before rendering or emailing', async () => {
+    process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
+    const pending = squareOrder();
+    mockCurrentOrder = pending;
+    Object.assign(pending.fulfillment, {
+      status: 'pending',
+      ticketId: id,
+      proof: null,
+      quote: null,
+      proofSentAt: null,
+    });
+    mockQuote.mockRejectedValueOnce(new LuluAddressReviewError({ postcode: '1000-012' }));
+    const result = await processPrintProof(id);
+    expect(result.fulfillment).toMatchObject({
+      status: 'held',
+      quote: null,
+      proofSentAt: null,
+      shippingSnapshot: {
+        postcode: '1000-001',
+        luluAddressReview: {
+          proofVersion: 1,
+          suggested: { postcode: '1000-012' },
+        },
+      },
+    });
+    expect(mockRender).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    await expect(
+      correctPrintShipping(result, shippingSnapshot, 'staff@example.test', 2),
+    ).rejects.toMatchObject({ code: 'stale_print_correction' });
+    const corrected = await correctPrintShipping(
+      result,
+      { ...shippingSnapshot, postcode: '1000-012' },
+      'staff@example.test',
+      1,
+    );
+    expect(corrected.fulfillment).toMatchObject({
+      status: 'held',
+      proofVersion: 2,
+      shippingSnapshot: { postcode: '1000-012' },
+    });
+    expect(corrected.fulfillment.shippingSnapshot).not.toHaveProperty('luluAddressReview');
+    await expect(setPrintHold(corrected, null)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'pending',
+        proofVersion: 2,
+        holdReason: null,
+        proof: null,
+        quote: null,
+      },
+    });
+  });
+
+  it('preserves the suggested fields if the address changes at final release', async () => {
+    mockQuote.mockRejectedValueOnce(new LuluAddressReviewError({ city: 'Porto' }));
+    const result = await submitPrintOrder(order(), approval, 'staff@example.test');
+    expect(result.fulfillment).toMatchObject({
+      status: 'held',
+      quote: null,
+      shippingSnapshot: { city: 'Lisbon', luluAddressReview: { suggested: { city: 'Porto' } } },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('refreshes a changed cost without creating a supplier job', async () => {
+    const updated = { ...express, totalEur: 32 };
+    mockQuote.mockResolvedValue({ cheapest: updated, options: [updated] });
+    const result = await submitPrintOrder(order(), approval, 'operator@example.test');
     expect(result.fulfillment.quote).toMatchObject({ totalEur: 32, perCopyEur: 16 });
     expect(result.fulfillment.quote).not.toMatchObject({ confirmationId });
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
+  describe('shipping service review', () => {
+    const actor = 'operator@example.test';
+    const ground = {
+      shippingLevel: 'GROUND',
+      totalEur: 20,
+      shippingCostExclTaxEur: 3,
+      estimatedArrival: { earliest: '2026-12-08', latest: '2026-12-11' },
+    };
+    const fastest = {
+      ...express,
+      estimatedArrival: { earliest: '2026-12-03', latest: '2026-12-05' },
+    };
+    const rates = { cheapest: ground, fastest, options: [ground, fastest] };
+
+    function legacyOrder() {
+      const legacy = order();
+      legacy.fulfillment.quote = { ...fulfillment.quote, options: undefined };
+      return legacy;
+    }
+
+    it('refreshes a legacy quote and defaults to the current cheapest tracked service', async () => {
+      mockQuote.mockResolvedValue(rates);
+      const result = await refreshPrintShipping(legacyOrder(), approval);
+      expect(result.fulfillment.quote).toMatchObject({
+        ...ground,
+        perCopyEur: 10,
+        cheapestShippingLevel: 'GROUND',
+        fastestShippingLevel: 'EXPRESS',
+        options: [
+          { ...ground, perCopyEur: 10 },
+          { ...fastest, perCopyEur: 15 },
+        ],
+      });
+      expect(result.fulfillment.quote).not.toMatchObject({ confirmationId });
+      const release = await submitPrintOrder(legacyOrder(), approval, actor);
+      expect(release.fulfillment.quote).toMatchObject({ shippingLevel: 'GROUND' });
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it('requires a current shipping quote and persists the reviewed fast service', async () => {
+      mockQuote.mockResolvedValue(rates);
+      const ready = await refreshPrintShipping(legacyOrder(), approval);
+      const cheapest = ready.fulfillment.quote as PrintQuote;
+      const selection = {
+        confirmationId: cheapest.confirmationId,
+        proofVersion: ready.fulfillment.proofVersion,
+        shippingLevel: 'EXPRESS',
+      };
+      await expect(
+        selectPrintShipping(ready, { ...selection, confirmationId }),
+      ).rejects.toMatchObject({ code: 'stale_print_quote' });
+      await expect(
+        selectPrintShipping(ready, { ...selection, proofVersion: 2 }),
+      ).rejects.toMatchObject({ code: 'stale_print_quote' });
+      await expect(
+        selectPrintShipping(ready, { ...selection, shippingLevel: 'MAIL' }),
+      ).rejects.toMatchObject({ code: 'print_shipping_unavailable' });
+      const selected = await selectPrintShipping(ready, selection);
+      const quote = selected.fulfillment.quote as PrintQuote;
+      expect(quote).toMatchObject({ ...fastest, perCopyEur: 15 });
+      expect(quote.shippingCostExclTaxEur).toBeUndefined();
+      expect(quote.confirmationId).not.toBe(cheapest.confirmationId);
+      expect(selected.fulfillment.proofVersion).toBe(ready.fulfillment.proofVersion);
+      expect(selected.fulfillment.creditsSpent).toBe(ready.fulfillment.creditsSpent);
+      expect(mockSubmit).not.toHaveBeenCalled();
+
+      const updatedApproval = { ...approval, confirmationId: quote.confirmationId };
+      await expect(submitPrintOrder(selected, approval, actor)).rejects.toMatchObject({
+        code: 'print_not_approved',
+      });
+      await expect(
+        submitPrintOrder(selected, { ...updatedApproval, proofVersion: undefined }, actor),
+      ).rejects.toMatchObject({
+        code: 'print_not_approved',
+      });
+      mockSubmit.mockResolvedValueOnce({
+        id: '99',
+        status: 'CREATED',
+        externalId: orderNumber,
+        lines: [{ external_id: orderNumber + '-1' }],
+      });
+      const stillAvailable = { ...fastest, shippingLevel: 'EXPEDITED' };
+      mockQuote.mockResolvedValue({
+        ...rates,
+        fastest: stillAvailable,
+        options: [...rates.options, stillAvailable],
+      });
+      const released = await submitPrintOrder(selected, updatedApproval, actor);
+      expect(released.fulfillment.status).toBe('submitted');
+      expect(mockSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ shippingLevel: 'EXPRESS' }),
+      );
+      expect(mockSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['later', 'absent'] as const)(
+      'seeks approval when selected service dates become %s',
+      async (change) => {
+        const ready = order({
+          quote: { ...fulfillment.quote, ...fastest, options: [{ ...fastest, perCopyEur: 15 }] },
+        });
+        const updated =
+          change === 'later'
+            ? { ...fastest, estimatedArrival: { earliest: '2026-12-04', latest: '2026-12-06' } }
+            : express;
+        mockQuote.mockResolvedValue({ cheapest: updated, options: [updated] });
+        const result = await submitPrintOrder(ready, approval, actor);
+        expect(result.fulfillment.status).toBe('proof_ready');
+        expect(result.fulfillment.quote).not.toMatchObject({ confirmationId });
+        expect((result.fulfillment.quote as PrintQuote).estimatedArrival).toEqual(
+          'estimatedArrival' in updated ? updated.estimatedArrival : undefined,
+        );
+        expect(mockSubmit).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns the remaining tracked option for renewed approval if the selected service disappears', async () => {
+      mockQuote.mockResolvedValue({ cheapest: ground, fastest: ground, options: [ground] });
+      const result = await submitPrintOrder(order(), approval, actor);
+      expect(result.fulfillment).toMatchObject({
+        status: 'proof_ready',
+        lastError: expect.stringContaining('unavailable'),
+        quote: { ...ground, options: [{ ...ground, perCopyEur: 10 }] },
+      });
+      expect(result.fulfillment.quote).not.toMatchObject({ confirmationId });
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it('loses the release claim when another staff member changes shipping during the supplier quote', async () => {
+      const ready = order({
+        quote: {
+          ...fulfillment.quote,
+          ...ground,
+          perCopyEur: 10,
+          cheapestShippingLevel: ground.shippingLevel,
+          fastestShippingLevel: fastest.shippingLevel,
+          options: [
+            { ...ground, perCopyEur: 10 },
+            { ...fastest, perCopyEur: 15 },
+          ],
+        },
+      });
+      mockQuote.mockImplementationOnce(async () => {
+        const selected = await selectPrintShipping(ready, {
+          ...approval,
+          shippingLevel: 'EXPRESS',
+        });
+        const selectedRevision = selected.fulfillment.updatedAt.toISOString();
+        mockWriteWhere.mockImplementationOnce((condition) => {
+          const { params } = new PgDialect().sqlToQuery(condition);
+          expect(params).toContain(ready.fulfillment.updatedAt.toISOString());
+          return params.includes(selectedRevision);
+        });
+        return rates;
+      });
+
+      await expect(
+        submitPrintOrder(ready, { ...approval, confirmedTotalEur: 20 }, actor),
+      ).rejects.toMatchObject({ code: 'stale_print_attempt' });
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it.each([25, 30])(
+      'requires renewed approval when the selected service premium changes from a €%i baseline',
+      async (totalEur) => {
+        const oldCheapest = totalEur === 25 ? { ...ground, totalEur } : fastest;
+        const ready = order({
+          quote: {
+            ...fulfillment.quote,
+            ...fastest,
+            cheapestShippingLevel: oldCheapest.shippingLevel,
+            options: [
+              { ...oldCheapest, perCopyEur: oldCheapest.totalEur / 2 },
+              ...(oldCheapest === fastest ? [] : [{ ...fastest, perCopyEur: 15 }]),
+            ],
+          },
+        });
+        mockQuote.mockResolvedValue(rates);
+        const result = await submitPrintOrder(ready, approval, actor);
+        expect(result.fulfillment.status).toBe('proof_ready');
+        expect(result.fulfillment.quote).toMatchObject({
+          ...fastest,
+          cheapestShippingLevel: 'GROUND',
+        });
+        expect(result.fulfillment.quote).not.toMatchObject({ confirmationId });
+        expect(mockSubmit).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('applies the EUR ceiling to landed total divided by copies', async () => {
     mockCeiling = '14.99';
     await expect(
-      submitPrintOrder(order(), { confirmationId, confirmedTotalEur: 30 }, 'operator@example.test'),
+      submitPrintOrder(order(), approval, 'operator@example.test'),
     ).rejects.toMatchObject({ code: 'lulu_ceiling_exceeded' });
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
   it('allows review after an explicit supplier validation rejection', async () => {
     mockSubmit.mockRejectedValue(new LuluHttpError(400));
-    const result = await submitPrintOrder(
-      order(),
-      { confirmationId, confirmedTotalEur: 30 },
-      'operator@example.test',
-    );
+    const result = await submitPrintOrder(order(), approval, 'operator@example.test');
     expect(result.fulfillment).toMatchObject({ status: 'manual_review', quote: null });
   });
 
   it('blocks Lulu release for an existing duplicate order number', async () => {
     mockOrderNumberLookup.mockResolvedValueOnce([{ conflictingPrintRequestId: 'other-request' }]);
     await expect(
-      submitPrintOrder(order(), { confirmationId, confirmedTotalEur: 30 }, 'operator@example.test'),
+      submitPrintOrder(order(), approval, 'operator@example.test'),
     ).rejects.toMatchObject({ code: 'print_order_number_conflict' });
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(mockWrite).not.toHaveBeenCalled();
@@ -924,7 +1595,6 @@ describe('Lulu release safety', () => {
   it('reconciles an ambiguous create without ever resubmitting it', async () => {
     mockSubmit.mockRejectedValue(new Error('lost supplier response'));
     mockFind.mockResolvedValue(null);
-    const approval = { confirmationId, confirmedTotalEur: 30 };
     const actor = 'operator@example.test';
     mockCurrentOrder = order();
     const uncertain = await submitPrintOrder(mockCurrentOrder, approval, actor);
@@ -1045,7 +1715,11 @@ describe('Lulu release safety', () => {
     });
     const dispatched = await submitPrintOrder(
       prepared,
-      { confirmationId: readyQuote.confirmationId, confirmedTotalEur: readyQuote.totalEur },
+      {
+        ...approval,
+        confirmationId: readyQuote.confirmationId,
+        confirmedTotalEur: readyQuote.totalEur,
+      },
       'operator@example.test',
     );
     expect(dispatched.fulfillment.status).toBe('submitted');
@@ -1075,6 +1749,523 @@ describe('Lulu release safety', () => {
     });
     await expect(printOrderView(manualDispatching)).resolves.toMatchObject({
       vendor: { reservationId: 'r1', partnerId: 'p1' },
+    });
+  });
+});
+
+describe('Versioned purchaser proof review', () => {
+  const sentAt = new Date('2026-11-21T13:00:00Z');
+  const deadline = new Date('2026-11-22T13:00:00Z');
+  const customer = { printRequestId: id, authorId: id, proofVersion: 1 };
+
+  function paidWithReview() {
+    const paid = order({ creditsSpent: 10, proofSentAt: sentAt });
+    paid.request.authorId = id;
+    paid.request.status = 'requested';
+    paid.request.requestedAt = new Date('2026-11-21T12:00:00Z');
+    paid.request.printingOptions = {
+      receiptPolicy: { provider: 'lulu', automaticFulfillment: true, proofReviewHours: 24 },
+    };
+    paid.fulfillment.authorId = id;
+    paid.fulfillment.ticketId = id;
+    paid.fulfillment.nextAutomaticReleaseAt = deadline;
+    paid.fulfillment.proofReviewIssues = {};
+    paid.fulfillment.proofReviews = {
+      1: {
+        sentAt: sentAt.toISOString(),
+        deadline: deadline.toISOString(),
+        durationHours: 24,
+        automaticLuluRelease: true,
+        proofIdentity: proofReviewIdentity(paid.fulfillment, proof),
+      },
+    };
+    return paid;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-22T12:59:00Z'));
+    mockWriteWhere.mockReset();
+    mockHasPurchaserPrintPayment.mockReset().mockResolvedValue(true);
+    mockPurchaserDelivery.mockReset();
+    mockAutomatic = true;
+    mockCeiling = '20';
+    mockProofReviewHours = 24;
+    mockCurrentOrder = paidWithReview();
+    mockOrderNumberLookup.mockResolvedValue([]);
+    mockQuote.mockResolvedValue({ cheapest: express, options: [express] });
+    mockSubmit.mockReset();
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
+      LULU_PRINT_ENVIRONMENT: 'sandbox',
+    });
+  });
+
+  afterEach(() => {
+    mockAutomatic = false;
+    mockProvider = 'lulu';
+    mockProofReviewHours = 24;
+    mockReleaseCandidates = undefined;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('starts the frozen window at the supplier-independent confirmed mail time', async () => {
+    const paid = mockCurrentOrder!;
+    paid.fulfillment = {
+      ...paid.fulfillment,
+      proofSentAt: null,
+      proofReviews: {},
+      nextAutomaticReleaseAt: null,
+      status: 'pending',
+    };
+    mockProofReviewHours = 12;
+    const send = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { deliveryStatus: 'sent', sentAt: sentAt.toISOString() },
+        }),
+      );
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(processPrintProof(id)).resolves.toMatchObject({
+        fulfillment: { status: 'pending', proofSentAt: null, nextAutomaticReleaseAt: null },
+      });
+      mockProofReviewHours = 36;
+    }
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        proofSentAt: sentAt,
+        nextAutomaticReleaseAt: new Date('2026-11-22T01:00:00Z'),
+        proofReviews: { 1: { durationHours: 12, sentAt: sentAt.toISOString() } },
+      },
+    });
+    expect(JSON.parse(String(send.mock.calls[2]?.[1]?.body))).toMatchObject({
+      purchaserReview: { windowHours: 12, automaticFulfillment: true },
+    });
+  });
+
+  it('blocks a paid release until exactly 24 elapsed hours and still requires the live switch', async () => {
+    const paid = mockCurrentOrder!;
+    expect(getPrintProofReview(paid.fulfillment).status).toBe('awaiting_response');
+    await expect(submitPrintOrder(paid, approval, 'staff@example.test')).rejects.toMatchObject({
+      code: 'proof_review_pending',
+    });
+    jest.setSystemTime(deadline);
+    expect(getPrintProofReview(paid.fulfillment).status).toBe('window_ended');
+    mockAutomatic = false;
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: { status: 'proof_ready' },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+    mockAutomatic = true;
+    mockProvider = 'none';
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: { status: 'proof_ready', nextAutomaticReleaseAt: deadline },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('retains the checkout plan when proof delivery happens during a temporary pause', async () => {
+    const paid = mockCurrentOrder!;
+    paid.fulfillment = {
+      ...paid.fulfillment,
+      proofSentAt: null,
+      proofReviews: {},
+      nextAutomaticReleaseAt: null,
+      status: 'pending',
+    };
+    mockAutomatic = false;
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        data: { deliveryStatus: 'sent', sentAt: sentAt.toISOString() },
+      }),
+    );
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        nextAutomaticReleaseAt: deadline,
+        proofReviews: { 1: { automaticLuluRelease: true } },
+      },
+    });
+  });
+
+  it('keeps historically staff-released purchases out of the automatic path', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    paid.request.printingOptions = {
+      receiptPolicy: { provider: 'lulu', automaticFulfillment: false, proofReviewHours: 24 },
+    };
+    await expect(submitPrintOrder(paid, approval, 'system', true)).rejects.toMatchObject({
+      code: 'automatic_print_unavailable',
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['hard_bounce', true],
+    ['soft_bounce', false],
+  ] as const)('holds Lulu timeout release on a matching %s', async (status, automatic) => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    mockPurchaserDelivery.mockImplementationOnce((condition, lock) => {
+      expect(new PgDialect().sqlToQuery(condition).params).toEqual([id]);
+      expect(lock).toBe('share');
+      return [{ email: 'OWNER@example.test', status }];
+    });
+    await expect(
+      submitPrintOrder(paid, approval, 'staff@example.test', automatic),
+    ).resolves.toMatchObject({
+      fulfillment: {
+        status: 'held',
+        holdReason: expect.stringContaining('recorded bounce'),
+        nextAutomaticReleaseAt: null,
+        luluExternalId: null,
+      },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { email: 'changed@example.test', status: 'hard_bounce' },
+    { email: shippingSnapshot.email, status: 'soft_bounce' },
+    { email: emailVariables.email, status: 'unsub' },
+  ])('does not use $status for $email to hold a paid timeout release', async (delivery) => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    mockPurchaserDelivery.mockReturnValueOnce([delivery]);
+    mockSubmit.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: { status: 'uncertain', luluExternalId: orderNumber },
+    });
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds a manual printer timeout reservation where the proof email bounced', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    paid.fulfillment.provider = 'manual';
+    paid.fulfillment.proofReviews = {
+      1: {
+        ...(paid.fulfillment.proofReviews as { 1: Record<string, unknown> })[1],
+        proofIdentity: proofReviewIdentity(paid.fulfillment, proof),
+      },
+    };
+    mockPurchaserDelivery.mockReturnValueOnce([
+      { email: emailVariables.email, status: 'hard_bounce' },
+    ]);
+    await expect(
+      reserveManualPrint(
+        paid,
+        { partnerId: id, proofVersion: 1, checkedInbox: true },
+        'staff@example.test',
+      ),
+    ).rejects.toMatchObject({ code: 'print_proof_email_bounced' });
+    expect(paid.fulfillment).toMatchObject({
+      status: 'held',
+      holdReason: expect.stringContaining('recorded bounce'),
+      vendor: null,
+    });
+  });
+
+  it('accepts signed-in approval evidence without waiting on the recorded bounce', async () => {
+    const paid = mockCurrentOrder!;
+    mockPurchaserDelivery.mockReturnValueOnce([
+      { email: emailVariables.email, status: 'hard_bounce' },
+    ]);
+    await recordPurchaserPrintProofDecision({ ...customer, decision: 'approve' });
+    mockSubmit.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: { status: 'uncertain', luluExternalId: orderNumber },
+    });
+    expect(mockPurchaserDelivery).not.toHaveBeenCalled();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an exhausted definite mail failure to staff and requeues only as a fresh version', async () => {
+    const paid = mockCurrentOrder!;
+    paid.fulfillment = {
+      ...paid.fulfillment,
+      proofSentAt: null,
+      proofReviews: {},
+      nextAutomaticReleaseAt: null,
+      status: 'pending',
+    };
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      Response.json(
+        {
+          data: { deliveryStatus: 'failed', retryExhausted: true },
+        },
+        { status: 503 },
+      ),
+    );
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'manual_review',
+        proofSentAt: null,
+        nextAutomaticReleaseAt: null,
+        lastError: expect.stringContaining('failed repeatedly'),
+        emailVariables: { proofEmailExhausted: true },
+      },
+    });
+    await expect(queuePrintPreparation(paid)).resolves.toMatchObject({
+      fulfillment: { status: 'pending', proofVersion: 2, nextAutomaticReleaseAt: null },
+    });
+  });
+
+  it('stops automatic release for a purchaser objection received before a delayed email confirmation', async () => {
+    const paid = mockCurrentOrder!;
+    paid.fulfillment = {
+      ...paid.fulfillment,
+      status: 'preparing',
+      proofSentAt: null,
+      leaseId: id,
+      proofReviews: {},
+      nextAutomaticReleaseAt: null,
+      emailVariables: {
+        ...emailVariables,
+        proofEmailAttempted: true,
+        proofReviewPlan: {
+          proofVersion: 1,
+          windowHours: 24,
+          automaticFulfillment: true,
+          attemptedAt: sentAt.toISOString(),
+        },
+      },
+    };
+    const reply = {
+      proofVersion: 1,
+      senderEmail: emailVariables.email,
+      messageId: 'reply-before-delivery-confirmation',
+      receivedAt: '2026-11-21T13:05:00Z',
+      disposition: 'objection' as const,
+    };
+    await expect(recordPrintProofReply(paid, reply)).resolves.toMatchObject({
+      outcome: 'hold_applied',
+    });
+    expect(paid.fulfillment).toMatchObject({
+      status: 'held',
+      leaseId: null,
+      nextAutomaticReleaseAt: null,
+    });
+    await expect(setPrintHold(paid, null)).rejects.toMatchObject({
+      code: 'disputed_proof_requires_revision',
+    });
+    await expect(recordPrintProofReply(paid, reply)).resolves.toMatchObject({
+      outcome: 'hold_applied',
+      duplicate: true,
+    });
+  });
+
+  it('advances the automatic release date after a signed-in approval and never retries an uncertain create', async () => {
+    const paid = mockCurrentOrder!;
+    await expect(
+      recordPurchaserPrintProofDecision({ ...customer, decision: 'approve' }),
+    ).resolves.toEqual({
+      status: 'approved',
+    });
+    expect(paid.fulfillment.nextAutomaticReleaseAt).toEqual(new Date());
+    mockSubmit.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'uncertain',
+        nextAutomaticReleaseAt: null,
+        luluExternalId: orderNumber,
+      },
+    });
+    await submitPrintOrder(paid, approval, 'system', true);
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    mockFind.mockResolvedValueOnce({
+      id: '77',
+      status: 'UNPAID',
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1', tracking_urls: [] }],
+    });
+    await expect(reconcilePrintOrder(paid)).resolves.toMatchObject({
+      fulfillment: { status: 'submitted', vendor: { id: '77', status: 'UNPAID' } },
+    });
+    expect(mockFind).toHaveBeenCalledWith(orderNumber);
+  });
+
+  it('requires a new version after a disputed proof and records old replies for staff', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    const objection = { ...customer, decision: 'object' as const, reason: 'Wrong cover' };
+    await expect(recordPurchaserPrintProofDecision(objection)).resolves.toEqual({ status: 'held' });
+    expect(paid.fulfillment).toMatchObject({ status: 'held', nextAutomaticReleaseAt: null });
+    expect(getPrintProofReview(paid.fulfillment).status).toBe('objection');
+    await expect(submitPrintOrder(paid, approval, 'system', true)).rejects.toMatchObject({
+      code: 'print_not_approved',
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+    await expect(setPrintHold(paid, null)).rejects.toMatchObject({
+      code: 'disputed_proof_requires_revision',
+    });
+    await revisePrintProof(paid);
+    await expect(setPrintHold(paid, null)).resolves.toMatchObject({
+      fulfillment: { proofVersion: 2, status: 'pending' },
+    });
+    await expect(
+      recordPurchaserPrintProofDecision({ ...customer, decision: 'approve' }),
+    ).resolves.toEqual({ status: 'stale_version' });
+    await expect(
+      recordPurchaserPrintProofDecision({ ...objection, reason: 'Supplemental detail' }),
+    ).resolves.toEqual({ status: 'stale_version' });
+  });
+
+  it('records an urgent report if reservation won the optimistic update race', async () => {
+    const paid = mockCurrentOrder!;
+    mockWriteWhere.mockImplementationOnce(() => {
+      paid.fulfillment = { ...paid.fulfillment, status: 'submitting', luluExternalId: orderNumber };
+      return false;
+    });
+    await expect(
+      recordPurchaserPrintProofDecision({
+        ...customer,
+        decision: 'object',
+        reason: 'Wrong author',
+      }),
+    ).resolves.toEqual({ status: 'urgent_review' });
+    expect(paid.fulfillment.status).toBe('submitting');
+    expect(mockWrite.mock.lastCall?.[0]).toEqual({ proofReviewIssues: expect.anything() });
+  });
+
+  it.each(['EXPRESS', 'GROUND'])('uses fresh tracked service %s within the cap', async (level) => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    const changed = {
+      shippingLevel: level,
+      totalEur: 31,
+      estimatedArrival: { earliest: '2026-11-25', latest: '2026-11-29' },
+    };
+    mockQuote.mockResolvedValueOnce({ cheapest: changed, options: [changed] });
+    mockSubmit.mockResolvedValueOnce({
+      id: '77',
+      status: 'PRODUCTION_READY',
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1', tracking_urls: [] }],
+    });
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: { status: 'submitted', quote: changed, creditsSpent: 10 },
+    });
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shippingLevel: level,
+        shippingAddress: shippingSnapshot,
+        copies: 2,
+      }),
+    );
+  });
+
+  it('disarms automatic release if the live tracked quote exceeds the cap', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    const changed = { ...express, totalEur: 40.01 };
+    mockQuote.mockResolvedValueOnce({ cheapest: changed, options: [changed] });
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        nextAutomaticReleaseAt: null,
+        quote: changed,
+        lastError: expect.stringContaining('exceeds the per-copy ceiling'),
+      },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('does not silently replace an explicitly upgraded service', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    const ground = { shippingLevel: 'GROUND', totalEur: 20 };
+    paid.fulfillment.quote = {
+      ...fulfillment.quote,
+      cheapestShippingLevel: ground.shippingLevel,
+      options: [
+        { ...express, perCopyEur: 15 },
+        { ...ground, perCopyEur: 10 },
+      ],
+    };
+    mockQuote.mockResolvedValueOnce({ cheapest: ground, options: [ground] });
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        nextAutomaticReleaseAt: null,
+        lastError: expect.stringContaining('selected Lulu service is unavailable'),
+      },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('queues a safe retry for a failure obtaining supplier credentials before POST', async () => {
+    jest.setSystemTime(deadline);
+    const paid = mockCurrentOrder!;
+    mockSubmit.mockRejectedValueOnce(new LuluAuthenticationError(new Error('auth timeout')));
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        approvedAt: null,
+        nextAutomaticReleaseAt: new Date(deadline.getTime() + 15 * 60_000),
+        luluExternalId: orderNumber,
+      },
+    });
+  });
+
+  it('disarms automatic release when staff refresh a changed price or choose a different service', async () => {
+    const paid = mockCurrentOrder!;
+    const changed = { ...express, totalEur: 31 };
+    const ground = { shippingLevel: 'GROUND', totalEur: 20 };
+    mockQuote.mockResolvedValueOnce({ cheapest: ground, options: [ground, changed] });
+    const refreshed = await refreshPrintShipping(paid, approval);
+    expect(refreshed.fulfillment.nextAutomaticReleaseAt).toBeNull();
+
+    paid.fulfillment.nextAutomaticReleaseAt = deadline;
+    const quote = paid.fulfillment.quote as PrintQuote;
+    await expect(
+      selectPrintShipping(paid, {
+        confirmationId: quote.confirmationId,
+        proofVersion: 1,
+        shippingLevel: ground.shippingLevel,
+      }),
+    ).resolves.toMatchObject({
+      fulfillment: { nextAutomaticReleaseAt: null, quote: { shippingLevel: ground.shippingLevel } },
+    });
+  });
+
+  it('lets the scheduler and immediate approval processing share one reservation', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const paid = mockCurrentOrder!;
+    await recordPurchaserPrintProofDecision({ ...customer, decision: 'approve' });
+    const shared = { request: { ...paid.request }, fulfillment: { ...paid.fulfillment } };
+    mockReleaseCandidates = () => [
+      { request: { ...shared.request }, fulfillment: { ...shared.fulfillment } },
+    ];
+    mockSubmit.mockResolvedValueOnce({
+      id: '77',
+      status: 'UNPAID',
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1', tracking_urls: [] }],
+    });
+    mockWriteWhere.mockImplementation((condition) => {
+      const { params } = new PgDialect().sqlToQuery(condition);
+      return !params.includes('proof_ready') || paid.fulfillment.status === 'proof_ready';
+    });
+    await Promise.all([releaseApprovedLuluOrder(id), releaseDueLuluOrders()]);
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(paid.fulfillment).toMatchObject({
+      status: 'submitted',
+      luluExternalId: orderNumber,
+      nextAutomaticReleaseAt: null,
+      vendor: { id: '77', status: 'UNPAID' },
     });
   });
 });

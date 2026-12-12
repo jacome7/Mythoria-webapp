@@ -51,6 +51,7 @@ const PRIVATE_LOCALIZED_PREFIXES = [
   '/my-characters',
   '/my-personas',
   '/my-stories',
+  '/print-orders',
   '/profile',
   '/s',
   '/sign-in',

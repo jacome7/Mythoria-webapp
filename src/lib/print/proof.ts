@@ -82,7 +82,7 @@ export async function verifyProofFile(
     hash.update(bytes);
   }
   if (size !== asset.size || hash.digest('hex') !== asset.sha256)
-    throw new PrintError('invalid_proof_asset', 'The square proof PDF failed its integrity check.');
+    throw new PrintError('invalid_proof_asset', 'The proof PDF failed its integrity check.');
 }
 
 export async function ensureProofFileAvailable(
@@ -92,7 +92,7 @@ export async function ensureProofFileAvailable(
 ) {
   const [metadata] = await assetFile(asset, input, kind).getMetadata();
   if (String(metadata.generation) !== asset.generation || Number(metadata.size) !== asset.size)
-    throw new PrintError('invalid_proof_asset', 'The current square proof PDF is unavailable.');
+    throw new PrintError('invalid_proof_asset', 'The current proof PDF is unavailable.');
 }
 
 export async function signedProofLink(

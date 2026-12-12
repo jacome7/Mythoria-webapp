@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { LULU_SKUS } from '@/lib/lulu/products';
 import {
   luluAddressIssue,
-  luluPhonePattern,
-  luluRequiresTaxId,
-  luluShippingLimits,
+  luluContactIssue,
+  luluShippingIssueMessages,
+  normalizeShippingSubdivision,
 } from './lulu-shipping';
 
 export const providerSchema = z.enum(['manual', 'lulu']);
@@ -44,16 +44,22 @@ export const shippingSchema = z.object({
   email: z.string().trim().email().max(255),
   recipient_tax_id: z.string().trim().max(40).optional(),
 });
-export const quoteSchema = z.object({
+const shippingOfferSchema = z.object({
   shippingLevel: z.string().min(1),
   totalEur: z.number().positive(),
   perCopyEur: z.number().positive(),
-  confirmationId: z.string().uuid(),
-  podPackageId: z.string().min(1),
-  normalizedPageCount: z.number().int().positive().optional(),
   printCostExclTaxEur: z.number().nonnegative().optional(),
   shippingCostExclTaxEur: z.number().nonnegative().optional(),
   totalTaxEur: z.number().nonnegative().optional(),
+  estimatedArrival: z.object({ earliest: z.iso.date(), latest: z.iso.date() }).optional(),
+});
+export const quoteSchema = shippingOfferSchema.extend({
+  confirmationId: z.string().uuid(),
+  podPackageId: z.string().min(1),
+  normalizedPageCount: z.number().int().positive().optional(),
+  options: z.array(shippingOfferSchema).min(1).optional(),
+  cheapestShippingLevel: z.string().min(1).optional(),
+  fastestShippingLevel: z.string().min(1).optional(),
 });
 export const vendorSchema = z.object({
   id: z.string().min(1),
@@ -101,9 +107,35 @@ export const vendorSchema = z.object({
     })
     .optional(),
 });
+export const printReceiptPolicySchema = z.object({
+  provider: z.enum(['manual', 'lulu']),
+  automaticFulfillment: z.boolean(),
+  proofReviewHours: z.number().int().min(1).max(168),
+});
+
 export const emailVariablesSchema = z.object({
   previousProofMayHaveSent: z.boolean().optional(),
   proofEmailAttempted: z.boolean().optional(),
+  proofEmailExhausted: z.boolean().optional(),
+  proofReviewPlan: z
+    .object({
+      proofVersion: z.number().int().positive(),
+      windowHours: z.number().int().min(1).max(168),
+      automaticFulfillment: z.boolean(),
+      attemptedAt: z.iso.datetime(),
+      objectedAt: z.iso.datetime().optional(),
+    })
+    .optional(),
+  proofReplyReceipts: z
+    .record(
+      z.string().regex(/^[a-f0-9]{64}$/),
+      z.object({
+        fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+        outcome: z.enum(['hold_applied', 'already_held']),
+        proofVersion: z.number().int().positive(),
+      }),
+    )
+    .optional(),
   email: z.string().trim().email().max(255),
   name: z.string(),
   OrderNumber: z.string(),
@@ -125,6 +157,8 @@ export const emailVariablesSchema = z.object({
 });
 export type PrintAsset = z.infer<typeof assetSchema>;
 export type PrintProof = z.infer<typeof proofSchema>;
+export type PrintQuote = z.infer<typeof quoteSchema>;
+export type PrintShippingOffer = z.infer<typeof shippingOfferSchema>;
 export type PrintProvider = z.infer<typeof providerSchema>;
 export type PrintBinding = z.infer<typeof bindingSchema>;
 export type PrintVendor = z.infer<typeof vendorSchema>;
@@ -162,29 +196,12 @@ export function luluPackageId(binding: PrintBinding) {
 export type PrintShippingAddress = z.infer<typeof shippingSchema>;
 
 export function validateLuluShipping(shipping: PrintShippingAddress) {
-  const addressIssue = luluAddressIssue(shipping);
-  const message = addressIssue
-    ? {
-        addressTooLong: 'Use at most 30 characters for the city and each shipping address line.',
-        postalCodeRequired: 'Enter the postal code for the shipping address.',
-        spanishProvinceRequired: 'Enter the province name or short code for the shipping address.',
-        subdivisionRequired:
-          'Enter the short state, province, or region code for the shipping address.',
-      }[addressIssue]
-    : shipping.name.length > luluShippingLimits.name
-      ? 'Use at most 35 characters for the shipping recipient name.'
-      : !luluPhonePattern.test(shipping.phone_number) ||
-          shipping.phone_number.length > luluShippingLimits.phone
-        ? 'Enter a carrier phone number using 8 to 20 characters.'
-        : luluRequiresTaxId(shipping.country_code) && !shipping.recipient_tax_id
-          ? 'Enter the recipient tax ID for this destination.'
-          : undefined;
-  if (message) throw new PrintError('shipping_details_required', message, 400);
-  const state = shipping.state_code;
+  const issue = luluAddressIssue(shipping) ?? luluContactIssue(shipping);
+  if (issue)
+    throw new PrintError('shipping_details_required', luluShippingIssueMessages[issue], 400);
   return {
     ...shipping,
     // Lulu's Spain suggestions can contain a spelled-out province such as Madrid.
-    state_code:
-      shipping.country_code === 'ES' && state && state.length > 3 ? state : state?.toUpperCase(),
+    state_code: normalizeShippingSubdivision(shipping.country_code, shipping.state_code),
   };
 }

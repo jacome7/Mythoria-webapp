@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
+  authors,
   printFulfillments,
   printFulfillmentCosts,
   printRequests,
@@ -16,24 +17,25 @@ import {
   getLuluCoverDimensions,
   getLuluJob,
   getLuluJobCosts,
+  LuluAuthenticationError,
   LuluHttpError,
   luluConfigured,
-  quoteLuluOrder,
+  quoteLuluOrderOptions,
   submitLuluJob,
   validateLuluFile,
   validateLuluFileDetailed,
 } from '@/lib/lulu/client';
 import { getPrintSettings } from './checkout';
+import { LuluAddressReviewError, luluAddressReviewSchema } from '@/lib/lulu/address-review';
 import { convertLuluCostToEur, recordLuluNativeCost } from './lulu-costs';
 import { luluOrderNumberPattern, printOrderNumber, printOrderNumberInUse } from './order-number';
 import {
-  assetSchema,
   bindingSchema,
-  coverDimensionsSchema,
   emailVariablesSchema,
   luluPackageId,
   luluPageCountSupported,
   PrintError,
+  printReceiptPolicySchema,
   proofSchema,
   providerSchema,
   quoteSchema,
@@ -44,6 +46,8 @@ import {
   type PrintShippingAddress,
   type PrintProof,
   type PrintProvider,
+  type PrintQuote,
+  type PrintShippingOffer,
   type PrintVendor,
 } from './contracts';
 import {
@@ -53,6 +57,15 @@ import {
   signedProofLink,
   verifyProofFile,
 } from './proof';
+import {
+  acceptedPageCount,
+  hasLuluFileValidation,
+  isReadyLuluProof,
+  readCompletedProof,
+  readLuluPreparation,
+  type CompletedProof,
+  type LuluPreparation,
+} from './proof-validation';
 import * as luluClient from '@/lib/lulu/client';
 import {
   approvedSquareSupplier,
@@ -62,13 +75,25 @@ import {
   squareLuluAuthorization,
   type PremiumSquareEdition,
 } from './premium-edition';
+import { hasPurchaserPrintPayment } from './purchaser-orders';
+import {
+  getPrintProofReview,
+  proofReviewIdentity,
+  readProofReview,
+  readProofReviewIssues,
+  type ProofReviewIssue,
+  type ProofReviewSnapshot,
+} from './proof-review';
 
 const duration = {
   preview: 20 * 60_000,
   customer: 6 * 24 * 60 * 60_000,
   supplier: 2 * 24 * 60 * 60_000,
   lease: 22 * 60_000,
+  automaticRetry: 15 * 60_000,
 };
+const automaticReleaseActor = 'system:print-proof-review';
+const receiptPolicySchema = z.object({ receiptPolicy: printReceiptPolicySchema });
 const LULU_CANCELABLE_STATUSES = new Set([
   'CREATED',
   'UNPAID',
@@ -91,16 +116,27 @@ async function readOrder(id: string) {
 
 type Order = Awaited<ReturnType<typeof readOrder>>;
 type Changes = Partial<typeof printFulfillments.$inferInsert>;
+type LuluOffers = Awaited<ReturnType<typeof quoteLuluOrderOptions>>;
 
 function isStaffProof(order: Order) {
   const options = order.request.printingOptions;
-  return Boolean(options && typeof options === 'object' && 'staffProofRevision' in options);
+  return Boolean(
+    options &&
+    typeof options === 'object' &&
+    ('staffProofRevision' in options ||
+      ('orderKind' in options && options.orderKind === 'staff_proof')),
+  );
 }
 
 function isAdminOrder(order: Order) {
   if (isStaffProof(order)) return true;
   const options = order.request.printingOptions;
-  return Boolean(options && typeof options === 'object' && 'adminPrintOrder' in options);
+  return Boolean(
+    options &&
+    typeof options === 'object' &&
+    ('adminPrintOrder' in options ||
+      ('orderKind' in options && options.orderKind === 'admin_order')),
+  );
 }
 
 function authorizeSquareLuluOrder(order: Order, edition: PremiumSquareEdition, country: string) {
@@ -168,64 +204,6 @@ function renderInput(order: Order) {
   };
 }
 
-const validationSchema = proofSchema.extend({
-  podPackageId: z.string().optional(),
-  interiorValidationId: z.string().optional(),
-  coverValidationId: z.string().optional(),
-  squareLuluValidated: z.literal(true).optional(),
-});
-type CompletedProof = z.infer<typeof validationSchema>;
-
-const squareLuluPreparationSchema = z.object({
-  squareLuluPreparation: z.object({
-    podPackageId: z.string(),
-    interior: assetSchema,
-    pageCount: z.literal([32, 33]),
-    interiorValidationId: z.string().optional(),
-    coverParameters: z
-      .object({ pageCount: z.literal([32, 33, 34]), dimensions: coverDimensionsSchema })
-      .optional(),
-    renderedProof: proofSchema.optional(),
-    coverValidationId: z.string().optional(),
-  }),
-});
-type SquareLuluPreparation = z.infer<typeof squareLuluPreparationSchema>['squareLuluPreparation'];
-
-function readSquareLuluPreparation(value: unknown) {
-  return squareLuluPreparationSchema.safeParse(value).data?.squareLuluPreparation;
-}
-
-function readCompletedProof(value: unknown) {
-  return readSquareLuluPreparation(value) ? null : validationSchema.nullable().parse(value);
-}
-
-function squareCoverPageCount(sourcePageCount: number, normalizedPageCount: number) {
-  if (sourcePageCount === 32 && normalizedPageCount === 32) return 32;
-  if (sourcePageCount === 33 && (normalizedPageCount === 33 || normalizedPageCount === 34))
-    return normalizedPageCount;
-}
-
-function isValidatedSquareLuluProof(
-  proof: CompletedProof | null,
-  edition: PremiumSquareEdition | null,
-): proof is CompletedProof & { normalizedPageCount: 32 | 33 | 34 } {
-  return Boolean(
-    edition &&
-    proof?.squareLuluValidated &&
-    proof.podPackageId === edition.podPackageId &&
-    proof.interiorValidationId &&
-    proof.coverValidationId &&
-    proof.coverDimensions &&
-    proof.qaPassed &&
-    proof.qaCriticalCount === 0 &&
-    proof.sourcePageCount === edition.pageCount &&
-    proof.pageCount === edition.pageCount &&
-    proof.normalizedPageCount !== undefined &&
-    squareCoverPageCount(proof.pageCount, proof.normalizedPageCount) &&
-    proof.addedBlankPages === proof.normalizedPageCount - proof.pageCount,
-  );
-}
-
 function requireSquareProofPageCount(edition: PremiumSquareEdition | null, pageCount: number) {
   if (edition && pageCount !== edition.pageCount)
     throw new PrintError(
@@ -266,6 +244,7 @@ async function editableUpdate(
   order: Order,
   changes: Changes,
   writer: Pick<typeof db, 'update'> = db,
+  preparationLeaseId?: string,
 ) {
   const [row] = await writer
     .update(printFulfillments)
@@ -276,7 +255,9 @@ async function editableUpdate(
         eq(printFulfillments.proofVersion, order.fulfillment.proofVersion),
         eq(printFulfillments.status, order.fulfillment.status),
         eq(printFulfillments.updatedAt, order.fulfillment.updatedAt),
-        isNull(printFulfillments.leaseId),
+        preparationLeaseId
+          ? eq(printFulfillments.leaseId, preparationLeaseId)
+          : isNull(printFulfillments.leaseId),
       ),
     )
     .returning();
@@ -299,7 +280,9 @@ function requireEditable(order: Order) {
 
 async function notifyProof(order: Order, proof: PrintProof) {
   const config = getEnvironmentConfig();
-  const variables = emailVariablesSchema.parse(order.fulfillment.emailVariables);
+  const { proofReviewPlan, ...variables } = emailVariablesSchema
+    .omit({ proofReplyReceipts: true, proofEmailExhausted: true })
+    .parse(order.fulfillment.emailVariables);
   const [interiorDownloadUrl, coverDownloadUrl] = await proofLinks(order, proof, duration.customer);
   const response = await fetch(new URL('/email/print-order-proof', config.notification.engineUrl), {
     method: 'POST',
@@ -307,6 +290,13 @@ async function notifyProof(order: Order, proof: PrintProof) {
     body: JSON.stringify({
       printRequestId: order.request.id,
       proofVersion: order.fulfillment.proofVersion,
+      purchaserOrderPageAvailable: true,
+      ...(proofReviewPlan?.proofVersion === order.fulfillment.proofVersion && {
+        purchaserReview: {
+          windowHours: proofReviewPlan.windowHours,
+          automaticFulfillment: proofReviewPlan.automaticFulfillment,
+        },
+      }),
       recipient: { email: variables.email, name: variables.name, language: variables.language },
       variables: {
         ...variables,
@@ -331,14 +321,34 @@ async function notifyProof(order: Order, proof: PrintProof) {
     }),
     signal: AbortSignal.timeout(45_000),
   });
+  const outcome = await response.json().catch(() => null);
+  if (
+    response.status === 503 &&
+    z
+      .object({
+        data: z.object({ deliveryStatus: z.literal('failed'), retryExhausted: z.literal(true) }),
+      })
+      .safeParse(outcome).success
+  ) {
+    throw new PrintError(
+      'print_proof_email_exhausted',
+      'Proof email delivery failed repeatedly. Investigate delivery before preparing a new proof.',
+    );
+  }
+  const confirmation = z
+    .object({
+      success: z.literal(true),
+      data: z.object({ deliveryStatus: z.literal('sent'), sentAt: z.iso.datetime().optional() }),
+    })
+    .safeParse(outcome).data;
   if (
     response.status !== 200 ||
-    (readSquareEdition(order.request.printingOptions) &&
-      !z
-        .object({ success: z.literal(true), data: z.object({ deliveryStatus: z.literal('sent') }) })
-        .safeParse(await response.json().catch(() => null)).success)
-  )
+    (readSquareEdition(order.request.printingOptions) && !confirmation) ||
+    (proofReviewPlan && !confirmation?.data.sentAt)
+  ) {
     throw new PrintError('print_proof_email_pending', 'Proof email delivery is pending.', 502);
+  }
+  return confirmation?.data.sentAt ? new Date(confirmation.data.sentAt) : new Date();
 }
 
 function sameProofAsset(a: PrintAsset, b: PrintAsset) {
@@ -351,25 +361,47 @@ function sameProofAsset(a: PrintAsset, b: PrintAsset) {
   );
 }
 
-async function generateSquareLuluProof(
+async function generateLuluProof(
   order: Order,
   leaseId: string,
-  edition: PremiumSquareEdition,
+  edition: PremiumSquareEdition | null,
+  getQuote: ReturnType<typeof quoteForSnapshot>,
 ) {
   const input = renderInput(order);
-  const podPackageId = requireSquareSupplier(edition);
-  let stage = readSquareLuluPreparation(order.fulfillment.proof);
-  const save = async (value: SquareLuluPreparation) => {
-    order = await leaseUpdate(order, leaseId, { proof: { squareLuluPreparation: value } });
+  const podPackageId = edition ? requireSquareSupplier(edition) : luluPackageId(input.binding);
+  let stage = readLuluPreparation(order.fulfillment.proof);
+  const save = async (value: LuluPreparation) => {
+    order = await leaseUpdate(order, leaseId, {
+      proof: edition ? { squareLuluPreparation: value } : { luluPreparation: value },
+    });
     return value;
   };
+  if (edition) await getQuote(podPackageId, edition.pageCount);
   if (!stage) {
     const preliminary = await renderOrderProof(input);
     requireSquareProofPageCount(edition, preliminary.pageCount);
+    if (!edition && !luluPageCountSupported(input.binding, preliminary.pageCount)) {
+      if (input.binding === 'hardcover') {
+        throw new PrintError(
+          'unsupported_hardcover',
+          'The hardcover page count is outside Lulu limits. Review fulfillment manually.',
+        );
+      }
+      const fallback = await leaseUpdate(order, leaseId, {
+        provider: 'manual',
+        runId: randomUUID(),
+        lastError: 'Lulu page count is out of range. Use manual fulfillment.',
+      });
+      return {
+        order: fallback,
+        proof: proofSchema.parse(await renderOrderProof(renderInput(fallback))),
+      };
+    }
+    if (!edition) await getQuote(podPackageId, preliminary.pageCount);
     await verifyProofFile(preliminary.interior, input, 'interior');
     stage = await save({
       interior: preliminary.interior,
-      pageCount: edition.pageCount,
+      pageCount: preliminary.pageCount,
       podPackageId,
     });
   }
@@ -391,30 +423,45 @@ async function generateSquareLuluProof(
     );
     const validation = await validateLuluFileDetailed(
       'interior',
-      { sourceUrl, podPackageId, pageCount: preliminary.pageCount, requirePackageMatch: true },
+      {
+        sourceUrl,
+        podPackageId,
+        pageCount: preliminary.pageCount,
+        requirePackageMatch: Boolean(edition),
+      },
       preliminary.interiorValidationId,
       async (id) => {
         await save({ ...preliminary, interiorValidationId: id });
       },
     ).catch(async (error: unknown) => {
       if (
-        (error instanceof LuluHttpError &&
-          error.status === 404 &&
-          preliminary.interiorValidationId) ||
-        (error instanceof Error &&
-          [
-            'LULU_INTERIOR_REJECTED',
-            'LULU_INTERIOR_MISMATCH',
-            'LULU_VALIDATION_ID_MISMATCH',
-          ].includes(error.message))
+        error instanceof LuluHttpError &&
+        error.status === 404 &&
+        preliminary.interiorValidationId
+      ) {
+        await save({ ...preliminary, interiorValidationId: undefined });
+        throw new PrintError(
+          'lulu_interior_validation_expired',
+          'The Lulu interior validation expired. Preparation will retry the same PDF.',
+          502,
+        );
+      }
+      if (
+        error instanceof Error &&
+        [
+          'LULU_INTERIOR_REJECTED',
+          'LULU_INTERIOR_MISMATCH',
+          'LULU_VALIDATION_ID_MISMATCH',
+        ].includes(error.message)
       ) {
         await save({ ...preliminary, interiorValidationId: undefined });
       }
       throw error;
     });
-    const pageCount = squareCoverPageCount(preliminary.pageCount, validation.normalizedPageCount);
+    const pageCount = validation.normalizedPageCount;
     if (
-      pageCount === undefined ||
+      !acceptedPageCount(preliminary.pageCount, pageCount) ||
+      (!edition && !luluPageCountSupported(input.binding, pageCount)) ||
       validation.sourcePageCount !== preliminary.pageCount ||
       validation.addedBlankPages !== pageCount - preliminary.pageCount
     ) {
@@ -427,20 +474,29 @@ async function generateSquareLuluProof(
   }
   if (
     !stage.interiorValidationId ||
-    !squareCoverPageCount(edition.pageCount, coverParameters.pageCount)
+    !acceptedPageCount(stage.pageCount, coverParameters.pageCount)
   ) {
     throw new PrintError(
-      'invalid_square_validation',
-      'The square proof has invalid Lulu page-count evidence.',
+      'invalid_lulu_validation',
+      'The proof has invalid Lulu page-count evidence.',
     );
   }
   let rendered = stage.renderedProof;
   if (!rendered) {
     rendered = proofSchema.parse(
-      await renderOrderProof(input, coverParameters.dimensions, coverParameters.pageCount),
+      await renderOrderProof(
+        input,
+        coverParameters.dimensions,
+        edition || coverParameters.pageCount !== stage.pageCount
+          ? coverParameters.pageCount
+          : undefined,
+      ),
     );
     requireSquareProofPageCount(edition, rendered.pageCount);
-    if (!sameProofAsset(rendered.interior, stage.interior)) {
+    if (
+      rendered.pageCount !== stage.pageCount ||
+      !sameProofAsset(rendered.interior, stage.interior)
+    ) {
       throw new PrintError(
         'print_proof_mismatch',
         'The interior changed while preparing the cover.',
@@ -465,7 +521,12 @@ async function generateSquareLuluProof(
   try {
     const coverValidationId = await validateLuluFile(
       'cover',
-      { sourceUrl, podPackageId, pageCount: coverParameters.pageCount, requirePackageMatch: true },
+      {
+        sourceUrl,
+        podPackageId,
+        pageCount: coverParameters.pageCount,
+        requirePackageMatch: Boolean(edition),
+      },
       stage.coverValidationId,
       async (id) => {
         await save({ ...validatedInterior, coverValidationId: id });
@@ -473,15 +534,28 @@ async function generateSquareLuluProof(
     );
     return {
       order,
-      proof: { ...proof, coverValidationId, squareLuluValidated: true as const },
+      proof: {
+        ...proof,
+        coverValidationId,
+        ...(edition ? { squareLuluValidated: true as const } : { a5LuluValidated: true as const }),
+      },
     };
   } catch (error) {
     if (
-      (error instanceof LuluHttpError &&
-        error.status === 404 &&
-        validatedInterior.coverValidationId) ||
-      (error instanceof Error &&
-        ['LULU_COVER_REJECTED', 'LULU_VALIDATION_ID_MISMATCH'].includes(error.message))
+      error instanceof LuluHttpError &&
+      error.status === 404 &&
+      validatedInterior.coverValidationId
+    ) {
+      await save({ ...validatedInterior, coverValidationId: undefined });
+      throw new PrintError(
+        'lulu_cover_validation_expired',
+        'The Lulu cover validation expired. Preparation will retry the same PDF.',
+        502,
+      );
+    }
+    if (
+      error instanceof Error &&
+      ['LULU_COVER_REJECTED', 'LULU_VALIDATION_ID_MISMATCH'].includes(error.message)
     ) {
       await save({ ...validatedInterior, coverValidationId: undefined });
     }
@@ -489,43 +563,58 @@ async function generateSquareLuluProof(
   }
 }
 
-async function generateProof(order: Order, leaseId: string, edition: PremiumSquareEdition | null) {
-  if (edition && order.fulfillment.provider === 'lulu')
-    return generateSquareLuluProof(order, leaseId, edition);
-  const input = renderInput(order);
-  if (input.provider === 'manual')
-    return { order, proof: proofSchema.parse(await renderOrderProof(input)) };
-  const podPackageId = luluPackageId(input.binding);
-  const preliminary = await renderOrderProof(input);
-  assetFile(preliminary.interior, input, 'interior');
-  if (!luluPageCountSupported(input.binding, preliminary.pageCount)) {
-    if (input.binding === 'hardcover')
-      throw new PrintError(
-        'unsupported_hardcover',
-        'The hardcover page count is outside Lulu limits. Review fulfillment manually.',
-      );
-    const fallback = await leaseUpdate(order, leaseId, {
-      provider: 'manual',
-      runId: randomUUID(),
-      lastError: 'Lulu page count is out of range. Use manual fulfillment.',
+// A quote belongs to the frozen shipping snapshot for this worker attempt. A changed
+// page count after supplier normalization needs a fresh cost calculation.
+function quoteForSnapshot(order: Order) {
+  const cached = new Map<string, LuluOffers>();
+  const shippingAddress =
+    order.fulfillment.provider === 'lulu'
+      ? validateLuluShipping(shippingSchema.parse(order.fulfillment.shippingSnapshot))
+      : null;
+  return async (podPackageId: string, pageCount: number) => {
+    const key = `${podPackageId}/${pageCount}`;
+    const existing = cached.get(key);
+    if (existing) return existing;
+    if (!shippingAddress)
+      throw new PrintError('print_provider_changed', 'Prepare this order for Lulu first.');
+    const quote = await quoteLuluOrderOptions({
+      shippingAddress,
+      copies: order.fulfillment.copies,
+      podPackageId,
+      pageCount,
     });
-    return {
-      order: fallback,
-      proof: proofSchema.parse(await renderOrderProof(renderInput(fallback))),
-    };
-  }
-  const dimensions = await getLuluCoverDimensions({
-    podPackageId,
-    pageCount: preliminary.pageCount,
-  });
-  const proof = proofSchema.parse(await renderOrderProof(input, dimensions));
-  if (
-    proof.pageCount !== preliminary.pageCount ||
-    proof.interior.sha256 !== preliminary.interior.sha256
-  ) {
-    throw new PrintError('print_proof_mismatch', 'The interior changed while preparing the cover.');
-  }
-  return { order, proof: { ...proof, podPackageId, coverDimensions: dimensions } };
+    cached.set(key, quote);
+    return quote;
+  };
+}
+
+function addressReviewHold(order: Order, error: LuluAddressReviewError): Changes {
+  return {
+    status: 'held',
+    holdReason: 'Confirm the delivery address before preparing this order for Lulu.',
+    nextAutomaticReleaseAt: null,
+    quote: null,
+    shippingSnapshot: {
+      ...(order.fulfillment.shippingSnapshot as object),
+      luluAddressReview: {
+        proofVersion: order.fulfillment.proofVersion,
+        suggested: error.suggested,
+      },
+    },
+  };
+}
+
+function availableForPreparation(now: Date) {
+  return and(
+    inArray(printFulfillments.status, ['pending', 'preparing']),
+    isNotNull(printFulfillments.ticketId),
+    isNull(printFulfillments.holdReason),
+    or(
+      isNull(printFulfillments.leaseId),
+      isNull(printFulfillments.leaseUntil),
+      lte(printFulfillments.leaseUntil, now),
+    ),
+  );
 }
 
 export async function processPrintProof(id: string) {
@@ -540,26 +629,16 @@ export async function processPrintProof(id: string) {
       leaseUntil: new Date(now.getTime() + duration.lease),
       updatedAt: now,
     })
-    .where(
-      and(
-        eq(printFulfillments.printRequestId, id),
-        inArray(printFulfillments.status, ['pending', 'preparing']),
-        or(isNull(printFulfillments.leaseId), lt(printFulfillments.leaseUntil, now)),
-      ),
-    )
+    .where(and(eq(printFulfillments.printRequestId, id), availableForPreparation(now)))
     .returning();
-  if (!claimed) return order;
+  if (!claimed) return readOrder(id);
   order = { ...order, fulfillment: claimed };
-  let squareLulu = false;
   try {
     // A held order may have been rebound between the initial read and the worker claim.
     order = await readOrder(id);
     if (order.fulfillment.leaseId !== leaseId) return order;
-    if (!order.fulfillment.ticketId)
-      throw new PrintError('missing_print_ticket', 'The print ticket is unavailable.', 500);
     const edition = readSquareEdition(order.request.printingOptions);
-    squareLulu = Boolean(edition && order.fulfillment.provider === 'lulu');
-    if (edition && squareLulu) {
+    if (edition && order.fulfillment.provider === 'lulu') {
       try {
         await authorizeSquareLuluPreparation(
           order,
@@ -568,7 +647,7 @@ export async function processPrintProof(id: string) {
         );
       } catch (error) {
         if (!(error instanceof PrintError)) throw error;
-        return leaseUpdate(order, leaseId, {
+        return await leaseUpdate(order, leaseId, {
           status: 'held',
           holdReason: error.message,
           leaseId: null,
@@ -576,26 +655,30 @@ export async function processPrintProof(id: string) {
         });
       }
     }
+    const getQuote = quoteForSnapshot(order);
     let proof = readCompletedProof(order.fulfillment.proof);
+    let quote = quoteSchema.nullable().parse(order.fulfillment.quote);
     if (
-      squareLulu &&
-      (proof || order.fulfillment.quote || order.fulfillment.proofSentAt) &&
-      !isValidatedSquareLuluProof(proof, edition)
+      order.fulfillment.provider === 'lulu' &&
+      (proof || quote || order.fulfillment.proofSentAt) &&
+      !hasLuluFileValidation(proof, edition) &&
+      !isReadyLuluProof(proof, edition, quote)
     ) {
       order = await leaseUpdate(order, leaseId, {
         ...proofRevisionChanges(order),
         status: 'preparing',
       });
       proof = null;
+      quote = null;
     }
     if (!proof) {
-      const result = await generateProof(order, leaseId, edition);
-      order = result.order;
-      proof = result.proof;
-      const input = renderInput(order);
-      assetFile(proof.interior, input, 'interior');
-      assetFile(proof.cover, input, 'cover');
-      if (input.premiumBook && !squareLulu) {
+      if (order.fulfillment.provider === 'lulu') {
+        ({ order, proof } = await generateLuluProof(order, leaseId, edition, getQuote));
+      } else {
+        proof = proofSchema.parse(await renderOrderProof(renderInput(order)));
+      }
+      if (order.fulfillment.provider === 'manual') {
+        const input = renderInput(order);
         await Promise.all([
           verifyProofFile(proof.interior, input, 'interior'),
           verifyProofFile(proof.cover, input, 'cover'),
@@ -605,83 +688,158 @@ export async function processPrintProof(id: string) {
     }
     requireSquareProofPageCount(edition, proof.pageCount);
     if (!proof.qaPassed || proof.qaCriticalCount > 0) {
-      return leaseUpdate(order, leaseId, {
+      return await leaseUpdate(order, leaseId, {
         status: 'manual_review',
         lastError: 'Proof QA requires review.',
         leaseId: null,
         leaseUntil: null,
       });
     }
-    if (squareLulu && !isValidatedSquareLuluProof(proof, edition)) {
-      throw new PrintError(
-        'invalid_square_validation',
-        'Lulu must validate the complete square proof.',
+    if (order.fulfillment.provider === 'lulu' && !isReadyLuluProof(proof, edition, quote)) {
+      if (!hasLuluFileValidation(proof, edition) || !proof.podPackageId) {
+        throw new PrintError('invalid_lulu_validation', 'Lulu must validate both proof PDFs.');
+      }
+      quote = buildShippingQuote(
+        await getQuote(proof.podPackageId, proof.normalizedPageCount),
+        order.fulfillment.copies,
+        { podPackageId: proof.podPackageId, normalizedPageCount: proof.normalizedPageCount },
       );
+      order = await leaseUpdate(order, leaseId, { quote });
     }
+    let delivery: Changes = {};
     if (!order.fulfillment.proofSentAt && !isAdminOrder(order)) {
-      const variables = emailVariablesSchema.parse(order.fulfillment.emailVariables);
+      let variables = emailVariablesSchema.parse(order.fulfillment.emailVariables);
       if (!variables.proofEmailAttempted) {
+        const row = order.fulfillment;
+        const paid =
+          row.creditsSpent > 0 && (await hasPurchaserPrintPayment(row.authorId, order.request.id));
+        if (paid) {
+          const settings = await getPrintSettings();
+          const policy = receiptPolicySchema.safeParse(order.request.printingOptions).data
+            ?.receiptPolicy;
+          variables = {
+            ...variables,
+            proofReviewPlan: {
+              proofVersion: row.proofVersion,
+              windowHours: settings.proofReviewHours,
+              automaticFulfillment:
+                row.provider === 'lulu' &&
+                policy?.provider === 'lulu' &&
+                policy.automaticFulfillment,
+              attemptedAt: new Date().toISOString(),
+            },
+          };
+        }
         order = await leaseUpdate(order, leaseId, {
           emailVariables: { ...variables, proofEmailAttempted: true },
         });
       }
-      await notifyProof(order, proof);
-      order = await leaseUpdate(order, leaseId, { proofSentAt: new Date() });
-    }
-    let quote = quoteSchema.nullable().parse(order.fulfillment.quote);
-    if (order.fulfillment.provider === 'lulu' && !quote) {
-      try {
-        quote = await quoteForOrder(order, leaseId);
-        order = await leaseUpdate(order, leaseId, { quote });
-      } catch (error) {
-        if (!(error instanceof Error) || error.message !== 'LULU_NO_TRACKED_SHIPPING') throw error;
-        if (order.fulfillment.binding === 'hardcover') {
-          return leaseUpdate(order, leaseId, {
-            status: 'held',
-            holdReason: 'No tracked hardcover shipping is available.',
-            leaseId: null,
-            leaseUntil: null,
-          });
-        }
-        const variables = emailVariablesSchema.parse(order.fulfillment.emailVariables);
-        return leaseUpdate(order, leaseId, {
-          emailVariables: {
-            ...variables,
-            previousProofMayHaveSent: true,
-            proofEmailAttempted: false,
-          },
-          status: 'pending',
-          provider: 'manual',
-          runId: randomUUID(),
-          proofVersion: order.fulfillment.proofSentAt
-            ? order.fulfillment.proofVersion + 1
-            : order.fulfillment.proofVersion,
-          proof: null,
-          proofSentAt: null,
-          quote: null,
-          leaseId: null,
-          leaseUntil: null,
-          lastError: 'Lulu has no tracked shipping for the destination. Preparing a manual proof.',
-        });
+      const sentAt = await notifyProof(order, proof);
+      const row = order.fulfillment;
+      const plan = variables.proofReviewPlan;
+      if (plan?.proofVersion === row.proofVersion) {
+        const deadline = new Date(sentAt.getTime() + plan.windowHours * 60 * 60_000);
+        const review: ProofReviewSnapshot = {
+          sentAt: sentAt.toISOString(),
+          durationHours: plan.windowHours,
+          deadline: deadline.toISOString(),
+          proofIdentity: proofReviewIdentity(row, proof),
+          automaticLuluRelease: plan.automaticFulfillment,
+        };
+        delivery = {
+          proofSentAt: sentAt,
+          proofReviews: { ...(row.proofReviews as object), [row.proofVersion]: review },
+          nextAutomaticReleaseAt: plan.automaticFulfillment ? deadline : null,
+        };
+      } else {
+        delivery = { proofSentAt: sentAt };
       }
     }
-    return leaseUpdate(order, leaseId, {
+    return await leaseUpdate(order, leaseId, {
+      ...delivery,
       quote,
       status: 'proof_ready',
+      lastError:
+        order.fulfillment.provider === claimed.provider ? null : order.fulfillment.lastError,
       leaseId: null,
       leaseUntil: null,
     });
   } catch (error) {
+    if (error instanceof PrintError && error.code === 'stale_print_attempt') return readOrder(id);
+    if (error instanceof PrintError && error.code === 'print_proof_email_exhausted') {
+      return leaseUpdate(order, leaseId, {
+        status: 'manual_review',
+        lastError: error.message,
+        nextAutomaticReleaseAt: null,
+        emailVariables: {
+          ...emailVariablesSchema.parse(order.fulfillment.emailVariables),
+          proofEmailExhausted: true,
+        },
+        leaseId: null,
+        leaseUntil: null,
+      });
+    }
+    if (error instanceof LuluAddressReviewError) {
+      return leaseUpdate(order, leaseId, {
+        ...addressReviewHold(order, error),
+        leaseId: null,
+        leaseUntil: null,
+      });
+    }
+    if (error instanceof PrintError && error.code === 'shipping_details_required') {
+      return leaseUpdate(order, leaseId, {
+        status: 'held',
+        holdReason: error.message,
+        quote: null,
+        leaseId: null,
+        leaseUntil: null,
+      });
+    }
+    if (error instanceof Error && error.message === 'LULU_NO_TRACKED_SHIPPING') {
+      if (order.fulfillment.binding === 'hardcover') {
+        return leaseUpdate(order, leaseId, {
+          status: 'held',
+          holdReason: 'No tracked hardcover shipping is available.',
+          leaseId: null,
+          leaseUntil: null,
+        });
+      }
+      const variables = emailVariablesSchema.parse(order.fulfillment.emailVariables);
+      return leaseUpdate(order, leaseId, {
+        emailVariables: {
+          ...variables,
+          previousProofMayHaveSent: Boolean(
+            variables.previousProofMayHaveSent ||
+            variables.proofEmailAttempted ||
+            order.fulfillment.proofSentAt,
+          ),
+          proofEmailAttempted: false,
+          proofEmailExhausted: undefined,
+          proofReviewPlan: undefined,
+        },
+        status: 'pending',
+        provider: 'manual',
+        runId: randomUUID(),
+        proofVersion:
+          order.fulfillment.proofSentAt || variables.proofEmailAttempted
+            ? order.fulfillment.proofVersion + 1
+            : order.fulfillment.proofVersion,
+        proof: null,
+        proofSentAt: null,
+        nextAutomaticReleaseAt: null,
+        quote: null,
+        leaseId: null,
+        leaseUntil: null,
+        lastError: 'Lulu has no tracked shipping for the destination. Preparing a manual proof.',
+      });
+    }
     const rawSupplierIssue =
       error instanceof Error
         ? {
             LULU_INTERIOR_REJECTED: 'Lulu rejected the interior PDF.',
             LULU_COVER_REJECTED: 'Lulu rejected the cover PDF.',
             LULU_INTERIOR_MISMATCH: 'Lulu reported a different final page count or product.',
-            LULU_VALIDATION_ID_MISMATCH: squareLulu
-              ? 'Lulu returned an unexpected PDF validation reference.'
-              : undefined,
-            LULU_NO_TRACKED_SHIPPING: 'Lulu returned no tracked shipping option for this address.',
+            LULU_VALIDATION_ID_MISMATCH: 'Lulu returned an unexpected PDF validation reference.',
             LULU_ADDRESS_CONFIRMATION_REQUIRED:
               'Lulu requires the shipping address to be reviewed.',
           }[error.message]
@@ -715,122 +873,37 @@ export async function processPrintProof(id: string) {
           : 'pending',
       lastError:
         supplierIssue ??
-        (error instanceof PrintError ? error.message : 'Print proof preparation is pending.'),
+        (error instanceof Error && error.message === 'LULU_VALIDATION_PENDING'
+          ? 'Lulu is still validating the proof PDFs. Preparation will retry automatically.'
+          : error instanceof PrintError
+            ? error.message
+            : 'Print proof preparation will retry automatically.'),
       leaseId: null,
       leaseUntil: null,
     });
   }
 }
 
-async function quoteForOrder(order: Order, leaseId: string) {
-  const proof = validationSchema.parse(order.fulfillment.proof);
-  const edition = readSquareEdition(order.request.printingOptions);
-  requireSquareProofPageCount(edition, proof.pageCount);
-  const podPackageId = edition
-    ? requireSquareSupplier(edition)
-    : luluPackageId(bindingSchema.parse(order.fulfillment.binding));
-  if (proof.podPackageId && proof.podPackageId !== podPackageId) {
-    throw new PrintError(
-      'lulu_print_profile_changed',
-      'Prepare a new proof for the configured Lulu product.',
-    );
-  }
-  const shippingAddress = validateLuluShipping(
-    shippingSchema.parse(order.fulfillment.shippingSnapshot),
-  );
-  let effectivePageCount: number;
-  if (edition) {
-    if (!isValidatedSquareLuluProof(proof, edition)) {
-      throw new PrintError(
-        'invalid_square_validation',
-        'Lulu must validate the complete square proof.',
-      );
-    }
-    effectivePageCount = proof.normalizedPageCount;
-  } else {
-    effectivePageCount = await validateA5Proof(order, leaseId, proof, podPackageId);
-  }
-  const quote = await quoteLuluOrder({
-    podPackageId,
-    pageCount: effectivePageCount,
-    copies: order.fulfillment.copies,
-    shippingAddress,
-  });
-  return quoteSchema.parse({
-    ...quote,
-    perCopyEur: quote.totalEur / order.fulfillment.copies,
-    confirmationId: randomUUID(),
-    podPackageId,
-    ...(effectivePageCount !== proof.pageCount ? { normalizedPageCount: effectivePageCount } : {}),
-  });
-}
-
-async function validateA5Proof(
-  order: Order,
-  leaseId: string,
-  proof: CompletedProof,
-  podPackageId: string,
+function buildShippingQuote(
+  rates: LuluOffers,
+  copies: number,
+  product: Pick<PrintQuote, 'podPackageId' | 'normalizedPageCount'>,
+  preferredLevel?: string,
 ) {
-  const [interiorUrl, coverUrl] = await proofLinks(order, proof, duration.supplier);
-  const options = { podPackageId, pageCount: proof.pageCount, requirePackageMatch: false };
-  let workingProof = proof;
-  const interiorValidation =
-    typeof luluClient.validateLuluFileDetailed === 'function'
-      ? await luluClient.validateLuluFileDetailed(
-          'interior',
-          { ...options, sourceUrl: interiorUrl },
-          workingProof.interiorValidationId,
-          async (id) => {
-            workingProof = { ...workingProof, podPackageId, interiorValidationId: id };
-            await leaseUpdate(order, leaseId, { proof: workingProof });
-          },
-        )
-      : {
-          id: await validateLuluFile(
-            'interior',
-            { ...options, sourceUrl: interiorUrl },
-            workingProof.interiorValidationId,
-            async (id) => {
-              workingProof = { ...workingProof, podPackageId, interiorValidationId: id };
-              await leaseUpdate(order, leaseId, { proof: workingProof });
-            },
-          ),
-          sourcePageCount: workingProof.pageCount,
-          normalizedPageCount: workingProof.pageCount,
-          addedBlankPages: 0,
-          warnings: [],
-        };
-  const interiorValidationId = interiorValidation.id;
-  const effectivePageCount = interiorValidation.normalizedPageCount;
-  if (
-    interiorValidation.addedBlankPages > 0 ||
-    workingProof.normalizedPageCount !== effectivePageCount
-  ) {
-    workingProof = {
-      ...workingProof,
-      podPackageId,
-      interiorValidationId,
-      sourcePageCount: interiorValidation.sourcePageCount,
-      normalizedPageCount: effectivePageCount,
-      addedBlankPages: interiorValidation.addedBlankPages,
-    };
-    order = await leaseUpdate(order, leaseId, { proof: workingProof });
+  const selected = rates.options.find((option) => option.shippingLevel === preferredLevel);
+  const options = new Map<string, PrintShippingOffer>();
+  for (const option of [rates.cheapest, rates.fastest, selected]) {
+    if (option)
+      options.set(option.shippingLevel, { ...option, perCopyEur: option.totalEur / copies });
   }
-  await validateLuluFile(
-    'cover',
-    { ...options, pageCount: effectivePageCount, sourceUrl: coverUrl },
-    workingProof.coverValidationId,
-    async (id) => {
-      workingProof = {
-        ...workingProof,
-        podPackageId,
-        interiorValidationId,
-        coverValidationId: id,
-      };
-      await leaseUpdate(order, leaseId, { proof: workingProof });
-    },
-  );
-  return effectivePageCount;
+  return quoteSchema.parse({
+    ...product,
+    ...options.get((selected ?? rates.cheapest).shippingLevel),
+    confirmationId: randomUUID(),
+    cheapestShippingLevel: rates.cheapest.shippingLevel,
+    fastestShippingLevel: rates.fastest?.shippingLevel,
+    options: [...options.values()],
+  });
 }
 
 export async function withPrintTicket(id: string, ticketId: string) {
@@ -867,6 +940,7 @@ export async function hasPaidOrderForStory(storyId: string, requestedThrough?: D
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
   const proof = readCompletedProof(row.proof);
+  const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
   const [interiorUrl, coverUrl] = proof
     ? await proofLinks(order, proof, duration.preview)
@@ -875,6 +949,9 @@ export async function printOrderView(order: Order) {
   const { recipient_tax_id: taxId, ...shippingAddress } = shippingSchema.parse(
     row.shippingSnapshot,
   );
+  const review = luluAddressReviewSchema.safeParse(
+    (row.shippingSnapshot as { luluAddressReview?: unknown }).luluAddressReview,
+  ).data;
   let squareLuluBlockReason: string | undefined;
   if (edition && editable.includes(row.status)) {
     try {
@@ -894,6 +971,14 @@ export async function printOrderView(order: Order) {
     : row.vendor;
   return {
     shippingAddress,
+    purchaserEmail: isAdminOrder(order)
+      ? null
+      : (z.object({ email: z.string().email() }).safeParse(row.emailVariables).data?.email ?? null),
+    ...(row.provider === 'lulu' &&
+    row.status === 'held' &&
+    review?.proofVersion === row.proofVersion
+      ? { addressReview: review }
+      : {}),
     taxIdPresent: Boolean(taxId),
     printRequestId: row.printRequestId,
     ticketId: row.ticketId,
@@ -912,6 +997,11 @@ export async function printOrderView(order: Order) {
     squareLuluCustomerApproved: Boolean(approvedSquareSupplier()),
     ...(squareLuluBlockReason && { squareLuluBlockReason }),
     proofVersion: row.proofVersion,
+    review: getPrintProofReview(row),
+    automaticReleaseQueued: settings.automaticLuluRelease && row.nextAutomaticReleaseAt != null,
+    reviewIssues: Object.entries(readProofReviewIssues(row.proofReviewIssues)).map(
+      ([id, issue]) => ({ id, ...issue }),
+    ),
     ...(edition
       ? {
           squareEdition: {
@@ -933,14 +1023,7 @@ export async function printOrderView(order: Order) {
       qaPassed: proof.qaPassed && !proof.qaCriticalCount,
       issues: proof.issues,
       sentAt: row.proofSentAt,
-      supplierValidated:
-        row.provider === 'lulu' &&
-        Boolean(
-          row.quote &&
-          (edition
-            ? isValidatedSquareLuluProof(proof, edition)
-            : proof.interiorValidationId && proof.coverValidationId),
-        ),
+      supplierValidated: row.provider === 'lulu' && isReadyLuluProof(proof, edition, quote),
       interiorUrl,
       coverUrl,
     },
@@ -959,17 +1042,35 @@ export async function queuePrintPreparation(order: Order) {
   const row = order.fulfillment;
   if (row.holdReason) return order;
   const edition = readSquareEdition(order.request.printingOptions);
-  if (edition && row.provider === 'lulu' && row.status === 'proof_ready') {
-    if (!isValidatedSquareLuluProof(readCompletedProof(row.proof), edition)) {
-      return editableUpdate(order, proofRevisionChanges(order));
-    }
+  const exhausted = emailVariablesSchema.safeParse(row.emailVariables).data?.proofEmailExhausted;
+  const requiresRevision =
+    exhausted ||
+    (row.status === 'proof_ready' &&
+      row.provider === 'lulu' &&
+      !isReadyLuluProof(
+        readCompletedProof(row.proof),
+        edition,
+        quoteSchema.safeParse(row.quote).data ?? null,
+      ));
+  if (row.status === 'proof_ready' && !requiresRevision) return order;
+  const changes = requiresRevision
+    ? proofRevisionChanges(order)
+    : { status: 'pending', lastError: null };
+  try {
+    return await editableUpdate(order, changes);
+  } catch (error) {
+    if (!(error instanceof PrintError) || error.code !== 'stale_print_attempt') throw error;
+    const current = await readOrder(order.request.id);
+    const latest = current.fulfillment;
+    if (
+      latest.proofVersion === (changes.proofVersion ?? row.proofVersion) &&
+      latest.provider === row.provider &&
+      !latest.holdReason &&
+      ['pending', 'preparing', 'proof_ready'].includes(latest.status)
+    )
+      return current;
+    throw error;
   }
-  if (row.status === 'proof_ready') return order;
-  return editableUpdate(order, {
-    status: 'pending',
-    lastError: null,
-    ...(edition && row.status === 'manual_review' ? { quote: null } : {}),
-  });
 }
 
 export async function preparePrintOrderNow(order: Order) {
@@ -982,14 +1083,340 @@ export async function setPrintHold(order: Order, reason: string | null) {
   const row = order.fulfillment;
   const edition = readSquareEdition(order.request.printingOptions);
   const proof = readCompletedProof(row.proof);
+  const review = readProofReview(row);
+  const variables = emailVariablesSchema.safeParse(row.emailVariables).data;
+  const plan = variables?.proofReviewPlan;
+  const disputed =
+    review?.objectedAt ||
+    (plan?.proofVersion === row.proofVersion && plan.objectedAt) ||
+    Object.values(readProofReviewIssues(row.proofReviewIssues)).some(
+      (issue) => issue.proofVersion === row.proofVersion && issue.urgency === 'hold',
+    );
+  if (!reason && disputed) {
+    throw new PrintError(
+      'disputed_proof_requires_revision',
+      'Revise the disputed proof and send a new copy for review.',
+    );
+  }
   const proofReady =
-    (row.proofSentAt || (isAdminOrder(order) && proof)) &&
+    proof?.qaPassed &&
+    proof.qaCriticalCount === 0 &&
+    (row.proofSentAt || isAdminOrder(order)) &&
     (row.provider === 'manual' ||
-      (row.quote && (!edition || isValidatedSquareLuluProof(proof, edition))));
+      isReadyLuluProof(proof, edition, quoteSchema.safeParse(row.quote).data ?? null));
+  const unheldStatus = variables?.proofEmailExhausted
+    ? 'manual_review'
+    : proofReady
+      ? 'proof_ready'
+      : 'pending';
   return editableUpdate(order, {
     holdReason: reason,
-    status: reason ? 'held' : proofReady ? 'proof_ready' : 'pending',
+    status: reason ? 'held' : unheldStatus,
+    nextAutomaticReleaseAt: null,
   });
+}
+
+const replyHoldReasons = {
+  objection: 'The purchaser reported a problem with this proof. Review the reply before release.',
+  cancellation: 'The purchaser requested cancellation. Review the request before release.',
+  address_correction: 'The purchaser requested an address correction. Review it before release.',
+};
+
+type ProofReply = {
+  proofVersion: number;
+  senderEmail: string;
+  messageId: string;
+  receivedAt: string;
+  disposition: 'approval' | keyof typeof replyHoldReasons;
+};
+
+type ReplyTriageReason =
+  | 'purchaser_mismatch'
+  | 'order_not_customer'
+  | 'proof_changed'
+  | 'proof_not_sent'
+  | 'reply_before_proof'
+  | 'reply_before_order'
+  | 'fulfillment_locked'
+  | 'order_changed'
+  | 'message_conflict';
+
+function replyTriage(reason: ReplyTriageReason, proofVersion?: number) {
+  return { outcome: 'triage' as const, reason, proofVersion };
+}
+
+function proofReplyDigest(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+type PurchaserDecision = {
+  printRequestId: string;
+  authorId: string;
+  proofVersion: number;
+  decision: 'approve' | 'object';
+  reason?: string;
+};
+
+export async function recordPurchaserPrintProofDecision(input: PurchaserDecision) {
+  if (!(await hasPurchaserPrintPayment(input.authorId, input.printRequestId))) {
+    throw new PrintError('print_order_not_found', 'The print request was not found.', 404);
+  }
+  const reason = input.reason?.trim() ?? '';
+  if (input.decision === 'object' && (!reason || reason.length > 2000)) {
+    throw new PrintError(
+      'proof_review_invalid_reason',
+      'Describe the problem in up to 2,000 characters.',
+      400,
+    );
+  }
+  let order = await readOrder(input.printRequestId);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await applyPurchaserPrintDecision(order, input, reason);
+    } catch (error) {
+      if (!(error instanceof PrintError) || error.code !== 'stale_print_attempt') throw error;
+      order = await readOrder(input.printRequestId);
+    }
+  }
+  throw new PrintError('stale_print_attempt', 'The print order changed. Reload it and try again.');
+}
+
+async function applyPurchaserPrintDecision(order: Order, input: PurchaserDecision, reason: string) {
+  const row = order.fulfillment;
+  const unavailable = () =>
+    new PrintError('proof_review_unavailable', 'This proof is unavailable for that action.', 409);
+  if (
+    order.request.authorId !== input.authorId ||
+    row.authorId !== input.authorId ||
+    isAdminOrder(order)
+  ) {
+    throw new PrintError('print_order_not_found', 'The print request was not found.', 404);
+  }
+  const review = readProofReview(row, input.proofVersion);
+  const proof = readCompletedProof(row.proof);
+  const current = row.proofVersion === input.proofVersion;
+  const now = new Date();
+  const editableOrder =
+    order.request.status === 'requested' &&
+    editable.includes(row.status) &&
+    !row.vendor &&
+    !row.leaseId;
+  if (input.decision === 'approve') {
+    if (!current) return { status: 'stale_version' as const };
+    if (!proof || !review || review.proofIdentity !== proofReviewIdentity(row, proof))
+      throw unavailable();
+    if (review.objectedAt) throw unavailable();
+    if (review.approvedAt) return { status: 'approved' as const };
+    if (!editableOrder || row.status !== 'proof_ready' || row.holdReason) throw unavailable();
+    await editableUpdate(order, {
+      proofReviews: {
+        ...(row.proofReviews as object),
+        [row.proofVersion]: { ...review, approvedAt: now.toISOString() },
+      },
+      nextAutomaticReleaseAt: row.nextAutomaticReleaseAt ? now : null,
+    });
+    return { status: 'approved' as const };
+  }
+
+  if (!review && !(current && row.proofSentAt && proof)) throw unavailable();
+  const key = proofReplyDigest(JSON.stringify([input.proofVersion, reason]));
+  const prior = readProofReviewIssues(row.proofReviewIssues)[key];
+  const urgency = current ? (editableOrder ? 'hold' : 'urgent_review') : 'stale_version';
+  if (current && row.leaseId) throw unavailable();
+  const issue: ProofReviewIssue = {
+    proofVersion: input.proofVersion,
+    reason,
+    urgency,
+    reportedAt: now.toISOString(),
+  };
+  const issueUpdate = sql`coalesce(${printFulfillments.proofReviewIssues}, '{}'::jsonb) || ${JSON.stringify({ [key]: issue })}::jsonb`;
+  if (!prior && urgency === 'hold') {
+    await editableUpdate(order, {
+      status: 'held',
+      holdReason: row.holdReason ?? replyHoldReasons.objection,
+      nextAutomaticReleaseAt: null,
+      proofReviewIssues: issueUpdate,
+      ...(review && {
+        proofReviews: {
+          ...(row.proofReviews as object),
+          [row.proofVersion]: {
+            ...review,
+            objectedAt: now.toISOString(),
+          },
+        },
+      }),
+    });
+  } else if (!prior) {
+    // A report after reservation must not race the supplier receipt's state update.
+    await db
+      .update(printFulfillments)
+      .set({ proofReviewIssues: issueUpdate })
+      .where(
+        and(
+          eq(printFulfillments.printRequestId, input.printRequestId),
+          sql`not (${printFulfillments.proofReviewIssues} ? ${key})`,
+        ),
+      );
+  }
+  const recordedUrgency = prior?.urgency ?? urgency;
+  return { status: recordedUrgency === 'hold' ? ('held' as const) : recordedUrgency };
+}
+
+export async function resolvePrintProofIssue(order: Order, issueId: string) {
+  const issue = readProofReviewIssues(order.fulfillment.proofReviewIssues)[issueId];
+  if (!issue) throw new PrintError('proof_issue_not_found', 'The proof issue was not found.', 404);
+  if (!issue.resolvedAt) {
+    const update = JSON.stringify({
+      [issueId]: { ...issue, resolvedAt: new Date().toISOString() },
+    });
+    await db
+      .update(printFulfillments)
+      .set({ proofReviewIssues: sql`${printFulfillments.proofReviewIssues} || ${update}::jsonb` })
+      .where(
+        and(
+          eq(printFulfillments.printRequestId, order.request.id),
+          sql`${printFulfillments.proofReviewIssues}->${issueId}->>'resolvedAt' is null`,
+        ),
+      );
+  }
+  return readOrder(order.request.id);
+}
+
+type ProofReplyResult =
+  | ReturnType<typeof replyTriage>
+  | {
+      outcome: 'hold_applied' | 'already_held' | 'evidence_only';
+      proofVersion: number;
+      duplicate?: true;
+    };
+
+export async function recordPrintProofReply(
+  order: Order,
+  reply: ProofReply,
+  attempt = 0,
+): Promise<ProofReplyResult> {
+  const { fulfillment: row, request } = order;
+  const variables = emailVariablesSchema.safeParse(row.emailVariables).data;
+  if (isAdminOrder(order) || row.creditsSpent <= 0 || row.authorId !== request.authorId) {
+    return replyTriage('order_not_customer');
+  }
+  const sender = reply.senderEmail.toLowerCase();
+  if (!variables || sender !== variables.email.toLowerCase()) {
+    return replyTriage('purchaser_mismatch');
+  }
+  if (!(await hasPurchaserPrintPayment(request.authorId, request.id))) {
+    return replyTriage('order_not_customer');
+  }
+  const receivedAt = new Date(reply.receivedAt);
+  const key = proofReplyDigest(reply.messageId);
+  const fingerprint = proofReplyDigest(
+    JSON.stringify([sender, receivedAt.toISOString(), reply.disposition, reply.proofVersion]),
+  );
+  const receipts = variables.proofReplyReceipts ?? {};
+  const existing = receipts[key];
+  if (existing) {
+    return existing.fingerprint === fingerprint
+      ? { outcome: existing.outcome, proofVersion: existing.proofVersion, duplicate: true }
+      : replyTriage('message_conflict');
+  }
+
+  if (row.proofVersion !== reply.proofVersion) {
+    return replyTriage('proof_changed', row.proofVersion);
+  }
+  const plan =
+    variables.proofReviewPlan?.proofVersion === row.proofVersion
+      ? variables.proofReviewPlan
+      : undefined;
+  const attemptedProofObjection =
+    reply.disposition === 'objection' &&
+    plan &&
+    receivedAt.getTime() >= Date.parse(plan.attemptedAt) &&
+    readCompletedProof(row.proof);
+  const preparationLease =
+    attemptedProofObjection && row.status === 'preparing' ? row.leaseId : null;
+  if (
+    request.status !== 'requested' ||
+    (!editable.includes(row.status) && !preparationLease) ||
+    row.vendor ||
+    (row.leaseId && !preparationLease)
+  ) {
+    return replyTriage('fulfillment_locked', row.proofVersion);
+  }
+  if (
+    (reply.disposition === 'approval' || reply.disposition === 'objection') &&
+    !attemptedProofObjection
+  ) {
+    if (!row.proofSentAt || !readCompletedProof(row.proof)) {
+      return replyTriage('proof_not_sent', row.proofVersion);
+    }
+    if (receivedAt < row.proofSentAt) {
+      return replyTriage('reply_before_proof', row.proofVersion);
+    }
+  } else if (receivedAt < request.requestedAt) {
+    return replyTriage('reply_before_order', row.proofVersion);
+  }
+  if (reply.disposition === 'approval') {
+    return { outcome: 'evidence_only' as const, proofVersion: row.proofVersion };
+  }
+
+  const outcome = row.status === 'held' ? 'already_held' : 'hold_applied';
+  const receipt = { fingerprint, outcome, proofVersion: row.proofVersion } as const;
+  const review = reply.disposition === 'objection' ? readProofReview(row) : undefined;
+  try {
+    await editableUpdate(
+      order,
+      {
+        status: 'held',
+        holdReason: row.holdReason || replyHoldReasons[reply.disposition],
+        nextAutomaticReleaseAt: null,
+        ...(review && {
+          proofReviews: {
+            ...(row.proofReviews as object),
+            [row.proofVersion]: { ...review, objectedAt: receivedAt.toISOString() },
+          },
+        }),
+        ...(preparationLease && { leaseId: null, leaseUntil: null }),
+        emailVariables: {
+          ...variables,
+          ...(reply.disposition === 'objection' &&
+            plan && {
+              proofReviewPlan: { ...plan, objectedAt: receivedAt.toISOString() },
+            }),
+          proofReplyReceipts: { ...receipts, [key]: receipt },
+        },
+      },
+      db,
+      preparationLease ?? undefined,
+    );
+  } catch (error) {
+    if (!(error instanceof PrintError) || error.code !== 'stale_print_attempt') throw error;
+    const current = await readOrder(request.id);
+    const latest = current.fulfillment;
+    if (latest.ticketId !== row.ticketId) return replyTriage('order_changed');
+    const recorded = emailVariablesSchema.safeParse(latest.emailVariables).data
+      ?.proofReplyReceipts?.[key];
+    if (recorded) {
+      return recorded.fingerprint === fingerprint
+        ? { outcome: recorded.outcome, proofVersion: recorded.proofVersion, duplicate: true }
+        : replyTriage('message_conflict');
+    }
+    if (latest.proofVersion !== row.proofVersion) {
+      return replyTriage('proof_changed', latest.proofVersion);
+    }
+    if (attemptedProofObjection && attempt < 2) {
+      return recordPrintProofReply(current, reply, attempt + 1);
+    }
+    if (
+      current.request.status !== 'requested' ||
+      !editable.includes(latest.status) ||
+      latest.vendor ||
+      latest.leaseId
+    ) {
+      return replyTriage('fulfillment_locked', latest.proofVersion);
+    }
+    return replyTriage('order_changed', latest.proofVersion);
+  }
+  return { outcome, proofVersion: row.proofVersion };
 }
 
 function proofRevisionChanges(order: Order): Changes {
@@ -1003,11 +1430,14 @@ function proofRevisionChanges(order: Order): Changes {
         variables.proofEmailAttempted ||
         Boolean(row.proofSentAt),
       proofEmailAttempted: false,
+      proofEmailExhausted: undefined,
+      proofReviewPlan: undefined,
     },
     proofVersion: row.proofVersion + 1,
     runId: randomUUID(),
     proof: null,
     proofSentAt: null,
+    nextAutomaticReleaseAt: null,
     quote: null,
     approvedAt: null,
     approvedBy: null,
@@ -1152,6 +1582,234 @@ export async function correctSquareEdition(
   });
 }
 
+type ShippingQuoteVersion = { confirmationId: string; proofVersion: number };
+
+function editableShippingQuote(order: Order, input: ShippingQuoteVersion) {
+  const row = order.fulfillment;
+  const quote = quoteSchema.nullable().parse(row.quote);
+  const proof = readCompletedProof(row.proof);
+  const edition = readSquareEdition(order.request.printingOptions);
+  if (
+    row.provider !== 'lulu' ||
+    row.status !== 'proof_ready' ||
+    row.holdReason ||
+    row.leaseId ||
+    row.vendor ||
+    !proof?.qaPassed ||
+    proof.qaCriticalCount > 0 ||
+    !quote ||
+    !isReadyLuluProof(proof, edition, quote) ||
+    row.proofVersion !== input.proofVersion ||
+    quote.confirmationId !== input.confirmationId
+  ) {
+    throw new PrintError(
+      'stale_print_quote',
+      'Reload the ticket to review the current shipping quote.',
+    );
+  }
+  return { quote, proof };
+}
+
+export async function selectPrintShipping(
+  order: Order,
+  input: ShippingQuoteVersion & { shippingLevel: string },
+) {
+  const { quote } = editableShippingQuote(order, input);
+  const selected = quote.options?.find(
+    ({ shippingLevel }) => shippingLevel === input.shippingLevel,
+  );
+  if (!selected) {
+    throw new PrintError(
+      'print_shipping_unavailable',
+      'Refresh the quote and choose an available shipping service.',
+    );
+  }
+  if (selected.shippingLevel === quote.shippingLevel) return order;
+  return editableUpdate(order, {
+    nextAutomaticReleaseAt: null,
+    quote: quoteSchema.parse({
+      ...selected,
+      confirmationId: randomUUID(),
+      podPackageId: quote.podPackageId,
+      normalizedPageCount: quote.normalizedPageCount,
+      options: quote.options,
+      cheapestShippingLevel: quote.cheapestShippingLevel,
+      fastestShippingLevel: quote.fastestShippingLevel,
+    }),
+    lastError: null,
+  });
+}
+
+function requireCurrentLuluProduct(
+  order: Order,
+  quote: PrintQuote,
+  edition: PremiumSquareEdition | null,
+) {
+  const packageId = edition
+    ? requireSquareSupplier(edition)
+    : luluPackageId(bindingSchema.parse(order.fulfillment.binding));
+  if (quote.podPackageId !== packageId) {
+    throw new PrintError(
+      'lulu_print_profile_changed',
+      'Prepare a new proof for the configured Lulu product.',
+    );
+  }
+}
+
+async function currentLuluQuote(
+  order: Order,
+  proof: CompletedProof,
+  quote: PrintQuote,
+  shippingAddress: PrintShippingAddress,
+) {
+  const pageCount = proof.normalizedPageCount ?? proof.pageCount;
+  try {
+    const fresh = await quoteLuluOrderOptions({
+      shippingAddress,
+      copies: order.fulfillment.copies,
+      podPackageId: quote.podPackageId,
+      pageCount,
+    });
+    return {
+      quote: buildShippingQuote(
+        fresh,
+        order.fulfillment.copies,
+        { podPackageId: quote.podPackageId, normalizedPageCount: pageCount },
+        quote.options ? quote.shippingLevel : undefined,
+      ),
+    };
+  } catch (error) {
+    if (error instanceof LuluAddressReviewError) {
+      return { order: await editableUpdate(order, addressReviewHold(order, error)) };
+    }
+    if (
+      error instanceof Error &&
+      ['LULU_ADDRESS_CONFIRMATION_REQUIRED', 'LULU_NO_TRACKED_SHIPPING'].includes(error.message)
+    ) {
+      return {
+        order: await editableUpdate(order, {
+          status: 'held',
+          quote: null,
+          nextAutomaticReleaseAt: null,
+          holdReason:
+            'Lulu shipping changed. Review the address and available fulfillment before releasing.',
+        }),
+      };
+    }
+    throw error;
+  }
+}
+
+export async function refreshPrintShipping(order: Order, input: ShippingQuoteVersion) {
+  const { quote, proof } = editableShippingQuote(order, input);
+  const edition = readSquareEdition(order.request.printingOptions);
+  requireCurrentLuluProduct(order, quote, edition);
+  if (edition) {
+    await authorizeSquareLuluPreparation(order, edition, (await getPrintSettings()).maxEurPerCopy);
+  }
+  const shippingAddress = validateLuluShipping(
+    shippingSchema.parse(order.fulfillment.shippingSnapshot),
+  );
+  const current = await currentLuluQuote(order, proof, quote, shippingAddress);
+  if (current.order) return current.order;
+  return editableUpdate(order, {
+    ...(!sameReviewedShipping(quote, current.quote, true) && { nextAutomaticReleaseAt: null }),
+    quote: current.quote,
+    lastError:
+      quote.options && current.quote.shippingLevel !== quote.shippingLevel
+        ? 'The selected Lulu service is unavailable. Review the current options and confirm a service.'
+        : null,
+  });
+}
+
+function shippingPremiumCents(quote: PrintQuote) {
+  const cheapest = quote.options?.find(
+    ({ shippingLevel }) => shippingLevel === quote.cheapestShippingLevel,
+  );
+  if (cheapest) return Math.round(quote.totalEur * 100) - Math.round(cheapest.totalEur * 100);
+}
+
+function sameReviewedShipping(approved: PrintQuote, current: PrintQuote, allowDateDrift = false) {
+  return (
+    Boolean(approved.options) &&
+    approved.shippingLevel === current.shippingLevel &&
+    (approved.normalizedPageCount ?? current.normalizedPageCount) === current.normalizedPageCount &&
+    approved.totalEur === current.totalEur &&
+    shippingPremiumCents(approved) === shippingPremiumCents(current) &&
+    approved.printCostExclTaxEur === current.printCostExclTaxEur &&
+    approved.shippingCostExclTaxEur === current.shippingCostExclTaxEur &&
+    approved.totalTaxEur === current.totalTaxEur &&
+    (allowDateDrift ||
+      (approved.estimatedArrival?.earliest === current.estimatedArrival?.earliest &&
+        approved.estimatedArrival?.latest === current.estimatedArrival?.latest))
+  );
+}
+
+function requirePaidProofReview(order: Order, proof: CompletedProof, automatic = false) {
+  if (isAdminOrder(order)) return;
+  const row = order.fulfillment;
+  const review = readProofReview(row);
+  const options = emailVariablesSchema.safeParse(row.emailVariables).data;
+  if (!review && !automatic && options?.proofReviewPlan?.proofVersion !== row.proofVersion) return;
+  if (
+    !review ||
+    review.proofIdentity !== proofReviewIdentity(row, proof) ||
+    row.proofSentAt?.getTime() !== Date.parse(review.sentAt) ||
+    (automatic && (!review.automaticLuluRelease || !row.nextAutomaticReleaseAt))
+  ) {
+    throw new PrintError(
+      'proof_review_unavailable',
+      'Confirm delivery of the current proof before release.',
+    );
+  }
+  const status = getPrintProofReview(row).status;
+  if (status !== 'approved' && status !== 'window_ended') {
+    throw new PrintError(
+      'proof_review_pending',
+      status === 'objection'
+        ? 'Resolve the purchaser’s objection before release.'
+        : 'Wait for purchaser approval or for their review window to end.',
+    );
+  }
+  return status;
+}
+
+const proofEmailBounceHold =
+  'The purchaser’s proof email address has a recorded bounce. Verify delivery before release.';
+
+async function holdForProofEmailBounce(
+  order: Order,
+  reviewStatus: ReturnType<typeof requirePaidProofReview>,
+  tx: Pick<typeof db, 'select' | 'update'>,
+) {
+  if (reviewStatus !== 'window_ended') return;
+  const row = order.fulfillment;
+  const recipient = emailVariablesSchema.parse(row.emailVariables).email.trim().toLowerCase();
+  // Lock the purchaser's record even when it currently has no bounce, so a recorded
+  // bounce and the timeout-based reservation are ordered in the same database.
+  const [purchaser] = await tx
+    .select({ email: authors.email, status: authors.emailStatus })
+    .from(authors)
+    .where(eq(authors.authorId, row.authorId))
+    .for('share');
+  if (
+    purchaser?.email.trim().toLowerCase() !== recipient ||
+    (purchaser.status !== 'hard_bounce' && purchaser.status !== 'soft_bounce')
+  ) {
+    return;
+  }
+  return editableUpdate(
+    order,
+    {
+      status: 'held',
+      holdReason: proofEmailBounceHold,
+      nextAutomaticReleaseAt: null,
+      lastError: null,
+    },
+    tx,
+  );
+}
+
 export async function submitPrintOrder(
   order: Order,
   input: {
@@ -1161,6 +1819,7 @@ export async function submitPrintOrder(
     checkedInbox?: boolean;
   },
   actor: string,
+  automatic = false,
 ) {
   const row = order.fulfillment;
   if (row.status === 'submitted' || row.status === 'submitting' || row.status === 'uncertain')
@@ -1174,17 +1833,21 @@ export async function submitPrintOrder(
     row.provider !== 'lulu' ||
     row.status !== 'proof_ready' ||
     row.holdReason ||
+    row.leaseId ||
+    row.vendor ||
+    (!automatic && !adminOrder && row.creditsSpent > 0 && input.checkedInbox !== true) ||
     (!row.proofSentAt && !adminOrder) ||
     (proofOnly && row.copies !== 1) ||
     !proof?.qaPassed ||
     proof.qaCriticalCount > 0 ||
     !quote ||
+    ((quote.options || input.proofVersion !== undefined) &&
+      row.proofVersion !== input.proofVersion) ||
     (edition &&
       (row.binding !== 'hardcover' ||
-        input.checkedInbox !== true ||
+        (!automatic && input.checkedInbox !== true) ||
         row.proofVersion !== input.proofVersion ||
-        !isValidatedSquareLuluProof(proof, edition) ||
-        (quote.normalizedPageCount ?? proof.pageCount) !== proof.normalizedPageCount)) ||
+        !isReadyLuluProof(proof, edition, quote))) ||
     quote.confirmationId !== input.confirmationId ||
     quote.totalEur !== input.confirmedTotalEur
   ) {
@@ -1195,77 +1858,87 @@ export async function submitPrintOrder(
         : 'Confirm the current emailed proof and landed price first.',
     );
   }
-  if (
-    quote.podPackageId !==
-    (edition ? requireSquareSupplier(edition) : luluPackageId(bindingSchema.parse(row.binding)))
-  ) {
+  if (automatic) {
+    const policy = receiptPolicySchema.safeParse(order.request.printingOptions).data?.receiptPolicy;
+    if (
+      adminOrder ||
+      order.request.status !== 'requested' ||
+      policy?.provider !== 'lulu' ||
+      !policy.automaticFulfillment ||
+      row.creditsSpent <= 0 ||
+      !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
+    ) {
+      throw new PrintError('automatic_print_unavailable', 'This order requires staff release.');
+    }
+    if (!luluConfigured()) {
+      throw new PrintError('lulu_not_configured', 'Lulu is temporarily unavailable.', 503);
+    }
+  }
+  const reviewStatus = requirePaidProofReview(order, proof, automatic);
+  requireCurrentLuluProduct(order, quote, edition);
+  if (!edition && !isReadyLuluProof(proof, null, quote)) {
     throw new PrintError(
-      'lulu_print_profile_changed',
-      'Prepare a new proof for the configured Lulu product.',
+      'print_not_approved',
+      'Prepare a proof with confirmed Lulu file validation before submitting this order.',
     );
   }
   const shippingAddress = validateLuluShipping(shippingSchema.parse(row.shippingSnapshot));
   if (edition) {
     await authorizeSquareLuluPreparation(order, edition, (await getPrintSettings()).maxEurPerCopy);
-    const context = renderInput(order);
-    await Promise.all([
-      ensureProofFileAvailable(proof.interior, context, 'interior'),
-      ensureProofFileAvailable(proof.cover, context, 'cover'),
-    ]);
+  } else if (automatic) {
+    await requireAvailablePrintCountry(shippingAddress.country_code);
   }
-  const fresh = await quoteLuluOrder({
-    shippingAddress,
-    copies: row.copies,
-    podPackageId: quote.podPackageId,
-    pageCount: proof.normalizedPageCount ?? proof.pageCount,
-  }).catch((error: unknown) => {
-    if (
-      error instanceof Error &&
-      ['LULU_ADDRESS_CONFIRMATION_REQUIRED', 'LULU_NO_TRACKED_SHIPPING'].includes(error.message)
-    )
-      return null;
-    throw error;
-  });
-  if (!fresh) {
-    return editableUpdate(order, {
-      status: 'held',
-      quote: null,
-      holdReason:
-        'Lulu shipping changed. Review the address and available fulfillment before releasing.',
-    });
-  }
-  const currentQuote = quoteSchema.parse({
-    ...fresh,
-    podPackageId: quote.podPackageId,
-    perCopyEur: fresh.totalEur / row.copies,
-    confirmationId: randomUUID(),
-    ...(edition && proof.normalizedPageCount !== proof.pageCount
-      ? { normalizedPageCount: proof.normalizedPageCount }
-      : {}),
-  });
-  if (
-    currentQuote.totalEur !== quote.totalEur ||
-    currentQuote.shippingLevel !== quote.shippingLevel ||
-    currentQuote.podPackageId !== quote.podPackageId
-  ) {
+  const context = renderInput(order);
+  await Promise.all([
+    ensureProofFileAvailable(proof.interior, context, 'interior'),
+    ensureProofFileAvailable(proof.cover, context, 'cover'),
+  ]);
+  const current = await currentLuluQuote(order, proof, quote, shippingAddress);
+  if (current.order) return current.order;
+  const currentQuote = current.quote;
+  const isDefaultTrackedService =
+    quote.options && quote.shippingLevel === quote.cheapestShippingLevel;
+  if ((!automatic || !isDefaultTrackedService) && !sameReviewedShipping(quote, currentQuote)) {
     return editableUpdate(order, {
       quote: currentQuote,
-      lastError: 'Lulu pricing changed. Confirm the revised price.',
+      ...(automatic && { nextAutomaticReleaseAt: null }),
+      lastError:
+        quote.options && currentQuote.shippingLevel !== quote.shippingLevel
+          ? 'The selected Lulu service is unavailable. Review the current options and confirm a service.'
+          : 'Review the latest Lulu price and delivery estimate before confirming.',
     });
   }
   const [interiorUrl, coverUrl] = await proofLinks(order, proof, duration.supplier);
   const externalId = row.luluExternalId ?? printOrderNumber(order.request.id);
   order = await db.transaction(async (tx) => {
     const [setting] = await tx
-      .select({ max: printFulfillmentSettings.maxEurPerCopy })
+      .select({
+        max: printFulfillmentSettings.maxEurPerCopy,
+        provider: printFulfillmentSettings.defaultProvider,
+        automatic: printFulfillmentSettings.automaticLuluRelease,
+      })
       .from(printFulfillmentSettings)
       .where(eq(printFulfillmentSettings.id, 'global'))
       .for('share');
+    if (automatic && (setting?.provider !== 'lulu' || !setting.automatic)) return order;
+    const deliveryHold = await holdForProofEmailBounce(order, reviewStatus, tx);
+    if (deliveryHold) return deliveryHold;
     const ceiling = Number(setting?.max ?? 0);
     if (
       ceiling <= 0 ||
       Math.round(currentQuote.totalEur * 100) > Math.round(ceiling * 100) * row.copies
     ) {
+      if (automatic) {
+        return editableUpdate(
+          order,
+          {
+            quote: currentQuote,
+            nextAutomaticReleaseAt: null,
+            lastError: 'The current landed EUR cost exceeds the per-copy ceiling.',
+          },
+          tx,
+        );
+      }
       throw new PrintError(
         'lulu_ceiling_exceeded',
         'The landed EUR cost exceeds the per-copy ceiling.',
@@ -1285,11 +1958,14 @@ export async function submitPrintOrder(
         luluExternalId: externalId,
         approvedAt: new Date(),
         approvedBy: actor,
+        nextAutomaticReleaseAt: null,
+        quote: automatic ? currentQuote : quote,
         lastError: null,
       },
       tx,
     );
   });
+  if (order.fulfillment.status !== 'submitting') return order;
   let receipt: PrintVendor;
   try {
     if (typeof luluClient.ensureConfiguredLuluWebhook === 'function') {
@@ -1303,12 +1979,22 @@ export async function submitPrintOrder(
         shippingAddress,
         interiorUrl,
         coverUrl,
-        shippingLevel: quote.shippingLevel,
+        shippingLevel: currentQuote.shippingLevel,
         title: emailVariablesSchema.parse(row.emailVariables).storyTitle,
       }),
     );
     if (!vendorMatchesOrder(order, receipt)) throw new Error('LULU_CREATE_MISMATCH');
   } catch (error) {
+    if (automatic && error instanceof LuluAuthenticationError) {
+      return editableUpdate(order, {
+        status: 'proof_ready',
+        approvedAt: null,
+        approvedBy: null,
+        nextAutomaticReleaseAt: new Date(Date.now() + duration.automaticRetry),
+        lastError: 'Automatic Lulu release will retry after an authentication error.',
+        quote,
+      });
+    }
     if (error instanceof LuluHttpError && error.status === 400) {
       return editableUpdate(order, {
         status: 'manual_review',
@@ -1500,14 +2186,86 @@ export async function pendingPrintOrders(limit = 3) {
   return db
     .select({ id: printFulfillments.printRequestId })
     .from(printFulfillments)
-    .where(
-      and(
-        inArray(printFulfillments.status, ['pending', 'preparing']),
-        or(isNull(printFulfillments.leaseId), lt(printFulfillments.leaseUntil, new Date())),
-      ),
-    )
+    .where(availableForPreparation(new Date()))
     .orderBy(printFulfillments.updatedAt)
     .limit(limit);
+}
+
+function availableForAutomaticRelease(now: Date) {
+  return and(
+    eq(printFulfillments.provider, 'lulu'),
+    eq(printFulfillments.status, 'proof_ready'),
+    eq(printRequests.status, 'requested'),
+    isNotNull(printFulfillments.ticketId),
+    isNull(printFulfillments.holdReason),
+    isNull(printFulfillments.leaseId),
+    isNull(printFulfillments.vendor),
+    lte(printFulfillments.nextAutomaticReleaseAt, now),
+  );
+}
+
+export async function releaseApprovedLuluOrder(printRequestId: string) {
+  if (!(await getPrintSettings()).automaticLuluRelease) return;
+  const [order] = await views()
+    .where(
+      and(
+        eq(printFulfillments.printRequestId, printRequestId),
+        availableForAutomaticRelease(new Date()),
+      ),
+    )
+    .limit(1);
+  if (order && getPrintProofReview(order.fulfillment).status === 'approved') {
+    await releaseAutomaticLuluOrder(order);
+  }
+}
+
+export async function releaseDueLuluOrders(limit = 3) {
+  if (!(await getPrintSettings()).automaticLuluRelease) return [];
+  const candidates = await views()
+    .where(availableForAutomaticRelease(new Date()))
+    .orderBy(printFulfillments.nextAutomaticReleaseAt)
+    .limit(limit);
+  return Promise.allSettled(candidates.map(releaseAutomaticLuluOrder));
+}
+
+async function releaseAutomaticLuluOrder(order: Order) {
+  try {
+    const quote = quoteSchema.safeParse(order.fulfillment.quote).data;
+    if (!quote) throw new PrintError('print_not_approved', 'Review the Lulu quote before release.');
+    const result = await submitPrintOrder(
+      order,
+      {
+        confirmationId: quote.confirmationId,
+        confirmedTotalEur: quote.totalEur,
+        proofVersion: order.fulfillment.proofVersion,
+      },
+      automaticReleaseActor,
+      true,
+    );
+    if (result.fulfillment.status === 'submitted') {
+      const vendor = vendorSchema.safeParse(result.fulfillment.vendor).data;
+      if (vendor && ['PAYMENT_FAILED', 'ERROR', 'REJECTED'].includes(vendor.status.toUpperCase())) {
+        console.warn('[PrintOrder] Automatic Lulu release requires payment or supplier follow-up', {
+          printRequestId: order.request.id,
+          supplierStatus: vendor.status,
+        });
+      }
+    }
+    return result;
+  } catch (error) {
+    if (error instanceof PrintError && error.code === 'stale_print_attempt') return;
+    const needsStaff =
+      error instanceof PrintError && error.status < 500 && error.code !== 'proof_review_pending';
+    try {
+      await editableUpdate(order, {
+        nextAutomaticReleaseAt: needsStaff ? null : new Date(Date.now() + duration.automaticRetry),
+        lastError: needsStaff ? error.message : 'Automatic Lulu release will retry.',
+      });
+    } catch (updateError) {
+      if (!(updateError instanceof PrintError) || updateError.code !== 'stale_print_attempt')
+        throw updateError;
+    }
+  }
 }
 
 export async function pollLuluOrders() {
@@ -1657,6 +2415,7 @@ export async function reserveManualPrint(
         : 'The current emailed proof must pass QA before dispatch.',
     );
   }
+  const reviewStatus = requirePaidProofReview(order, proof);
   const [provider] = await db
     .select({ id: printProviders.id })
     .from(printProviders)
@@ -1686,12 +2445,23 @@ export async function reserveManualPrint(
     proof.interior.size + proof.cover.size > 17 * 1024 * 1024
       ? await proofLinks(order, proof, duration.customer)
       : null;
-  await editableUpdate(order, {
-    status: 'manual_dispatching',
-    vendor: { reservationId, partnerId: input.partnerId },
-    approvedBy: actor,
-    approvedAt: new Date(),
+  const reserved = await db.transaction(async (tx) => {
+    const deliveryHold = await holdForProofEmailBounce(order, reviewStatus, tx);
+    if (deliveryHold) return deliveryHold;
+    return editableUpdate(
+      order,
+      {
+        status: 'manual_dispatching',
+        vendor: { reservationId, partnerId: input.partnerId },
+        approvedBy: actor,
+        approvedAt: new Date(),
+      },
+      tx,
+    );
   });
+  if (reserved.fulfillment.status === 'held') {
+    throw new PrintError('print_proof_email_bounced', proofEmailBounceHold);
+  }
   return {
     reservationId,
     ...(squareOrder ? { squareOrder } : {}),
@@ -1736,9 +2506,16 @@ export async function correctPrintShipping(
   order: Order,
   correction: PrintShippingAddress,
   actor: string,
+  expectedProofVersion?: number,
 ) {
   requireEditable(order);
   const row = order.fulfillment;
+  if (expectedProofVersion !== undefined && expectedProofVersion !== row.proofVersion) {
+    throw new PrintError(
+      'stale_print_correction',
+      'Reload the ticket and confirm the current address.',
+    );
+  }
   if (row.status !== 'held' || !row.holdReason) {
     throw new PrintError(
       'print_order_hold_required',
@@ -1748,7 +2525,10 @@ export async function correctPrintShipping(
   const previous = shippingSchema.parse(row.shippingSnapshot);
   const recipientTaxId =
     correction.recipient_tax_id ??
-    (correction.country_code === previous.country_code ? previous.recipient_tax_id : undefined);
+    (correction.country_code === previous.country_code &&
+    correction.name.trim() === previous.name.trim()
+      ? previous.recipient_tax_id
+      : undefined);
   const shipping = shippingSchema.parse({ ...correction, recipient_tax_id: recipientTaxId });
   await requireAvailablePrintCountry(shipping.country_code);
   if (row.provider === 'lulu') validateLuluShipping(shipping);

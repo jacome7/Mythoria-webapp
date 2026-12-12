@@ -23,9 +23,16 @@ const withPWA = withPWAInit({
           (/^\/api\/stories\/[^/]+\/(premium\/|chapters$)/.test(url.pathname) ||
             (url.searchParams.has('runId') &&
               /^\/api\/(stories|p)\/[^/]+\/audio\/[^/]+$/.test(url.pathname)) ||
+            /^\/(?:api|[a-z]{2}-[A-Z]{2})\/print-orders(?:\/|$)/.test(url.pathname) ||
             url.pathname.startsWith('/api/print-requests/story/') ||
             url.pathname.startsWith('/api/share/') ||
             /^\/api\/p\/[^/]+$/.test(url.pathname)),
+        handler: 'NetworkOnly',
+      },
+      {
+        urlPattern: ({ url }) =>
+          url.hostname === 'storage.googleapis.com' &&
+          /^\/[^/]+\/print-orders\//.test(url.pathname),
         handler: 'NetworkOnly',
       },
       ...runtimeCaching,

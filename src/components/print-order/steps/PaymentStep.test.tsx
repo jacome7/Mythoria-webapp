@@ -11,7 +11,8 @@ jest.mock('@clerk/nextjs', () => ({
   }),
 }));
 jest.mock('next-intl', () => {
-  const translate = (key: string) => key;
+  const translate = (key: string, values?: Record<string, string | number>) =>
+    key === 'payment.confirmOrderDescription' ? `${key} ${values?.count}` : key;
   return { useLocale: () => 'en-US', useTranslations: () => translate };
 });
 
@@ -25,12 +26,14 @@ type Settings = {
   paperbackAvailable?: boolean;
   squareEditionRevision?: string;
   squareLuluCustomerCountries?: string[];
+  automaticLuluRelease?: boolean;
 };
 async function show(
   settings: Settings,
   hardPriceActive: boolean,
   country = 'PT',
   address: Partial<ComponentProps<typeof PaymentStep>['address']> = {},
+  showDeliveryRoles = false,
 ) {
   const onPlaceOrder = jest.fn();
   const payloads: Record<string, unknown> = {
@@ -76,6 +79,7 @@ async function show(
         onBack={() => {}}
         onPlaceOrder={onPlaceOrder}
         loading={false}
+        showDeliveryRoles={showDeliveryRoles}
       />
     );
   }
@@ -160,6 +164,7 @@ it('allows a priced, available hardcover to be confirmed at its own credit price
   });
   expect(select).toHaveValue('printedHardCover');
   fireEvent.click(place);
+  expect(screen.getByText('payment.confirmOrderDescription 14')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'buttons.confirm' }));
   expect(onPlaceOrder).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -168,6 +173,19 @@ it('allows a priced, available hardcover to be confirmed at its own credit price
     }),
   );
 });
+it.each([
+  [true, true, 'automaticRelease'],
+  [true, false, 'teamRelease'],
+  [false, true, 'teamRelease'],
+] as const)(
+  'describes the available print path for Lulu %s and automatic sending %s',
+  async (luluDefault, automaticLuluRelease, expected) => {
+    await show({ luluDefault, automaticLuluRelease, hardcoverAvailable: false }, false);
+
+    expect(screen.getByText(new RegExp(`reviewPending.*${expected}`))).toBeInTheDocument();
+    expect(screen.queryByText(/reviewHours/)).not.toBeInTheDocument();
+  },
+);
 it.each(['BR', 'CL', 'MX'])(
   'requires a recipient tax identifier for a Lulu shipment to %s',
   async (country) => {
@@ -243,4 +261,43 @@ it('keeps manual checkout available without collecting a carrier email or tax id
   fireEvent.click(place);
   fireEvent.click(screen.getByRole('button', { name: 'buttons.confirm' }));
   expect(onPlaceOrder.mock.calls[0][0]).not.toHaveProperty('recipient');
+});
+
+it('keeps the proof email with the purchaser and requires deliberate gift recipient details', async () => {
+  const { place, onPlaceOrder } = await show(
+    { luluDefault: false, hardcoverAvailable: false },
+    false,
+    'PT',
+    { line2: 'Floor 2' },
+    true,
+  );
+  expect(place).toBeDisabled();
+  expect(screen.getByText('reader@example.org')).toBeVisible();
+  const role = screen.getByRole('combobox', { name: 'payment.deliveryRole' });
+  fireEvent.change(role, { target: { value: 'purchaser' } });
+  expect(screen.getByLabelText('payment.recipientEmail')).toHaveValue('reader@example.org');
+  fireEvent.change(role, { target: { value: 'someone_else' } });
+  expect(screen.getByLabelText('payment.recipientEmail')).toHaveValue('');
+  expect(screen.getByLabelText('payment.recipientName')).toHaveValue('');
+  expect(place).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('payment.recipientName'), {
+    target: { value: 'Gift Recipient' },
+  });
+  fireEvent.change(screen.getByLabelText('payment.recipientEmail'), {
+    target: { value: 'gift@example.org' },
+  });
+  fireEvent.click(place);
+  expect(screen.getByText('Floor 2')).toBeVisible();
+  expect(screen.getByText('Portugal')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'buttons.confirm' }));
+  expect(onPlaceOrder).toHaveBeenCalledWith(
+    expect.objectContaining({
+      recipientSource: 'someone_else',
+      recipient: {
+        name: 'Gift Recipient',
+        email: 'gift@example.org',
+        phone_number: '',
+      },
+    }),
+  );
 });

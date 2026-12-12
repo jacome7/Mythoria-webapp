@@ -32,11 +32,15 @@ The worker marks editions with lettering painted into the narrative artwork as
 fails to load, its words appear on the page. Page 2 displays the frozen publication details as selectable text, alongside the publisher logo and QR. The loader checks these fields against the page transcript before displaying them.
 Editions without the layout marker retain their original text placement.
 
+Editions with `generationDesignVersion: 1` show the front title from the approved illustration and keep the exact title in the accessible heading. The back cover displays the frozen style logo and links its QR to `mythoria.pt`. Page 2 uses that same domain as its QR caption. The reader and the print proof use the same cover treatment and retain the publication's localized details and closing invitation.
+
 New publications expose a revision-pinned `previewImage` through the private image endpoint for every interior page. Opening pages and the final invitation retain their selectable HTML and links. Existing editions can omit previews for pages that use HTML.
 
 Owners request printable interior and cover PDFs from the reader or My Stories at the existing self-print rate. The request verifies the currently published edition before taking credits, then follows the existing product request and email lifecycle with private download links.
 
 New premium narrations play and download as one MP3. The owner, public slug and signed-in share-link routes expose that file at audio index `0` with the current `runId`. `download=1` requests an attachment. Existing premium page tracks retain their printed page labels and original indexes. Every media request checks current access and edition, verifies the generation-pinned asset and returns private no-store responses. Share-link media checks the link again on each request, including range requests, so new requests honor expiry and revocation.
+
+The owner, public and shared readers display the version 1 dedication signature in italics at 70% of the dedication copy size. The verified edition's final author line and complete selectable text are preserved.
 
 ## Physical hardcover
 

@@ -24,6 +24,7 @@ import {
   luluPackageConfigured,
   luluPackageId,
   PrintError,
+  printReceiptPolicySchema,
   shippingSchema,
   validateLuluShipping,
 } from './contracts';
@@ -46,11 +47,12 @@ export const checkoutSchema = z.object({
   totalCost: z.number().int().positive(),
   numberOfCopies: z.number().int().min(1).max(10).default(1),
   analyticsContext: z.unknown().optional(),
+  recipientSource: z.enum(['purchaser', 'someone_else']).optional(),
   recipient: z
     .object({
       name: z.string().trim().min(1).max(120),
       email: z.string().trim().email().max(255),
-      phone_number: z.string().trim().min(1).max(30),
+      phone_number: z.string().trim().max(30),
       recipient_tax_id: z.string().trim().max(40).optional(),
     })
     .optional(),
@@ -111,6 +113,10 @@ export async function getPurchasableSquareSupplier(
 export async function getPublicPrintOptions(selection?: { storyId: string; authorId: string }) {
   const settings = await getPrintSettings();
   const { defaultProvider, hardcoverCredits } = settings;
+  const review = {
+    proofReviewHours: settings.proofReviewHours,
+    automaticLuluRelease: settings.automaticLuluRelease,
+  };
   if (selection) {
     const [story] = await db
       .select({ storyId: stories.storyId, authorId: stories.authorId, features: stories.features })
@@ -133,6 +139,7 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
             .where(eq(printProviders.isActive, true))
         : [];
       return {
+        ...review,
         paperbackAvailable: false,
         hardcoverAvailable: Boolean(squareEditionRevision),
         luluDefault: defaultProvider === 'lulu',
@@ -144,6 +151,7 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
     }
   }
   return {
+    ...review,
     paperbackAvailable: true,
     luluDefault: defaultProvider === 'lulu',
     hardcoverAvailable:
@@ -167,6 +175,8 @@ export async function getPrintSettings(reader: Pick<typeof db, 'select'> = db) {
     savedHardcoverCredits: hardcover?.credits ?? null,
     defaultProvider: row?.defaultProvider === 'lulu' ? ('lulu' as const) : ('none' as const),
     maxEurPerCopy: Number(row?.maxEurPerCopy ?? 0),
+    proofReviewHours: row?.proofReviewHours ?? 24,
+    automaticLuluRelease: row?.defaultProvider === 'lulu' && row.automaticLuluRelease === true,
   };
 }
 
@@ -175,6 +185,8 @@ export async function setPrintSettings(
     defaultProvider: 'none' | 'lulu';
     maxEurPerCopy: number;
     hardcoverCredits?: number | null;
+    proofReviewHours?: number;
+    automaticLuluRelease?: boolean;
   },
   actor: string,
 ) {
@@ -191,14 +203,25 @@ export async function setPrintSettings(
   const values = {
     defaultProvider: config.defaultProvider,
     maxEurPerCopy: config.maxEurPerCopy.toFixed(2),
+    proofReviewHours: config.proofReviewHours,
     updatedBy: actor,
     updatedAt: new Date(),
   };
   return db.transaction(async (tx) => {
+    const automatic = config.defaultProvider === 'lulu' ? config.automaticLuluRelease : false;
     await tx
       .insert(printFulfillmentSettings)
-      .values({ id: settingsId, ...values })
-      .onConflictDoUpdate({ target: printFulfillmentSettings.id, set: values });
+      .values({ id: settingsId, ...values, automaticLuluRelease: automatic ?? true })
+      .onConflictDoUpdate({
+        target: printFulfillmentSettings.id,
+        set: {
+          ...values,
+          automaticLuluRelease:
+            automatic ??
+            sql`case when ${printFulfillmentSettings.defaultProvider} = 'lulu'
+                then ${printFulfillmentSettings.automaticLuluRelease} else true end`,
+        },
+      });
     if (config.hardcoverCredits === null) {
       await tx
         .update(pricing)
@@ -215,6 +238,29 @@ export async function setPrintSettings(
   });
 }
 
+function normalizeAddressName(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function readPaidCheckoutIntent(
+  reader: Pick<typeof db, 'select'>,
+  authorId: string,
+  intentId: string,
+) {
+  return reader
+    .select({ fulfillment: printFulfillments, request: printRequests })
+    .from(printFulfillments)
+    .innerJoin(printRequests, eq(printRequests.id, printFulfillments.printRequestId))
+    .where(
+      and(
+        eq(printFulfillments.authorId, authorId),
+        eq(printFulfillments.intentId, intentId),
+        sql`${printRequests.printingOptions}->>'staffProofRevision' is null`,
+        sql`${printRequests.printingOptions}->>'adminPrintOrder' is null`,
+      ),
+    );
+}
+
 async function reservePrintCheckout(
   input: z.infer<typeof checkoutSchema>,
   author: {
@@ -227,16 +273,7 @@ async function reservePrintCheckout(
 ) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${author.authorId}))`);
-    const [previous] = await tx
-      .select({ fulfillment: printFulfillments, request: printRequests })
-      .from(printFulfillments)
-      .innerJoin(printRequests, eq(printRequests.id, printFulfillments.printRequestId))
-      .where(
-        and(
-          eq(printFulfillments.authorId, author.authorId),
-          eq(printFulfillments.intentId, input.intentId),
-        ),
-      );
+    const [previous] = await readPaidCheckoutIntent(tx, author.authorId, input.intentId);
     if (previous) {
       const edition = readSquareEdition(previous.request.printingOptions);
       if (
@@ -248,6 +285,8 @@ async function reservePrintCheckout(
             null,
           input.recipient ?? null,
         ) ||
+        (previous.request.printingOptions as { buyerRecipientSource?: string } | null | undefined)
+          ?.buyerRecipientSource !== input.recipientSource ||
         previous.fulfillment.copies !== input.numberOfCopies ||
         previous.fulfillment.creditsSpent !== input.totalCost ||
         (edition
@@ -280,6 +319,20 @@ async function reservePrintCheckout(
       );
     if (!address)
       throw new PrintError('address_unavailable', 'The shipping address is unavailable.', 404);
+    const street = normalizeAddressName(address.line1);
+    if (
+      address.line2?.trim() &&
+      street &&
+      [input.recipient?.name, author.displayName].some(
+        (name) => name && normalizeAddressName(name) === street,
+      )
+    ) {
+      throw new PrintError(
+        'shipping_address_review_required',
+        'Enter the street and house number on the first address line.',
+        400,
+      );
+    }
     const country = address.country.toUpperCase();
     const availableProviders = await tx
       .select()
@@ -416,12 +469,18 @@ async function reservePrintCheckout(
         printProviderId: provider.id,
         shippingId: address.addressId,
         printingOptions: {
+          receiptPolicy: {
+            provider: providerMode,
+            automaticFulfillment: providerMode === 'lulu' && setting?.automaticLuluRelease === true,
+            proofReviewHours: setting?.proofReviewHours ?? 24,
+          },
           serviceCode,
           credits: base,
           chapterCount: story.chapterCount,
           totalCost,
           extraChapters,
           numberOfCopies: input.numberOfCopies,
+          ...(input.recipientSource ? { buyerRecipientSource: input.recipientSource } : {}),
           ...(premiumEdition
             ? { premiumEdition, originalEditionRevision: premiumEdition.premiumBook.revision }
             : {}),
@@ -469,7 +528,7 @@ async function reservePrintCheckout(
       })
       .returning();
     const candidatePhone = shipping.phone_number.trim();
-    if (candidatePhone) {
+    if (candidatePhone && input.recipientSource !== 'someone_else') {
       await tx
         .update(authors)
         .set({ mobilePhone: candidatePhone })
@@ -538,12 +597,32 @@ export async function startPrintCheckout(
   input: Parameters<typeof reservePrintCheckout>[0],
   author: Parameters<typeof reservePrintCheckout>[1],
 ) {
-  const order = await reservePrintCheckout(input, author);
+  return confirmPrintCheckout(await reservePrintCheckout(input, author), author.authorId);
+}
+
+export async function recoverPrintCheckout(
+  input: { storyId: string; intentId: string },
+  authorId: string,
+) {
+  const [order] = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${authorId}))`);
+    return readPaidCheckoutIntent(tx, authorId, input.intentId);
+  });
+  if (!order || order.request.storyId !== input.storyId) {
+    throw new PrintError(
+      'print_intent_not_found',
+      'No order has been recorded for this attempt.',
+      404,
+    );
+  }
+  return confirmPrintCheckout({ ...order, duplicate: true }, authorId);
+}
+
+async function confirmPrintCheckout(order: CheckoutOrder, authorId: string) {
   if (order.fulfillment.status !== 'awaiting_ticket') return order;
-  requirePrintReady();
   const ticketId = await createOrderTicket(order);
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${author.authorId}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${authorId}))`);
     const [current] = await tx
       .select()
       .from(printFulfillments)
@@ -560,14 +639,20 @@ export async function startPrintCheckout(
       })
       .where(
         and(
-          eq(authorCreditBalances.authorId, author.authorId),
+          eq(authorCreditBalances.authorId, authorId),
           gte(authorCreditBalances.totalCredits, current.creditsSpent),
         ),
       )
       .returning();
-    if (!balance) throw new PrintError('insufficient_credits', 'Insufficient credits.', 402);
+    if (!balance) {
+      throw new PrintError(
+        'print_reserved_insufficient_credits',
+        'Add credits to confirm this order.',
+        402,
+      );
+    }
     await tx.insert(creditLedger).values({
-      authorId: author.authorId,
+      authorId: authorId,
       amount: -current.creditsSpent,
       creditEventType: 'printOrder',
       storyId: order.request.storyId,
@@ -575,7 +660,16 @@ export async function startPrintCheckout(
     });
     const [fulfillment] = await tx
       .update(printFulfillments)
-      .set({ ticketId, status: 'pending', updatedAt: new Date() })
+      .set({
+        ticketId,
+        status: 'pending',
+        updatedAt: new Date(),
+        receiptNextAttemptAt: z
+          .object({ receiptPolicy: printReceiptPolicySchema })
+          .safeParse(order.request.printingOptions).success
+          ? new Date()
+          : null,
+      })
       .where(eq(printFulfillments.printRequestId, order.request.id))
       .returning();
     return { ...order, fulfillment, duplicate: false };

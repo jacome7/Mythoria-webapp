@@ -62,6 +62,8 @@ describe('robots metadata', () => {
         `/${locale}/sign-in`,
         `/${locale}/sign-up`,
         `/${locale}/my-stories`,
+        `/${locale}/print-orders`,
+        `/${locale}/print-orders/private-order-id`,
         `/${locale}/profile`,
         `/${locale}/buy-credits`,
       ]) {

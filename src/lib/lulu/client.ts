@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { checkLuluAddress } from './address-review';
 
 export { LULU_SKUS } from './products';
 
@@ -28,8 +29,7 @@ async function clientSecret() {
   return config().secret;
 }
 let token: { value: string; expires: number; identity: string } | undefined;
-async function accessToken() {
-  const { base, key, secret } = config();
+async function accessToken({ base, key, secret }: ReturnType<typeof config>) {
   const secretFingerprint = createHmac('sha256', secret).update(key).digest('hex').slice(0, 8);
   const identity = [base, key, secretFingerprint].join('/');
   if (token && token.identity === identity && token.expires > Date.now()) return token.value;
@@ -39,7 +39,7 @@ async function accessToken() {
     cache: 'no-store',
     signal: AbortSignal.timeout(15000),
     headers: {
-      Authorization: 'Basic ' + Buffer.from(key + ':' + (await clientSecret())).toString('base64'),
+      Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64'),
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: 'grant_type=client_credentials',
@@ -82,19 +82,30 @@ export class LuluValidationError extends Error {
     super(code);
   }
 }
+// Failure obtaining credentials happens before a print-job POST is sent.
+export class LuluAuthenticationError extends Error {
+  constructor(cause: unknown) {
+    super('LULU_AUTH_FAILED', { cause });
+  }
+}
+
 async function request(
   path: string,
   body?: unknown,
   method = body === undefined ? 'GET' : 'POST',
 ): Promise<unknown> {
+  const credentials = config();
   for (let attempt = 0; attempt < 2; attempt++) {
-    const resp = await fetch(config().base + path, {
+    const bearer = await accessToken(credentials).catch((error: unknown) => {
+      throw new LuluAuthenticationError(error);
+    });
+    const resp = await fetch(credentials.base + path, {
       method,
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(30000),
       headers: {
-        Authorization: 'Bearer ' + (await accessToken()),
+        Authorization: 'Bearer ' + bearer,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
@@ -270,9 +281,35 @@ const nonNegative = z
   .transform(Number)
   .pipe(z.number().nonnegative().finite());
 
-export async function quoteLuluOrder(
-  input: Pick<OrderFiles, 'shippingAddress' | 'copies' | 'podPackageId'> & { pageCount: number },
-) {
+type LuluQuoteInput = Pick<OrderFiles, 'shippingAddress' | 'copies' | 'podPackageId'> & {
+  pageCount: number;
+};
+export type LuluOrderQuote = {
+  shippingLevel: string;
+  totalEur: number;
+  printCostExclTaxEur?: number;
+  shippingCostExclTaxEur?: number;
+  totalTaxEur?: number;
+  estimatedArrival?: { earliest: string; latest: string };
+};
+
+function compareQuoteCost(a: LuluOrderQuote, b: LuluOrderQuote) {
+  return a.totalEur - b.totalEur || a.shippingLevel.localeCompare(b.shippingLevel);
+}
+
+const deliveryDate = z.iso.date().optional().catch(undefined);
+const shippingOption = z.object({
+  level: z.string().min(1),
+  traceable: z.boolean(),
+  min_delivery_date: deliveryDate,
+  max_delivery_date: deliveryDate,
+});
+
+export async function quoteLuluOrderOptions(input: LuluQuoteInput): Promise<{
+  cheapest: LuluOrderQuote;
+  fastest?: LuluOrderQuote;
+  options: LuluOrderQuote[];
+}> {
   const {
     country_code: country,
     state_code: state,
@@ -284,15 +321,17 @@ export async function quoteLuluOrder(
   const line_items = [
     { pod_package_id: input.podPackageId, quantity: input.copies, page_count: input.pageCount },
   ];
-  const services = z.array(z.object({ level: z.string().min(1), traceable: z.boolean() })).parse(
+  const services = z.array(shippingOption).parse(
     await request('/shipping-options/', {
       currency: 'EUR',
       line_items,
       shipping_address: { country, state, city, postcode, street1, street2 },
     }),
   );
-  const quotes = [];
-  for (const { level } of services.filter((s) => s.traceable)) {
+  const options: LuluOrderQuote[] = [];
+  for (const { level, min_delivery_date: earliest, max_delivery_date: latest } of services.filter(
+    (service) => service.traceable,
+  )) {
     const q = z
       .object({
         currency: z.literal('EUR'),
@@ -323,31 +362,42 @@ export async function quoteLuluOrder(
           shipping_address: input.shippingAddress,
         }),
       );
-    const suggested = q.shipping_address?.suggested_address;
-    if (
-      suggested &&
-      Object.entries(suggested).some(
-        ([key, value]) =>
-          value != null &&
-          String(value).trim() !==
-            String(input.shippingAddress[key as keyof LuluShippingAddress] ?? '').trim(),
-      )
-    )
-      throw new Error('LULU_ADDRESS_CONFIRMATION_REQUIRED');
+    checkLuluAddress(
+      input.shippingAddress,
+      q.shipping_address?.suggested_address,
+      q.shipping_address?.warnings,
+    );
     const lineItemCost = q.line_item_costs?.[0]?.total_cost_excl_tax;
     const shipCost = q.shipping_cost?.total_cost_excl_tax;
-    quotes.push({
+    options.push({
       shippingLevel: level,
       totalEur: q.total_cost_incl_tax,
       ...(lineItemCost !== undefined ? { printCostExclTaxEur: lineItemCost } : {}),
       ...(shipCost !== undefined ? { shippingCostExclTaxEur: shipCost } : {}),
       ...(q.total_tax !== undefined ? { totalTaxEur: q.total_tax } : {}),
+      // Lulu's delivery dates already account for production of the requested package.
+      ...(earliest && latest && earliest <= latest
+        ? { estimatedArrival: { earliest, latest } }
+        : {}),
     });
   }
-  if (!quotes.length) throw new Error('LULU_NO_TRACKED_SHIPPING');
-  return quotes.sort(
-    (a, b) => a.totalEur - b.totalEur || a.shippingLevel.localeCompare(b.shippingLevel),
-  )[0];
+  options.sort(compareQuoteCost);
+  const [cheapest] = options;
+  if (!cheapest) throw new Error('LULU_NO_TRACKED_SHIPPING');
+
+  const fastest = options
+    .flatMap((quote) => (quote.estimatedArrival ? [{ quote, ...quote.estimatedArrival }] : []))
+    .sort(
+      (a, b) =>
+        a.latest.localeCompare(b.latest) ||
+        a.earliest.localeCompare(b.earliest) ||
+        compareQuoteCost(a.quote, b.quote),
+    )[0]?.quote;
+  return { cheapest, ...(fastest ? { fastest } : {}), options };
+}
+
+export async function quoteLuluOrder(input: LuluQuoteInput) {
+  return (await quoteLuluOrderOptions(input)).cheapest;
 }
 export async function prepareLuluQuote(input: OrderFiles & { pageCount: number }) {
   await validateLuluFile('interior', { ...input, sourceUrl: input.interiorUrl });
