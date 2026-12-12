@@ -81,6 +81,7 @@ export async function recoverTranscription(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         locale: project.locale,
+        attribution: { authorId, projectId },
         audioPcmBase64: pcm.subarray(offset, offset + maxBytes).toString('base64'),
       }),
       signal: AbortSignal.timeout(90000),

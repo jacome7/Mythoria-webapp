@@ -900,6 +900,7 @@ export async function dictateWhisperer(
   const result = z.object({ text: z.string().max(40000) }).safeParse(
     await whispererRequest('/api/biographer/transcribe', {
       locale: interview.project.locale,
+      attribution: { authorId, projectId: expectedProjectId },
       audioPcmBase64: input.data,
     }),
   );

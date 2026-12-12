@@ -1,6 +1,6 @@
 # Story Whisperer
 
-Story Whisperer opens from Step 2 of Tell Your Story. A single signed-in author can type, dictate an editable answer, have a live voice conversation with Gemini 3.8 Live, and attach photos. The wizard creates an ordinary story draft, with the regular character review, outline editor, persona selection and book pricing.
+Story Whisperer opens from Step 2 of Tell Your Story. A single signed-in author can type, dictate an editable answer, have a live voice conversation with the configured Gemini Live model, and attach photos. The wizard creates an ordinary story draft, with the regular character review, outline editor, persona selection and book pricing.
 
 WebApp owns the interview, evidence, draft association, usage ledger and private media lifecycle. SGW assesses characters, setting and plot and runs the low-latency voice gateway. The customer workflow is described in the [local testing guide](biographer-local-testing.md). The internal Biographer API names remain for compatibility with the gateway and staff tools. Contributor APIs retain their participant scopes.
 
@@ -54,3 +54,9 @@ The standard WebApp Cloud Build manifest uses `gcloud run services update` with 
 ## Database release
 
 Production migration ledger records `0050_biographer_complete` at ID 129 and `0051` at ID 130. The additive 0051 migration follows the applied 0050 Biographer schema. It introduces author accounts, independent staff audits, wizard interview bindings, repeatable handoffs, and author-scoped deletion markers that prevent old clients from reopening a deleted story. Drain any outstanding legacy live leases before cutover. New author accounts begin with the pilot allowance. Keep the public feature off until migration, grants, retention scheduling and provider smoke tests succeed. The [0050 migration record](biographer-migration-applied-2026-11-17.md) is historical. Do not rerun these migrations based only on this record; verify the ledger during any future rollout.
+
+## Internal Live usage
+
+The Live gateway sends authenticated counters to `POST /api/biographer/internal/usage`. WebApp validates the internal key and a strict event schema, then relays to SGW `POST /api/biographer/usage` using server credentials. Preserve event IDs for retries. Never add transcript, audio or arbitrary metadata to this endpoint. Saved recordings and Whisperer dictation also send server-resolved author and project IDs to SGW with their existing transcription requests.
+
+Deploy the SGW API first, then WebApp and finally the dedicated Live gateway. The SGW model release guide (docs/ai-upgrade.md) covers Vertex EU qualification, pricing, tests and rollback. No WebApp migration or browser credentials are required.
