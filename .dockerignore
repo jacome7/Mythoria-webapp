@@ -13,7 +13,8 @@ coverage
 **/*.md
 !public/sample-books/*/sample-chapter.md
 docs/
-scripts/
+scripts/*
+!scripts/public-asset-file.ts
 .vscode/
 .idea/
 .codex-remote-attachments/
