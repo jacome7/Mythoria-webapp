@@ -49,9 +49,26 @@ async function fetchNoRedirect(url: string) {
   });
 }
 
+async function localDevelopmentCookies() {
+  // Clerk development instances require a browser handshake even for signed-out visits.
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(absolute('/en-US'));
+    const cookies = await page.context().cookies(baseUrl.origin);
+    return cookies
+      .filter(({ name }) => /^__clerk_db_jwt(?:_|$)/.test(name))
+      .map(({ name, value }) => `${name}=${value}`)
+      .join('; ');
+  } finally {
+    await browser.close();
+  }
+}
+
 // Node's fetch always sends Sec-Fetch-Mode: cors. Use HTTP directly for the
 // two checks that exercise a visitor opening a campaign link in their browser.
-function campaignNavigation(pathname: string): Promise<IncomingMessage> {
+function campaignNavigation(pathname: string, cookie = ''): Promise<IncomingMessage> {
   const url = new URL(pathname, baseUrl);
   const get = url.protocol === 'https:' ? httpsGet : httpGet;
   return new Promise((resolve, reject) => {
@@ -62,6 +79,7 @@ function campaignNavigation(pathname: string): Promise<IncomingMessage> {
           'sec-fetch-dest': 'document',
           'sec-fetch-mode': 'navigate',
           'user-agent': 'Mythoria-SEO-Smoke/1.0',
+          ...(cookie && { cookie }),
         },
       },
       (response) => {
@@ -275,11 +293,21 @@ async function main() {
     'malformed undefined story URL must return 404 directly',
   );
 
+  let localCookies = '';
   for (const campaignPath of [
     '/pt-PT?intent=romance&utm_source=seo-smoke&gclid=click-1',
     '/pt-PT?intent=grandparents&utm_source=seo-smoke&wbraid=click-2',
   ]) {
-    const response = await campaignNavigation(campaignPath);
+    let response = await campaignNavigation(campaignPath, localCookies);
+    if (
+      !localCookies &&
+      ['localhost', '127.0.0.1'].includes(baseUrl.hostname) &&
+      response.statusCode === 307 &&
+      response.headers['x-clerk-auth-reason'] === 'dev-browser-missing'
+    ) {
+      localCookies = await localDevelopmentCookies();
+      response = await campaignNavigation(campaignPath, localCookies);
+    }
     assert.equal(response.statusCode, 200, `${campaignPath} should be an immediate 200`);
     assert.equal(response.headers.location, undefined, `${campaignPath} unexpectedly redirects`);
     assert(
