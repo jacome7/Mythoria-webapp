@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LuluShippingAddress } from './client';
+import type { LuluShippingDestination } from './client';
 
 const field = z.string().max(255).optional();
 const suggestionSchema = z.object({
@@ -34,7 +34,7 @@ function hasAddressWarning(value: unknown): boolean {
 }
 
 export function checkLuluAddress(
-  entered: LuluShippingAddress,
+  entered: LuluShippingDestination,
   proposed: Record<string, unknown> | null | undefined,
   warnings: unknown,
 ) {

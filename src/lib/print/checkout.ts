@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { luluConfigured } from '@/lib/lulu/client';
 import { isDeepStrictEqual } from 'node:util';
+import { luluConfigured, quoteLuluOrderOptions } from '@/lib/lulu/client';
+import { fasterLuluShippingOffer } from '@/lib/lulu/shipping-service';
 import { getEnvironmentConfig } from '@/config/environment';
+import { PRINTED_FASTER_DELIVERY_SERVICE_CODE } from '@/constants/pricing';
 import { and, asc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/db';
@@ -21,10 +23,12 @@ import { normalizeLocale } from '@/utils/locale-utils';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { allocatePrintRequestId, printOrderNumber } from './order-number';
 import {
+  deliveryPrioritySchema,
   luluPackageConfigured,
   luluPackageId,
   PrintError,
   printReceiptPolicySchema,
+  readPrintDeliveryPriority,
   shippingSchema,
   validateLuluShipping,
 } from './contracts';
@@ -36,17 +40,14 @@ import {
   squarePrintApproved,
 } from './premium-edition';
 
-export const checkoutSchema = z.object({
+export const printDeliveryOptionsSchema = z.object({
   storyId: z.string().uuid(),
   shippingId: z.string().uuid(),
-  intentId: z.string().uuid(),
   printingOption: z.object({
     serviceCode: z.enum(['printedSoftCover', 'printedHardCover']),
     editionRevision: z.uuid().optional(),
   }),
-  totalCost: z.number().int().positive(),
   numberOfCopies: z.number().int().min(1).max(10).default(1),
-  analyticsContext: z.unknown().optional(),
   recipientSource: z.enum(['purchaser', 'someone_else']).optional(),
   recipient: z
     .object({
@@ -57,6 +58,22 @@ export const checkoutSchema = z.object({
     })
     .optional(),
 });
+
+export const checkoutSchema = printDeliveryOptionsSchema.extend({
+  intentId: z.string().uuid(),
+  totalCost: z.number().int().positive(),
+  deliveryPriority: deliveryPrioritySchema.optional(),
+  analyticsContext: z.unknown().optional(),
+});
+
+type PrintDeliveryOptions = z.infer<typeof printDeliveryOptionsSchema>;
+type CheckoutAuthor = {
+  authorId: string;
+  email: string;
+  displayName: string;
+  mobilePhone?: string | null;
+  preferredLocale?: string | null;
+};
 
 function purchasableStory(storyId: string, authorId: string) {
   return and(
@@ -112,7 +129,7 @@ export async function getPurchasableSquareSupplier(
 
 export async function getPublicPrintOptions(selection?: { storyId: string; authorId: string }) {
   const settings = await getPrintSettings();
-  const { defaultProvider, hardcoverCredits } = settings;
+  const { defaultProvider, hardcoverCredits, fasterDeliveryCredits } = settings;
   const review = {
     proofReviewHours: settings.proofReviewHours,
     automaticLuluRelease: settings.automaticLuluRelease,
@@ -138,15 +155,17 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
             .from(printProviders)
             .where(eq(printProviders.isActive, true))
         : [];
+      const squareLuluCustomerCountries = pilotCountries.filter((country) =>
+        activeProviders.some((provider) => servesPrintCountry(provider, country)),
+      );
       return {
         ...review,
         paperbackAvailable: false,
         hardcoverAvailable: Boolean(squareEditionRevision),
         luluDefault: defaultProvider === 'lulu',
         squareEditionRevision,
-        squareLuluCustomerCountries: pilotCountries.filter((country) =>
-          activeProviders.some((provider) => servesPrintCountry(provider, country)),
-        ),
+        squareLuluCustomerCountries,
+        fasterDeliveryCredits: squareLuluCustomerCountries.length ? fasterDeliveryCredits : null,
       };
     }
   }
@@ -154,6 +173,7 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
     ...review,
     paperbackAvailable: true,
     luluDefault: defaultProvider === 'lulu',
+    fasterDeliveryCredits,
     hardcoverAvailable:
       defaultProvider === 'lulu' && hardcoverCredits !== null && luluPackageConfigured('hardcover'),
   };
@@ -166,15 +186,34 @@ export async function getPrintSettings(reader: Pick<typeof db, 'select'> = db) {
     .select()
     .from(printFulfillmentSettings)
     .where(eq(printFulfillmentSettings.id, settingsId));
-  const [hardcover] = await reader
-    .select({ credits: pricing.credits, active: pricing.isActive })
+  const rates = await reader
+    .select({
+      serviceCode: pricing.serviceCode,
+      credits: pricing.credits,
+      active: pricing.isActive,
+    })
     .from(pricing)
-    .where(and(eq(pricing.serviceCode, 'printedHardCover'), gte(pricing.credits, 1)));
+    .where(
+      and(
+        inArray(pricing.serviceCode, ['printedHardCover', PRINTED_FASTER_DELIVERY_SERVICE_CODE]),
+        gte(pricing.credits, 1),
+      ),
+    );
+  const hardcover = rates.find((rate) => rate.serviceCode === 'printedHardCover');
+  const fasterDelivery = rates.find(
+    (rate) => rate.serviceCode === PRINTED_FASTER_DELIVERY_SERVICE_CODE,
+  );
+  const luluDefault = row?.defaultProvider === 'lulu';
+  const maxEurPerCopy = Number(row?.maxEurPerCopy ?? 0);
   return {
     hardcoverCredits: hardcover?.active ? hardcover.credits : null,
     savedHardcoverCredits: hardcover?.credits ?? null,
-    defaultProvider: row?.defaultProvider === 'lulu' ? ('lulu' as const) : ('none' as const),
-    maxEurPerCopy: Number(row?.maxEurPerCopy ?? 0),
+    fasterDeliveryCredits:
+      luluDefault && maxEurPerCopy > 0 && luluConfigured() && fasterDelivery?.active
+        ? fasterDelivery.credits
+        : null,
+    defaultProvider: luluDefault ? ('lulu' as const) : ('none' as const),
+    maxEurPerCopy,
     proofReviewHours: row?.proofReviewHours ?? 24,
     automaticLuluRelease: row?.defaultProvider === 'lulu' && row.automaticLuluRelease === true,
   };
@@ -261,17 +300,194 @@ function readPaidCheckoutIntent(
     );
 }
 
-async function reservePrintCheckout(
-  input: z.infer<typeof checkoutSchema>,
-  author: {
-    authorId: string;
-    email: string;
-    displayName: string;
-    mobilePhone?: string | null;
-    preferredLocale?: string | null;
-  },
+async function getCheckoutContext(
+  input: PrintDeliveryOptions,
+  author: CheckoutAuthor,
+  reader: Pick<typeof db, 'select'>,
+  lockStory = false,
 ) {
+  requirePrintReady();
+  const matchingStory = reader
+    .select()
+    .from(stories)
+    .where(purchasableStory(input.storyId, author.authorId));
+  const [story] = await (lockStory ? matchingStory.for('share') : matchingStory);
+  if (!story) throw new PrintError('story_unavailable', 'The published story is unavailable.', 404);
+  const [address] = await reader
+    .select()
+    .from(addresses)
+    .where(and(eq(addresses.addressId, input.shippingId), eq(addresses.authorId, author.authorId)));
+  if (!address)
+    throw new PrintError('address_unavailable', 'The shipping address is unavailable.', 404);
+  const street = normalizeAddressName(address.line1);
+  if (
+    address.line2?.trim() &&
+    street &&
+    [input.recipient?.name, author.displayName].some(
+      (name) => name && normalizeAddressName(name) === street,
+    )
+  ) {
+    throw new PrintError(
+      'shipping_address_review_required',
+      'Enter the street and house number on the first address line.',
+      400,
+    );
+  }
+  const country = address.country.toUpperCase();
+  const availableProviders = await reader
+    .select()
+    .from(printProviders)
+    .where(eq(printProviders.isActive, true))
+    .orderBy(asc(printProviders.createdAt), asc(printProviders.id));
+  const provider = availableProviders.find((candidate) => servesPrintCountry(candidate, country));
+  if (!provider)
+    throw new PrintError('country_unsupported', 'Printing is unavailable for this country.', 404);
+  const serviceCode = input.printingOption.serviceCode;
+  const binding = serviceCode === 'printedHardCover' ? 'hardcover' : 'paperback';
+  const [setting] = await reader
+    .select()
+    .from(printFulfillmentSettings)
+    .where(eq(printFulfillmentSettings.id, settingsId));
+  const wantsSquare = hasPremiumBookMarker(story.features);
+  const squareMode = wantsSquare
+    ? squareCheckoutMode(setting?.defaultProvider, Number(setting?.maxEurPerCopy ?? 0))
+    : null;
+  if (wantsSquare && (!squareMode || binding !== 'hardcover')) {
+    throw new PrintError(
+      'square_print_unavailable',
+      'Square hardcover printing is unavailable.',
+      400,
+    );
+  }
+  const premiumEdition =
+    squareMode && (await getPublishedSquareEdition(story, squareMode.supplier))?.edition;
+  if (
+    (wantsSquare && !premiumEdition) ||
+    premiumEdition?.premiumBook.revision !== input.printingOption.editionRevision
+  ) {
+    throw new PrintError(
+      'print_edition_changed',
+      'Refresh the checkout to confirm the current print edition.',
+    );
+  }
+  const providerMode = setting?.defaultProvider === 'lulu' ? 'lulu' : 'manual';
+  const squareLuluEligible = Boolean(
+    premiumEdition &&
+    squareLuluPilotCountries(Number(setting?.maxEurPerCopy ?? 0)).includes(country),
+  );
+  if (premiumEdition && providerMode === 'lulu' && !squareLuluEligible) {
+    throw new PrintError(
+      'square_lulu_country_unavailable',
+      'Square hardcover shipping is unavailable for this destination.',
+      400,
+    );
+  }
+  if (!premiumEdition && binding === 'hardcover' && providerMode !== 'lulu') {
+    throw new PrintError('hardcover_unavailable', 'Hardcover printing is unavailable.', 400);
+  }
+  if (providerMode === 'lulu') {
+    if (!premiumEdition) luluPackageId(binding);
+    if (!luluConfigured())
+      throw new PrintError(
+        'lulu_not_configured',
+        'Print checkout is temporarily unavailable.',
+        503,
+      );
+  }
+  return {
+    story,
+    address,
+    provider,
+    setting,
+    binding,
+    premiumEdition,
+    providerMode,
+    squareLuluEligible,
+    country,
+  } as const;
+}
+
+type CheckoutContext = Awaited<ReturnType<typeof getCheckoutContext>>;
+
+function getCheckoutShipping(
+  input: PrintDeliveryOptions,
+  author: CheckoutAuthor,
+  { address, country, providerMode, squareLuluEligible }: CheckoutContext,
+) {
+  const shipping = shippingSchema.parse({
+    name: input.recipient?.name ?? author.displayName,
+    street1: address.line1,
+    street2: address.line2 ?? undefined,
+    city: address.city,
+    postcode: address.postalCode ?? '',
+    country_code: country,
+    state_code: address.stateRegion ?? undefined,
+    phone_number: input.recipient?.phone_number ?? address.phone ?? author.mobilePhone ?? '',
+    email: input.recipient?.email ?? author.email,
+    recipient_tax_id: input.recipient?.recipient_tax_id || undefined,
+  });
+  if (providerMode === 'lulu' || squareLuluEligible) {
+    if (!input.recipient)
+      throw new PrintError(
+        'shipping_details_required',
+        'Complete the required shipping details.',
+        400,
+      );
+    validateLuluShipping(shipping);
+  }
+  return shipping;
+}
+
+function fasterDeliveryUnavailable() {
+  return new PrintError(
+    'faster_delivery_unavailable',
+    'Faster delivery is unavailable for this order. Review your delivery choice.',
+  );
+}
+
+async function checkFasterDelivery(
+  context: CheckoutContext,
+  shipping: ReturnType<typeof getCheckoutShipping>,
+  numberOfCopies: number,
+) {
+  const { binding, premiumEdition, providerMode, setting, story } = context;
+  const maxEurPerCopy = Number(setting?.maxEurPerCopy ?? 0);
+  if (providerMode !== 'lulu' || maxEurPerCopy <= 0) return false;
+  const podPackageId = premiumEdition?.podPackageId ?? luluPackageId(binding);
+  // Use the print renderer's preliminary A5 estimate until the final PDF page count is known.
+  const pageCount =
+    premiumEdition?.pageCount ??
+    Math.min(800, Math.max(binding === 'hardcover' ? 24 : 32, story.chapterCount * 4 + 8));
+  // Lulu requires a phone number for cost calculations even before a job is created.
+  const { street1, street2, city, postcode, state_code, country_code, phone_number } =
+    validateLuluShipping(shipping);
+  const quote = await quoteLuluOrderOptions({
+    podPackageId,
+    pageCount,
+    copies: numberOfCopies,
+    shippingAddress: { street1, street2, city, postcode, state_code, country_code, phone_number },
+  }).catch(() => undefined);
+  const faster = quote && fasterLuluShippingOffer(quote.cheapest, quote.options);
+  return Boolean(
+    faster && Math.round(faster.totalEur * 100) <= Math.round(maxEurPerCopy * 100) * numberOfCopies,
+  );
+}
+
+export async function getCheckoutDeliveryOptions(
+  input: PrintDeliveryOptions,
+  author: CheckoutAuthor,
+) {
+  const settings = await getPrintSettings();
+  if (!settings.fasterDeliveryCredits) return { fasterDeliveryCredits: null };
+  const context = await getCheckoutContext(input, author, db);
+  const shipping = getCheckoutShipping(input, author, context);
+  const available = await checkFasterDelivery(context, shipping, input.numberOfCopies);
+  return { fasterDeliveryCredits: available ? settings.fasterDeliveryCredits : null };
+}
+
+async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, author: CheckoutAuthor) {
   return db.transaction(async (tx) => {
+    const deliveryPriority = input.deliveryPriority ?? 'normal';
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${author.authorId}))`);
     const [previous] = await readPaidCheckoutIntent(tx, author.authorId, input.intentId);
     if (previous) {
@@ -289,6 +505,8 @@ async function reservePrintCheckout(
           ?.buyerRecipientSource !== input.recipientSource ||
         previous.fulfillment.copies !== input.numberOfCopies ||
         previous.fulfillment.creditsSpent !== input.totalCost ||
+        readPrintDeliveryPriority(previous.request.printingOptions).deliveryPriority !==
+          deliveryPriority ||
         (edition
           ? ((previous.request.printingOptions as { originalEditionRevision?: string })
               .originalEditionRevision ?? edition.premiumBook.revision)
@@ -303,97 +521,11 @@ async function reservePrintCheckout(
       }
       return { ...previous, duplicate: true };
     }
-    requirePrintReady();
-    const [story] = await tx
-      .select()
-      .from(stories)
-      .where(purchasableStory(input.storyId, author.authorId))
-      .for('share');
-    if (!story)
-      throw new PrintError('story_unavailable', 'The published story is unavailable.', 404);
-    const [address] = await tx
-      .select()
-      .from(addresses)
-      .where(
-        and(eq(addresses.addressId, input.shippingId), eq(addresses.authorId, author.authorId)),
-      );
-    if (!address)
-      throw new PrintError('address_unavailable', 'The shipping address is unavailable.', 404);
-    const street = normalizeAddressName(address.line1);
-    if (
-      address.line2?.trim() &&
-      street &&
-      [input.recipient?.name, author.displayName].some(
-        (name) => name && normalizeAddressName(name) === street,
-      )
-    ) {
-      throw new PrintError(
-        'shipping_address_review_required',
-        'Enter the street and house number on the first address line.',
-        400,
-      );
-    }
-    const country = address.country.toUpperCase();
-    const availableProviders = await tx
-      .select()
-      .from(printProviders)
-      .where(eq(printProviders.isActive, true))
-      .orderBy(asc(printProviders.createdAt), asc(printProviders.id));
-    const provider = availableProviders.find((candidate) => servesPrintCountry(candidate, country));
-    if (!provider)
-      throw new PrintError('country_unsupported', 'Printing is unavailable for this country.', 404);
+    const context = await getCheckoutContext(input, author, tx, true);
+    const { story, address, provider, setting, binding, premiumEdition, providerMode, country } =
+      context;
     const serviceCode = input.printingOption.serviceCode;
-    const binding = serviceCode === 'printedHardCover' ? 'hardcover' : 'paperback';
-    const [setting] = await tx
-      .select()
-      .from(printFulfillmentSettings)
-      .where(eq(printFulfillmentSettings.id, settingsId));
-    const wantsSquare = hasPremiumBookMarker(story.features);
-    const squareMode = wantsSquare
-      ? squareCheckoutMode(setting?.defaultProvider, Number(setting?.maxEurPerCopy ?? 0))
-      : null;
-    if (wantsSquare && (!squareMode || binding !== 'hardcover')) {
-      throw new PrintError(
-        'square_print_unavailable',
-        'Square hardcover printing is unavailable.',
-        400,
-      );
-    }
-    const premiumEdition =
-      squareMode && (await getPublishedSquareEdition(story, squareMode.supplier))?.edition;
-    if (
-      (wantsSquare && !premiumEdition) ||
-      premiumEdition?.premiumBook.revision !== input.printingOption.editionRevision
-    ) {
-      throw new PrintError(
-        'print_edition_changed',
-        'Refresh the checkout to confirm the current print edition.',
-      );
-    }
-    const providerMode = setting?.defaultProvider === 'lulu' ? 'lulu' : 'manual';
-    const squareLuluEligible = Boolean(
-      premiumEdition &&
-      squareLuluPilotCountries(Number(setting?.maxEurPerCopy ?? 0)).includes(country),
-    );
-    if (premiumEdition && providerMode === 'lulu' && !squareLuluEligible) {
-      throw new PrintError(
-        'square_lulu_country_unavailable',
-        'Square hardcover shipping is unavailable for this destination.',
-        400,
-      );
-    }
-    if (!premiumEdition && binding === 'hardcover' && providerMode !== 'lulu') {
-      throw new PrintError('hardcover_unavailable', 'Hardcover printing is unavailable.', 400);
-    }
-    if (providerMode === 'lulu') {
-      if (!premiumEdition) luluPackageId(binding);
-      if (!luluConfigured())
-        throw new PrintError(
-          'lulu_not_configured',
-          'Print checkout is temporarily unavailable.',
-          503,
-        );
-    }
+    if (deliveryPriority === 'faster' && providerMode !== 'lulu') throw fasterDeliveryUnavailable();
     const services = await tx
       .select()
       .from(pricing)
@@ -405,6 +537,7 @@ async function reservePrintCheckout(
             'extraBookCopy',
             'extraChapterCost',
             'shippingCost',
+            ...(deliveryPriority === 'faster' ? [PRINTED_FASTER_DELIVERY_SERVICE_CODE] : []),
           ]),
         ),
       );
@@ -416,37 +549,28 @@ async function reservePrintCheckout(
       (premiumEdition && squarePriceLines.some((line) => (costs.get(line) ?? -1) < 0))
     )
       throw new PrintError('printing_option_unavailable', 'This print option is unavailable.', 400);
+    const fasterDeliveryCredits =
+      deliveryPriority === 'faster' ? (costs.get(PRINTED_FASTER_DELIVERY_SERVICE_CODE) ?? 0) : 0;
+    if (deliveryPriority === 'faster' && fasterDeliveryCredits <= 0)
+      throw fasterDeliveryUnavailable();
     const extraChapters = premiumEdition ? 0 : Math.max(0, story.chapterCount - 4);
     const totalCost =
       base +
       (costs.get('extraBookCopy') ?? 0) * (input.numberOfCopies - 1) +
       (costs.get('extraChapterCost') ?? 0) * extraChapters * input.numberOfCopies +
-      (costs.get('shippingCost') ?? 0);
+      (costs.get('shippingCost') ?? 0) +
+      fasterDeliveryCredits;
     if (totalCost !== input.totalCost)
       throw new PrintError(
         'pricing_changed',
         'Print pricing changed. Refresh the checkout and confirm the new price.',
       );
-    const shipping = shippingSchema.parse({
-      name: input.recipient?.name ?? author.displayName,
-      street1: address.line1,
-      street2: address.line2 ?? undefined,
-      city: address.city,
-      postcode: address.postalCode ?? '',
-      country_code: country,
-      state_code: address.stateRegion ?? undefined,
-      phone_number: input.recipient?.phone_number ?? address.phone ?? author.mobilePhone ?? '',
-      email: input.recipient?.email ?? author.email,
-      recipient_tax_id: input.recipient?.recipient_tax_id || undefined,
-    });
-    if (providerMode === 'lulu' || squareLuluEligible) {
-      if (!input.recipient)
-        throw new PrintError(
-          'shipping_details_required',
-          'Complete the required shipping details.',
-          400,
-        );
-      validateLuluShipping(shipping);
+    const shipping = getCheckoutShipping(input, author, context);
+    if (
+      deliveryPriority === 'faster' &&
+      !(await checkFasterDelivery(context, shipping, input.numberOfCopies))
+    ) {
+      throw fasterDeliveryUnavailable();
     }
     const [balance] = await tx
       .select({ credits: authorCreditBalances.totalCredits })
@@ -475,6 +599,8 @@ async function reservePrintCheckout(
             proofReviewHours: setting?.proofReviewHours ?? 24,
           },
           serviceCode,
+          deliveryPriority,
+          fasterDeliveryCredits,
           credits: base,
           chapterCount: story.chapterCount,
           totalCost,

@@ -1,5 +1,5 @@
 // AUTO-GENERATED FILE. Run: npm run i18n:keys
-// Total keys: 3515
+// Total keys: 3528
 export type TranslationKey =
   | 'AIImageEditor.buttons.applyPhoto'
   | 'AIImageEditor.cancelButton'
@@ -1412,6 +1412,7 @@ export type TranslationKey =
   | 'PricingPage.serviceCosts.services.editBook'
   | 'PricingPage.serviceCosts.services.extraBookCopy'
   | 'PricingPage.serviceCosts.services.extraChapterCost'
+  | 'PricingPage.serviceCosts.services.fasterDelivery'
   | 'PricingPage.serviceCosts.services.generateEbook'
   | 'PricingPage.serviceCosts.services.generateNewImages'
   | 'PricingPage.serviceCosts.services.manualEditing'
@@ -1445,8 +1446,18 @@ export type TranslationKey =
   | 'PrintOrder.confirmation.message'
   | 'PrintOrder.confirmation.title'
   | 'PrintOrder.createAccount'
+  | 'PrintOrder.delivery.checking'
+  | 'PrintOrder.delivery.detailsRequired'
+  | 'PrintOrder.delivery.extraCredits'
+  | 'PrintOrder.delivery.faster'
+  | 'PrintOrder.delivery.fasterDescription'
+  | 'PrintOrder.delivery.normal'
+  | 'PrintOrder.delivery.normalDescription'
+  | 'PrintOrder.delivery.title'
+  | 'PrintOrder.delivery.unavailable'
   | 'PrintOrder.errors.destinationUnavailable'
   | 'PrintOrder.errors.editionChanged'
+  | 'PrintOrder.errors.fasterDeliveryUnavailable'
   | 'PrintOrder.errors.fetchCreditsFailed'
   | 'PrintOrder.errors.insufficientCredits'
   | 'PrintOrder.errors.loadPricingFailed'
@@ -1667,6 +1678,8 @@ export type TranslationKey =
   | 'PrivacyPolicy.section4.title'
   | 'PrivacyPolicy.section5.google.description'
   | 'PrivacyPolicy.section5.google.title'
+  | 'PrivacyPolicy.section5.lulu.description'
+  | 'PrivacyPolicy.section5.lulu.title'
   | 'PrivacyPolicy.section5.note'
   | 'PrivacyPolicy.section5.openai.description'
   | 'PrivacyPolicy.section5.openai.title'

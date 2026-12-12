@@ -191,6 +191,12 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
                   </h3>
                   <p>{tPrivacyPolicy('section5.openaiAds.description')}</p>
                 </div>
+                <div>
+                  <h3 className="text-lg font-medium mb-2">
+                    {tPrivacyPolicy('section5.lulu.title')}
+                  </h3>
+                  <p>{tPrivacyPolicy('section5.lulu.description')}</p>
+                </div>
                 <p className="text-sm text-gray-600">{tPrivacyPolicy('section5.note')}</p>
               </div>
             </section>

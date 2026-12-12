@@ -13,6 +13,7 @@
       "confirmation": "Confirmation"
     },
     "errors": {
+      "fasterDeliveryUnavailable": "Faster delivery is no longer available. Review your delivery option and updated total.",
       "squareUnavailable": "Square hardcover printing is currently unavailable.",
       "editionChanged": "The print edition has changed. Review the current edition before ordering.",
       "pricingChanged": "The price has changed. Review the updated total before placing your order.",
@@ -87,6 +88,17 @@
     "confirmation": {
       "title": "Order received",
       "message": "We’ve received your payment. There’s nothing you need to do right now."
+    },
+    "delivery": {
+      "title": "Delivery option",
+      "normal": "Normal delivery",
+      "faster": "Faster delivery",
+      "normalDescription": "The lowest-cost tracked service.",
+      "fasterDescription": "A faster tracked service after printing.",
+      "extraCredits": "+{count, plural, one {# credit} other {# credits}} per order",
+      "checking": "Checking faster delivery availability…",
+      "detailsRequired": "Complete the delivery details to check availability.",
+      "unavailable": "Faster delivery is unavailable for this order."
     },
     "timing": {
       "title": "What happens next",

@@ -17,7 +17,11 @@ import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
 import { checkoutSchema, recoverPrintCheckout, startPrintCheckout } from '@/lib/print/checkout';
-import { PrintError, printReceiptPolicySchema } from '@/lib/print/contracts';
+import {
+  PrintError,
+  printReceiptPolicySchema,
+  readPrintDeliveryPriority,
+} from '@/lib/print/contracts';
 import { sendDuePrintReceipt } from '@/lib/print/order-receipt';
 
 const statuses = z.enum([
@@ -192,6 +196,7 @@ export async function POST(request: NextRequest) {
         requestedAt,
         copies: order.fulfillment.copies,
         creditsSpent: order.fulfillment.creditsSpent,
+        ...readPrintDeliveryPriority(order.request.printingOptions),
         timing: {
           usesLulu: order.fulfillment.provider === 'lulu',
           ...(policy && {

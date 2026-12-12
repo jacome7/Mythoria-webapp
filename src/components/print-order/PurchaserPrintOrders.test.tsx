@@ -29,6 +29,8 @@ const summary: PurchaserPrintOrderSummary = {
   product: 'square',
   binding: 'hardcover',
   copies: 3,
+  deliveryPriority: 'faster',
+  fasterDeliveryCredits: 9,
   status: 'proof_ready',
 };
 const proofPath = `/api/print-orders/${id}/proof/2`;
@@ -105,6 +107,7 @@ it('shows the frozen gift address, current proof pair and confirmed normalizatio
   render(<PurchaserPrintOrders orderId={id} proofUnavailable />);
 
   expect(await screen.findByText('Gift Recipient')).toBeInTheDocument();
+  expect(screen.getByText('faster (extraCredits 9)')).toBeInTheDocument();
   expect(screen.getByText('Rua do Mar 24')).toBeInTheDocument();
   expect(screen.getByText('Portugal')).toBeInTheDocument();
   expect(screen.getByText('proofVersion 2')).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { pricingService, storyService } from '@/db/services';
 import { getCurrentAuthor } from '@/lib/auth';
+import { PRINTED_FASTER_DELIVERY_SERVICE_CODE } from '@/constants/pricing';
 
 export async function GET(request: NextRequest) {
   try {
@@ -63,6 +64,10 @@ export async function GET(request: NextRequest) {
         case 'printedSoftCover':
           name = 'Printed Soft Cover';
           icon = 'FaPrint';
+          break;
+        case PRINTED_FASTER_DELIVERY_SERVICE_CODE:
+          name = 'Faster Print Delivery';
+          icon = 'FaTruck';
           break;
         case 'extraBookCopy':
           name = 'Extra Book Copy';

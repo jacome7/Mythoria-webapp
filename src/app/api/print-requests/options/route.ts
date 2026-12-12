@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { getCurrentAuthor } from '@/lib/auth';
-import { getPublicPrintOptions } from '@/lib/print/checkout';
+import {
+  getCheckoutDeliveryOptions,
+  getPublicPrintOptions,
+  printDeliveryOptionsSchema,
+} from '@/lib/print/checkout';
 import { PrintError } from '@/lib/print/contracts';
 
 export const dynamic = 'force-dynamic';
@@ -22,5 +26,22 @@ export async function GET(request: Request) {
   } catch (error) {
     if (!(error instanceof PrintError)) throw error;
     return Response.json({ error: error.code }, { status: error.status, headers });
+  }
+}
+
+export async function POST(request: Request) {
+  const author = await getCurrentAuthor();
+  if (!author) return Response.json({ error: 'Unauthorized' }, { status: 401, headers });
+  try {
+    const input = printDeliveryOptionsSchema.parse(await request.json());
+    return Response.json(await getCheckoutDeliveryOptions(input, author), { headers });
+  } catch (error) {
+    if (error instanceof PrintError) {
+      return Response.json({ error: error.code }, { status: error.status, headers });
+    }
+    if (error instanceof z.ZodError || error instanceof SyntaxError) {
+      return Response.json({ error: 'Invalid shipping selection' }, { status: 400, headers });
+    }
+    throw error;
   }
 }

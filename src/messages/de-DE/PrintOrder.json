@@ -13,6 +13,7 @@
       "confirmation": "Bestätigung"
     },
     "errors": {
+      "fasterDeliveryUnavailable": "Der schnellere Versand ist nicht mehr verfügbar. Prüfe die Versandoption und den aktualisierten Gesamtpreis.",
       "squareUnavailable": "Das quadratische Hardcover ist derzeit nicht erhältlich.",
       "editionChanged": "Die Druckausgabe hat sich geändert. Prüfe die aktuelle Ausgabe vor der Bestellung.",
       "pricingChanged": "Der Preis hat sich geändert. Prüfe den aktualisierten Gesamtbetrag vor der Bestellung.",
@@ -87,6 +88,17 @@
     "confirmation": {
       "title": "Bestellung eingegangen",
       "message": "Deine Zahlung ist angekommen. Du brauchst erst mal nichts zu tun."
+    },
+    "delivery": {
+      "title": "Versandoption",
+      "normal": "Standardversand",
+      "faster": "Schnellerer Versand",
+      "normalDescription": "Der günstigste Versand mit Sendungsverfolgung.",
+      "fasterDescription": "Ein schnellerer Versand mit Sendungsverfolgung nach dem Druck.",
+      "extraCredits": "+{count, plural, one {# Credit} other {# Credits}} pro Bestellung",
+      "checking": "Verfügbarkeit des schnelleren Versands wird geprüft…",
+      "detailsRequired": "Vervollständige die Lieferdaten, um die Verfügbarkeit zu prüfen.",
+      "unavailable": "Der schnellere Versand ist für diese Bestellung nicht verfügbar."
     },
     "timing": {
       "title": "So geht es weiter",

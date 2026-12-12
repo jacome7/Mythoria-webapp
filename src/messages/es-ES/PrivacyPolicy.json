@@ -104,7 +104,7 @@
       "note": "OpenAI y Google actúan como encargados del tratamiento según el art. 28 RGPD; más detalles en § 5."
     },
     "section5": {
-      "title": "5. IA y nube",
+      "title": "5. Servicios con los que compartimos datos",
       "openai": {
         "title": "API Enterprise de OpenAI",
         "description": "Las indicaciones y resultados pasan por el nodo de la UE de OpenAI. Se conservan como máximo 30 días para detectar abusos y, por defecto, no se usan para entrenar modelos de OpenAI."
@@ -116,6 +116,10 @@
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
         "description": "Socio de medición de los anuncios de ChatGPT. Cuando has aceptado las cookies de publicidad, compartimos eventos de conversión (por ejemplo, registro, creación de cuentos, compras de créditos) y, con ese consentimiento, identificadores con hash (SHA-256), como tu correo electrónico, además de la dirección IP y el agente de usuario del navegador, para medir el rendimiento de los anuncios. Sin consentimiento de publicidad, solo enviamos recuentos anónimos de conversiones, sin identificadores."
+      },
+      "lulu": {
+        "title": "Impresión y entrega con Lulu",
+        "description": "Para consultar las opciones de entrega antes de que confirmes el pedido, enviamos a Lulu la dirección de entrega, el teléfono, el formato del libro y el número de páginas y de ejemplares. Si Lulu imprime tu libro, también compartimos los archivos de impresión y los datos del destinatario necesarios para la entrega."
       },
       "note": "Ningún otro tercero recibe datos identificables salvo que actives servicios opcionales (p. ej., pago, boletín), en cuyo caso los encargados se listarán aquí antes de la activación."
     },

@@ -30,7 +30,15 @@ Open **Tickets → Print fulfillment settings** in Admin to set the default prov
 4. **Submit to Lulu** releases the current version when staff release is needed. Check the inbox and confirm the displayed amount. A hold, changed quote, excessive cost per copy, failed QA, or missing proof delivery prevents release. Ticket resolution is a separate staff action.
 5. If a supplier call times out, reconcile the existing job and line references. Check the Developer Portal before considering any replacement. An unpaid supplier order can still exist. A manufacturing error or carrier delay needs investigation. Retain identifiers, actual costs, dates, tracking details and photos for supplier claims. Confirm cancellation and refund status separately with Lulu. Track the claims deadline from the shipment date.
 
-Each new Lulu quote defaults to the least expensive tracked service using the supplier total in EUR including tax. Admin can select a faster tracked service on the ticket. The arrival window comes from Lulu for this order and already includes production and transit. Mythoria covers the difference over the cheapest quote. Changing shipping leaves the customer's credits and approved PDF files intact. The manual release rechecks the selected quote and applies the existing per-copy limit to the full cost, including the upgrade.
+### Customer delivery choice
+
+Normal uses the least expensive tracked service. Faster uses tracked Lulu `GROUND`. The additional price comes from the active `printedFasterDelivery` record under Admin → Services. Migration `0058_printed_faster_delivery` seeds 9 credits once per order and updates the shipping FAQs in all five locales. The existing base delivery charge still applies. Mythoria covers differences between the credit surcharge and Lulu’s actual shipping premium.
+
+The authenticated `POST /api/print-requests/options` checks the saved address, book, copies and destination with Lulu. Lulu requires the phone number for the cost calculation. The check omits names, email and tax IDs. The A5 page count is provisional until the PDF is rendered. The upgrade requires a higher-priced tracked Ground quote within the configured maximum total per copy including tax. If both estimates exist, Ground must improve the delivery window. A missing quote, inactive fee or manual provider leaves Normal available.
+
+Checkout rechecks the fee, total and supplier availability before reserving a Faster order. An existing intent recovers its saved `printingOptions.deliveryPriority` and `fasterDeliveryCredits`. Older orders default to Normal at zero extra credits. The receipt, proof, order page, Admin ticket and support lookup use the saved choice. The review period and production schedule apply to both options.
+
+Preparation checks the final page count. Release rechecks the current service, cost ceiling, proof and holds. Faster orders require Ground even when another service is faster. If Ground ceases to qualify, the order pauses for review. Check the original ticket and resolve delivery with the purchaser before making a change. Staff can still upgrade Normal orders at Mythoria’s expense. Lulu’s estimated arrival includes production and transit.
 
 ### Customer inbox requests
 

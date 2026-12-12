@@ -43,6 +43,7 @@ function OrderStatus({ status }: { status: Summary['status'] }) {
 
 function OrderList({ orders }: { orders: Summary[] }) {
   const locale = useLocale();
+  const deliveryLabel = useTranslations('PrintOrder.delivery');
   const t = useTranslations('PrintOrder.orders');
 
   return orders.length ? (
@@ -67,6 +68,7 @@ function OrderList({ orders }: { orders: Summary[] }) {
             </h2>
             <div className="flex flex-wrap justify-between gap-2 text-sm text-base-content/75">
               <span>{t(`product.${order.product}`)}</span>
+              {order.deliveryPriority === 'faster' && <span>{deliveryLabel('faster')}</span>}
               <time dateTime={order.requestedAt}>
                 {formatDate(order.requestedAt, { locale, dateStyle: 'medium' })}
               </time>
@@ -101,6 +103,7 @@ function OrderDetail({
   const locale = useLocale();
   const t = useTranslations('PrintOrder.orders');
   const tTiming = useTranslations('PrintOrder.timing');
+  const deliveryLabel = useTranslations('PrintOrder.delivery');
   const { delivery, proof, tracking } = order;
   const country = delivery?.countryCode;
   const countryName = country
@@ -194,6 +197,14 @@ function OrderDetail({
             <div>
               <dt className="text-sm text-base-content/75">{t('copies')}</dt>
               <dd>{order.copies}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-base-content/75">{deliveryLabel('title')}</dt>
+              <dd>
+                {deliveryLabel(order.deliveryPriority ?? 'normal')}
+                {order.fasterDeliveryCredits > 0 &&
+                  ` (${deliveryLabel('extraCredits', { count: order.fasterDeliveryCredits })})`}
+              </dd>
             </div>
             <div>
               <dt className="text-sm text-base-content/75">{t('orderedOn')}</dt>

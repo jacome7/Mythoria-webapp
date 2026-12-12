@@ -11,6 +11,7 @@ const mockUpdateSet = jest.fn();
 const mockLoadManifest = jest.fn();
 const mockTransaction = jest.fn();
 const mockFetch = jest.fn();
+const mockQuoteLuluOrderOptions = jest.fn();
 const mockOrderNumberLookup = jest.fn();
 
 function mockBuilder() {
@@ -39,6 +40,10 @@ jest.mock('@/db', () => ({
 jest.mock('@/lib/premium-children-book/storage', () => ({
   loadPublishedPremiumBook: (...args: unknown[]) => mockLoadManifest(...args),
 }));
+jest.mock('@/lib/lulu/client', () => ({
+  ...jest.requireActual('@/lib/lulu/client'),
+  quoteLuluOrderOptions: (...args: unknown[]) => mockQuoteLuluOrderOptions(...args),
+}));
 jest.mock('@/config/environment', () => ({
   getEnvironmentConfig: () => ({
     admin: { apiUrl: 'https://admin.test', apiKey: 'admin-key' },
@@ -48,6 +53,7 @@ jest.mock('@/config/environment', () => ({
 }));
 
 import {
+  getCheckoutDeliveryOptions,
   getPrintSettings,
   getPublicPrintOptions,
   recoverPrintCheckout,
@@ -90,6 +96,8 @@ const fees = [
   { serviceCode: 'shippingCost', credits: 3 },
   { serviceCode: 'extraBookCopy', credits: 4 },
 ];
+const hardcoverRate = { serviceCode: 'printedHardCover', credits: 12, active: true };
+const fasterDeliveryRate = { serviceCode: 'printedFasterDelivery', credits: 9, active: true };
 
 describe('paid print checkout recovery', () => {
   beforeEach(() => {
@@ -158,7 +166,7 @@ describe('paid print checkout recovery', () => {
       configureSquare(approved, defaultProvider === 'none' ? 'manual' : 'sandbox');
       mockStatements.push(
         [{ defaultProvider, maxEurPerCopy: defaultProvider === 'none' ? '0' : '25' }],
-        [{ credits: 12, active: true }],
+        [hardcoverRate],
         [squareStory],
         fees,
       );
@@ -168,6 +176,7 @@ describe('paid print checkout recovery', () => {
         paperbackAvailable: false,
         hardcoverAvailable: approved,
         luluDefault: defaultProvider === 'lulu',
+        fasterDeliveryCredits: null,
         squareEditionRevision: approved ? revision : undefined,
         squareLuluCustomerCountries: [],
       });
@@ -180,7 +189,7 @@ describe('paid print checkout recovery', () => {
     for (const defaultProvider of ['lulu', 'none']) {
       mockStatements.push(
         [{ defaultProvider, maxEurPerCopy: '25' }],
-        [{ credits: 12, active: true }],
+        [hardcoverRate],
         [squareStory],
         fees,
       );
@@ -209,7 +218,7 @@ describe('paid print checkout recovery', () => {
     process.env.LULU_PREMIUM_SQUARE_CUSTOMER_COUNTRIES = 'PT,ES,DE';
     mockStatements.push(
       [{ defaultProvider: 'none', maxEurPerCopy: '25' }],
-      [{ credits: 12, active: true }],
+      [hardcoverRate],
       [squareStory],
       fees,
       [{ availableCountries: ['PT', 'FR'] }, { availableCountries: ['DE'] }],
@@ -227,7 +236,7 @@ describe('paid print checkout recovery', () => {
       configureSquare(true, approval);
       mockStatements.push(
         [{ defaultProvider: 'lulu', maxEurPerCopy: '25' }],
-        [{ credits: 12, active: true }],
+        [hardcoverRate],
         [squareStory],
       );
       await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toMatchObject({
@@ -251,6 +260,221 @@ describe('paid print checkout recovery', () => {
       phone_number: '+351210000000',
     },
   };
+
+  const fasterForm = {
+    ...squareForm,
+    deliveryPriority: 'faster' as const,
+    printingOption: { serviceCode: 'printedSoftCover' as const },
+    numberOfCopies: 3,
+    totalCost: 36,
+  };
+  const economy = {
+    shippingLevel: 'MAIL',
+    totalEur: 62,
+    estimatedArrival: { earliest: '2026-12-20', latest: '2026-12-30' },
+  };
+  const ground = {
+    shippingLevel: 'GROUND',
+    totalEur: 75,
+    estimatedArrival: { earliest: '2026-12-18', latest: '2026-12-25' },
+  };
+
+  function configureA5Lulu() {
+    process.env.LULU_PAPERBACK_POD_PACKAGE_ID = LULU_SKUS.paperback;
+    process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
+    process.env.LULU_PRINT_CLIENT_KEY = 'test-key';
+    process.env.LULU_PRINT_CLIENT_SECRET = 'test-only';
+    process.env.LULU_PRINT_CONTACT_EMAIL = 'test@example.test';
+  }
+
+  function stageA5Selection(defaultProvider = 'lulu', maxEurPerCopy = '30') {
+    mockStatements.push(
+      [{ storyId, title: 'Story', chapterCount: 6 }],
+      [
+        {
+          addressId: shippingId,
+          country: 'PT',
+          line1: 'Rua 1',
+          city: 'Lisboa',
+          postalCode: '1000-001',
+        },
+      ],
+      [{ id: 'provider', availableCountries: ['PT'] }],
+      [{ defaultProvider, maxEurPerCopy }],
+    );
+  }
+
+  function stageFasterCheckout({ defaultProvider = 'lulu', rate = 9 } = {}) {
+    mockStatements.push([]);
+    stageA5Selection(defaultProvider);
+    mockStatements.push([
+      { serviceCode: 'printedSoftCover', credits: 10 },
+      { serviceCode: 'extraChapterCost', credits: 1 },
+      ...fees,
+      ...(rate ? [{ ...fasterDeliveryRate, credits: rate }] : []),
+    ]);
+  }
+
+  it('only advertises an active Faster rate where Lulu checkout is configured', async () => {
+    configureA5Lulu();
+    mockStatements.push(
+      [{ defaultProvider: 'lulu', maxEurPerCopy: '30' }],
+      [fasterDeliveryRate],
+      [{ defaultProvider: 'none', maxEurPerCopy: '30' }],
+      [fasterDeliveryRate],
+      [{ defaultProvider: 'lulu', maxEurPerCopy: '30' }],
+      [{ ...fasterDeliveryRate, active: false }],
+    );
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: 9 });
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: null });
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: null });
+    expect(mockQuoteLuluOrderOptions).not.toHaveBeenCalled();
+  });
+
+  it('preflights the selected copy count, address and A5 package without reserving or debiting', async () => {
+    configureA5Lulu();
+    mockStatements.push([{ defaultProvider: 'lulu', maxEurPerCopy: '30' }], [fasterDeliveryRate]);
+    stageA5Selection();
+    mockQuoteLuluOrderOptions.mockResolvedValueOnce({
+      cheapest: economy,
+      options: [economy, ground],
+    });
+
+    await expect(getCheckoutDeliveryOptions(fasterForm, buyer)).resolves.toEqual({
+      fasterDeliveryCredits: 9,
+    });
+    expect(mockQuoteLuluOrderOptions).toHaveBeenCalledWith({
+      podPackageId: LULU_SKUS.paperback,
+      pageCount: 32,
+      copies: 3,
+      shippingAddress: {
+        country_code: 'PT',
+        postcode: '1000-001',
+        street1: 'Rua 1',
+        city: 'Lisboa',
+        phone_number: fasterForm.recipient.phone_number,
+      },
+    });
+    expect(mockInserts).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['GROUND is absent', economy, [economy, { ...ground, shippingLevel: 'EXPRESS' }]],
+    ['GROUND costs too much', economy, [economy, { ...ground, totalEur: 90.01 }]],
+    ['GROUND is already cheapest', ground, [ground]],
+    [
+      'GROUND ties the cheapest price',
+      economy,
+      [economy, { ...ground, totalEur: economy.totalEur }],
+    ],
+    [
+      'GROUND has no delivery improvement',
+      economy,
+      [economy, { ...ground, estimatedArrival: economy.estimatedArrival }],
+    ],
+  ] as const)(
+    'rejects Faster before reserving or debiting when %s',
+    async (_, cheapest, options) => {
+      configureA5Lulu();
+      stageFasterCheckout();
+      mockQuoteLuluOrderOptions.mockResolvedValueOnce({ cheapest, options });
+
+      await expect(startPrintCheckout(fasterForm, buyer)).rejects.toMatchObject({
+        code: 'faster_delivery_unavailable',
+      });
+      expect(mockInserts).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [{ defaultProvider: 'none' }, 'faster_delivery_unavailable'],
+    [{ rate: 0 }, 'faster_delivery_unavailable'],
+    [{ rate: 10 }, 'pricing_changed'],
+  ] as const)(
+    'rejects a stale Faster offer %j without contacting Lulu or debiting',
+    async (setting, code) => {
+      configureA5Lulu();
+      stageFasterCheckout(setting);
+
+      await expect(startPrintCheckout(fasterForm, buyer)).rejects.toMatchObject({ code });
+      expect(mockQuoteLuluOrderOptions).not.toHaveBeenCalled();
+      expect(mockInserts).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('freezes and recovers Faster checkout, charging the addon once across three copies', async () => {
+    configureA5Lulu();
+    stageFasterCheckout();
+    const request = {
+      id: orderId,
+      storyId,
+      shippingId,
+      requestedAt: new Date(),
+      printingOptions: { deliveryPriority: 'faster', fasterDeliveryCredits: 9 },
+    };
+    const staged = {
+      status: 'awaiting_ticket',
+      authorId: buyer.authorId,
+      creditsSpent: 36,
+      copies: 3,
+      binding: 'paperback',
+      shippingSnapshot: { addressId: shippingId, buyerRecipient: fasterForm.recipient },
+    };
+    const paid = { ...staged, status: 'pending', ticketId };
+    mockStatements.push([{ totalCredits: 40 }], [request], [staged]);
+    mockQuoteLuluOrderOptions.mockResolvedValueOnce({
+      cheapest: economy,
+      options: [economy, ground],
+    });
+    mockFetch.mockRejectedValueOnce(new Error('connection dropped after ticket creation'));
+
+    await expect(startPrintCheckout(fasterForm, buyer)).rejects.toMatchObject({
+      code: 'print_ticket_pending',
+    });
+    expect(mockValues).toHaveBeenCalledWith(
+      printRequests,
+      expect.objectContaining({
+        printingOptions: expect.objectContaining({
+          deliveryPriority: 'faster',
+          fasterDeliveryCredits: 9,
+          totalCost: 36,
+        }),
+      }),
+    );
+    expect(mockInserts.mock.calls.flat()).not.toContain(creditLedger);
+
+    mockStatements.push([{ request, fulfillment: staged }]);
+    await expect(
+      startPrintCheckout({ ...fasterForm, deliveryPriority: 'normal' }, buyer),
+    ).rejects.toMatchObject({
+      code: 'print_intent_conflict',
+    });
+
+    delete process.env.LULU_PRINT_CLIENT_KEY;
+    mockStatements.push(
+      [{ request, fulfillment: staged }],
+      [staged],
+      [{ totalCredits: 4 }],
+      undefined,
+      [paid],
+    );
+    mockFetch.mockResolvedValueOnce(
+      Response.json({ id: ticketId, metadata: { printRequestId: orderId } }),
+    );
+    await expect(
+      recoverPrintCheckout({ storyId, intentId }, buyer.authorId),
+    ).resolves.toMatchObject({ request, fulfillment: paid });
+    expect(mockValues.mock.calls.filter(([table]) => table === creditLedger)).toEqual([
+      [
+        creditLedger,
+        expect.objectContaining({ amount: -36, idempotencyKey: `print_order:${orderId}` }),
+      ],
+    ]);
+    expect(mockQuoteLuluOrderOptions).toHaveBeenCalledTimes(1);
+  });
 
   function stageSquareCheckout({
     defaultProvider = 'none',

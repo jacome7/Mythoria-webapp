@@ -4,7 +4,8 @@ import { useUser } from '@clerk/nextjs';
 import ModalPortal from '@/components/ModalPortal';
 import { useLocale, useTranslations } from 'next-intl';
 import { CreditCard } from 'lucide-react';
-import { useState, useEffect, useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useState, useEffect, useCallback, useId, type Dispatch, type SetStateAction } from 'react';
+import type { PrintDeliveryPriority } from '@/lib/print/contracts';
 import {
   luluAddressIssue,
   luluContactIssue,
@@ -37,6 +38,7 @@ export interface PaymentOrderBreakdown {
   extraChaptersCost: number;
   extraCopiesCost: number;
   shippingCost: number;
+  fasterDeliveryCredits: number;
 }
 
 export interface PaymentOrderDetails {
@@ -44,11 +46,13 @@ export interface PaymentOrderDetails {
   recipientSource?: 'purchaser' | 'someone_else';
   numberOfCopies: number;
   totalCost: number;
+  deliveryPriority: PrintDeliveryPriority;
   breakdown: PaymentOrderBreakdown;
 }
 
 interface PaymentStepProps {
   address: {
+    addressId: string;
     country: string;
     line1: string;
     line2?: string;
@@ -60,6 +64,8 @@ interface PaymentStepProps {
   story: Story;
   selectedPrintingOption: PrintingOption | null;
   onSelectPrintingOption: Dispatch<SetStateAction<PrintingOption | null>>;
+  deliveryPriority: PrintDeliveryPriority;
+  onSelectDeliveryPriority: (priority: PrintDeliveryPriority) => void;
   onBack: () => void;
   onPlaceOrder: (order: PaymentOrderDetails) => void;
   loading: boolean;
@@ -86,6 +92,7 @@ interface PrintOptionsResponse {
   squareEditionRevision?: string;
   squareLuluCustomerCountries?: string[];
   automaticLuluRelease?: boolean;
+  fasterDeliveryCredits?: number | null;
 }
 
 export default function PaymentStep({
@@ -93,6 +100,8 @@ export default function PaymentStep({
   address,
   selectedPrintingOption,
   onSelectPrintingOption,
+  deliveryPriority: preferredDeliveryPriority,
+  onSelectDeliveryPriority,
   onBack,
   onPlaceOrder,
   loading,
@@ -101,6 +110,7 @@ export default function PaymentStep({
 }: PaymentStepProps) {
   const tPrintOrder = useTranslations('PrintOrder');
   const locale = useLocale();
+  const deliveryId = useId();
   const [extraChapterCost, setExtraChapterCost] = useState<number>(0);
   const [extraBookCopyCost, setExtraBookCopyCost] = useState<number>(0);
   const [shippingCost, setShippingCost] = useState<number>(0);
@@ -109,6 +119,11 @@ export default function PaymentStep({
   const [loadingData, setLoadingData] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [deliveryQuote, setDeliveryQuote] = useState<{
+    body: string;
+    refreshVersion: number;
+    credits: number | null;
+  }>();
 
   const { user } = useUser();
   const [options, setOptions] = useState<PrintingOption[]>([]);
@@ -142,6 +157,9 @@ export default function PaymentStep({
     usesLulu: Boolean(settings?.luluDefault) && (!isSquare || squareLuluEligible),
     automaticLuluRelease: settings?.automaticLuluRelease,
   };
+  const advertisedDeliveryCredits = timing.usesLulu
+    ? (settings?.fasterDeliveryCredits ?? null)
+    : null;
   const squareLuluDestinationBlocked = isSquare && settings?.luluDefault && !squareLuluEligible;
   const needsTaxId = requiresCarrierContact && luluRequiresTaxId(country);
   const showRecipientForm = showDeliveryRoles || requiresCarrierContact;
@@ -170,6 +188,41 @@ export default function PaymentStep({
           country_code: country,
           recipient_tax_id: taxId.trim(),
         })));
+  const recipient = showRecipientForm
+    ? {
+        name,
+        email,
+        phone_number: phone,
+        ...(needsTaxId ? { recipient_tax_id: taxId.trim() } : {}),
+      }
+    : undefined;
+  const quoteBody =
+    advertisedDeliveryCredits !== null &&
+    selectedPrintingOption &&
+    !addressIssue &&
+    contactValid &&
+    !loadingData
+      ? JSON.stringify({
+          storyId: story.storyId,
+          shippingId: address.addressId,
+          printingOption: {
+            serviceCode: selectedPrintingOption.serviceCode,
+            editionRevision: selectedPrintingOption.editionRevision,
+          },
+          numberOfCopies,
+          recipient,
+          recipientSource: recipientSource || undefined,
+        })
+      : null;
+  const currentQuote =
+    deliveryQuote?.body === quoteBody && deliveryQuote.refreshVersion === refreshVersion
+      ? deliveryQuote
+      : undefined;
+  const fasterDeliveryCredits = currentQuote?.credits ?? null;
+  const checkingDelivery = quoteBody !== null && !currentQuote;
+  const deliveryPriority = currentQuote?.credits === null ? 'normal' : preferredDeliveryPriority;
+  const selectedFasterDeliveryCredits =
+    deliveryPriority === 'faster' ? (fasterDeliveryCredits ?? advertisedDeliveryCredits ?? 0) : 0;
 
   const fetchPrintingOptions = useCallback(
     async (signal: AbortSignal) => {
@@ -190,6 +243,13 @@ export default function PaymentStep({
         if (signal.aborted) return;
         setSettings(settings);
         const isSquare = Boolean(settings.squareEditionRevision);
+        if (
+          !settings.luluDefault ||
+          settings.fasterDeliveryCredits == null ||
+          (isSquare && !settings.squareLuluCustomerCountries?.includes(country))
+        ) {
+          onSelectDeliveryPriority('normal');
+        }
         const formats = [
           ...(settings.paperbackAvailable !== false ? ['printedSoftCover'] : []),
           ...(settings.hardcoverAvailable ? ['printedHardCover'] : []),
@@ -261,7 +321,7 @@ export default function PaymentStep({
         setError(tPrintOrder('errors.loadPricingFailed'));
       }
     },
-    [tPrintOrder, story.storyId, onSelectPrintingOption],
+    [tPrintOrder, story.storyId, onSelectPrintingOption, onSelectDeliveryPriority, country],
   );
 
   const fetchUserCredits = useCallback(
@@ -297,6 +357,41 @@ export default function PaymentStep({
     fetchData();
     return () => controller.abort();
   }, [fetchPrintingOptions, fetchUserCredits, refreshVersion]);
+
+  useEffect(() => {
+    setDeliveryQuote(undefined);
+    if (!quoteBody) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let credits: number | null = null;
+      try {
+        const response = await fetch('/api/print-requests/options', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: quoteBody,
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (response.ok) {
+          const result: Pick<PrintOptionsResponse, 'fasterDeliveryCredits'> = await response.json();
+          credits = result.fasterDeliveryCredits ?? null;
+        }
+      } catch {
+        // Standard delivery stays available if the supplier quote cannot be checked.
+      }
+      if (controller.signal.aborted) return;
+      setDeliveryQuote({ body: quoteBody, refreshVersion, credits });
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [quoteBody, refreshVersion]);
+
+  useEffect(() => {
+    if (currentQuote?.credits === null) onSelectDeliveryPriority('normal');
+  }, [currentQuote, onSelectDeliveryPriority]);
+
   const calculateExtraChapters = () => {
     // Base price includes first 4 chapters, charge for additional chapters only
     return isSquare ? 0 : Math.max(0, story.chapterCount - 4);
@@ -318,6 +413,7 @@ export default function PaymentStep({
       extraChaptersCost: extraChapters * extraChapterCost * numberOfCopies,
       extraCopiesCost: calculateExtraCopiesCost(),
       shippingCost,
+      fasterDeliveryCredits: selectedFasterDeliveryCredits,
     };
   };
 
@@ -330,7 +426,8 @@ export default function PaymentStep({
       breakdown.basePrice +
       breakdown.extraChaptersCost +
       breakdown.extraCopiesCost +
-      breakdown.shippingCost
+      breakdown.shippingCost +
+      breakdown.fasterDeliveryCredits
     );
   };
 
@@ -345,6 +442,7 @@ export default function PaymentStep({
       !addressIssue &&
       !squareLuluDestinationBlocked &&
       contactValid &&
+      (deliveryPriority === 'normal' || fasterDeliveryCredits !== null) &&
       options.some((option) => option.serviceCode === selectedPrintingOption?.serviceCode) &&
       !hasInsufficientCredits() &&
       !loading
@@ -366,17 +464,9 @@ export default function PaymentStep({
     onPlaceOrder({
       numberOfCopies,
       totalCost: calculateTotalCost(),
+      deliveryPriority,
       breakdown,
-      ...(showRecipientForm
-        ? {
-            recipient: {
-              name,
-              email,
-              phone_number: phone,
-              ...(needsTaxId ? { recipient_tax_id: taxId.trim() } : {}),
-            },
-          }
-        : {}),
+      ...(recipient ? { recipient } : {}),
       ...(recipientSource ? { recipientSource } : {}),
     });
   };
@@ -543,6 +633,56 @@ export default function PaymentStep({
               </p>
             )}
 
+            {advertisedDeliveryCredits !== null && (
+              <fieldset className="my-4 space-y-2">
+                <legend className="font-semibold">{tPrintOrder('delivery.title')}</legend>
+                {(['normal', 'faster'] as const).map((priority) => (
+                  <label
+                    key={priority}
+                    className="flex items-start gap-3 rounded-box border border-base-300 p-3 has-checked:border-primary has-disabled:opacity-70 has-enabled:cursor-pointer"
+                  >
+                    <input
+                      type="radio"
+                      name={`${deliveryId}-priority`}
+                      className="radio radio-primary radio-sm mt-0.5 shrink-0"
+                      value={priority}
+                      checked={deliveryPriority === priority}
+                      disabled={priority === 'faster' && fasterDeliveryCredits === null}
+                      aria-labelledby={`${deliveryId}-label-${priority}`}
+                      aria-describedby={`${deliveryId}-description-${priority}${priority === 'faster' ? ` ${deliveryId}-price` : ''}`}
+                      onChange={() => onSelectDeliveryPriority(priority)}
+                    />
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span id={`${deliveryId}-label-${priority}`} className="font-semibold">
+                        {tPrintOrder(`delivery.${priority}`)}
+                      </span>
+                      <span id={`${deliveryId}-description-${priority}`} className="text-sm">
+                        {tPrintOrder(`delivery.${priority}Description`)}
+                      </span>
+                      {priority === 'faster' && (
+                        <span id={`${deliveryId}-price`} className="text-sm font-medium">
+                          {tPrintOrder('delivery.extraCredits', {
+                            count: fasterDeliveryCredits ?? advertisedDeliveryCredits,
+                          })}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+                {fasterDeliveryCredits === null && (
+                  <p role="status" className="text-sm">
+                    {tPrintOrder(
+                      checkingDelivery
+                        ? 'delivery.checking'
+                        : currentQuote
+                          ? 'delivery.unavailable'
+                          : 'delivery.detailsRequired',
+                    )}
+                  </p>
+                )}
+              </fieldset>
+            )}
+
             {/* Number of Copies Control */}
             <div className="space-y-2">
               <div className="flex justify-between items-center py-2">
@@ -618,6 +758,14 @@ export default function PaymentStep({
                   {shippingCost} {tPrintOrder('payment.credits')}
                 </span>
               </div>
+              {selectedFasterDeliveryCredits > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span>{tPrintOrder('delivery.faster')}</span>
+                  <span>
+                    {selectedFasterDeliveryCredits} {tPrintOrder('payment.credits')}
+                  </span>
+                </div>
+              )}
               <div className="divider"></div>
               <div className="flex justify-between font-bold text-lg">
                 <span>{tPrintOrder('payment.total')}:</span>
@@ -715,6 +863,9 @@ export default function PaymentStep({
               <p className="text-sm text-base-content/70 mb-6">
                 {tPrintOrder('payment.confirmOrderDescription', { count: calculateTotalCost() })}
               </p>
+              {advertisedDeliveryCredits !== null && (
+                <p className="font-semibold">{tPrintOrder(`delivery.${deliveryPriority}`)}</p>
+              )}
               {showDeliveryRoles && (
                 <address className="mt-3 not-italic">
                   <p className="font-semibold">{tPrintOrder('payment.shipTo')}</p>

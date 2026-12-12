@@ -84,6 +84,8 @@ describe('print order support lookup', () => {
       printRequestId,
       ticketId,
       orderNumber: '0123ABCD',
+      deliveryPriority: 'normal',
+      fasterDeliveryCredits: 0,
       orderUrl: `${APP_BASE_URL}/pt-PT/print-orders/${printRequestId}`,
       product: 'a5',
       binding: 'hardcover',

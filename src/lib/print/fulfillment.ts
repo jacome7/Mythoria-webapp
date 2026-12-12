@@ -26,6 +26,7 @@ import {
   validateLuluFileDetailed,
 } from '@/lib/lulu/client';
 import { getPrintSettings } from './checkout';
+import { fasterLuluShippingLevel, fasterLuluShippingOffer } from '@/lib/lulu/shipping-service';
 import { LuluAddressReviewError, luluAddressReviewSchema } from '@/lib/lulu/address-review';
 import { convertLuluCostToEur, recordLuluNativeCost } from './lulu-costs';
 import { luluOrderNumberPattern, printOrderNumber, printOrderNumberInUse } from './order-number';
@@ -39,6 +40,7 @@ import {
   proofSchema,
   providerSchema,
   quoteSchema,
+  readPrintDeliveryPriority,
   shippingSchema,
   vendorSchema,
   validateLuluShipping,
@@ -289,6 +291,7 @@ async function notifyProof(order: Order, proof: PrintProof) {
     headers: { 'content-type': 'application/json', 'x-api-key': config.notification.apiKey },
     body: JSON.stringify({
       printRequestId: order.request.id,
+      ...readPrintDeliveryPriority(order.request.printingOptions),
       proofVersion: order.fulfillment.proofVersion,
       purchaserOrderPageAvailable: true,
       ...(proofReviewPlan?.proofVersion === order.fulfillment.proofVersion && {
@@ -563,8 +566,20 @@ async function generateLuluProof(
   }
 }
 
-// A quote belongs to the frozen shipping snapshot for this worker attempt. A changed
-// page count after supplier normalization needs a fresh cost calculation.
+function requiresGround(order: Order) {
+  return readPrintDeliveryPriority(order.request.printingOptions).deliveryPriority === 'faster';
+}
+
+function requireGroundOffer(rates: LuluOffers) {
+  if (!fasterLuluShippingOffer(rates.cheapest, rates.options)) {
+    throw new PrintError(
+      'faster_delivery_unavailable',
+      'Lulu Ground is no longer available as a faster option. Review the paid delivery upgrade before proceeding.',
+    );
+  }
+}
+
+// A changed page count after supplier normalization needs a fresh cost calculation.
 function quoteForSnapshot(order: Order) {
   const cached = new Map<string, LuluOffers>();
   const shippingAddress =
@@ -699,10 +714,13 @@ export async function processPrintProof(id: string) {
       if (!hasLuluFileValidation(proof, edition) || !proof.podPackageId) {
         throw new PrintError('invalid_lulu_validation', 'Lulu must validate both proof PDFs.');
       }
+      const rates = await getQuote(proof.podPackageId, proof.normalizedPageCount);
+      if (requiresGround(order)) requireGroundOffer(rates);
       quote = buildShippingQuote(
-        await getQuote(proof.podPackageId, proof.normalizedPageCount),
+        rates,
         order.fulfillment.copies,
         { podPackageId: proof.podPackageId, normalizedPageCount: proof.normalizedPageCount },
+        requiresGround(order) ? fasterLuluShippingLevel : undefined,
       );
       order = await leaseUpdate(order, leaseId, { quote });
     }
@@ -786,20 +804,27 @@ export async function processPrintProof(id: string) {
         leaseUntil: null,
       });
     }
-    if (error instanceof PrintError && error.code === 'shipping_details_required') {
+    if (
+      error instanceof PrintError &&
+      ['shipping_details_required', 'faster_delivery_unavailable'].includes(error.code)
+    ) {
       return leaseUpdate(order, leaseId, {
         status: 'held',
         holdReason: error.message,
         quote: null,
+        nextAutomaticReleaseAt: null,
         leaseId: null,
         leaseUntil: null,
       });
     }
     if (error instanceof Error && error.message === 'LULU_NO_TRACKED_SHIPPING') {
-      if (order.fulfillment.binding === 'hardcover') {
+      if (requiresGround(order) || order.fulfillment.binding === 'hardcover') {
         return leaseUpdate(order, leaseId, {
           status: 'held',
-          holdReason: 'No tracked hardcover shipping is available.',
+          holdReason: requiresGround(order)
+            ? 'No tracked Lulu Ground service is available for this paid upgrade.'
+            : 'No tracked hardcover shipping is available.',
+          nextAutomaticReleaseAt: null,
           leaseId: null,
           leaseUntil: null,
         });
@@ -980,6 +1005,7 @@ export async function printOrderView(order: Order) {
       ? { addressReview: review }
       : {}),
     taxIdPresent: Boolean(taxId),
+    ...readPrintDeliveryPriority(order.request.printingOptions),
     printRequestId: row.printRequestId,
     ticketId: row.ticketId,
     provider: row.provider,
@@ -1450,6 +1476,9 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
   requireEditable(order);
   const row = order.fulfillment;
   const chosen = provider ?? providerSchema.parse(row.provider);
+  if (requiresGround(order) && chosen !== 'lulu') {
+    throw new PrintError('faster_delivery_required', 'This order requires Lulu Ground delivery.');
+  }
   const edition = readSquareEdition(order.request.printingOptions);
   if (edition) {
     if (!provider)
@@ -1615,6 +1644,12 @@ export async function selectPrintShipping(
   input: ShippingQuoteVersion & { shippingLevel: string },
 ) {
   const { quote } = editableShippingQuote(order, input);
+  if (requiresGround(order) && input.shippingLevel !== fasterLuluShippingLevel) {
+    throw new PrintError(
+      'faster_delivery_required',
+      'The purchaser paid for Lulu Ground delivery.',
+    );
+  }
   const selected = quote.options?.find(
     ({ shippingLevel }) => shippingLevel === input.shippingLevel,
   );
@@ -1661,6 +1696,7 @@ async function currentLuluQuote(
   proof: CompletedProof,
   quote: PrintQuote,
   shippingAddress: PrintShippingAddress,
+  automatic = false,
 ) {
   const pageCount = proof.normalizedPageCount ?? proof.pageCount;
   try {
@@ -1670,15 +1706,29 @@ async function currentLuluQuote(
       podPackageId: quote.podPackageId,
       pageCount,
     });
+    const paidUpgrade = requiresGround(order);
+    if (paidUpgrade) requireGroundOffer(fresh);
+    const keepSelection =
+      quote.options && (!automatic || quote.shippingLevel !== quote.cheapestShippingLevel);
     return {
       quote: buildShippingQuote(
         fresh,
         order.fulfillment.copies,
         { podPackageId: quote.podPackageId, normalizedPageCount: pageCount },
-        quote.options ? quote.shippingLevel : undefined,
+        paidUpgrade ? fasterLuluShippingLevel : keepSelection ? quote.shippingLevel : undefined,
       ),
     };
   } catch (error) {
+    if (error instanceof PrintError && error.code === 'faster_delivery_unavailable') {
+      return {
+        order: await editableUpdate(order, {
+          status: 'held',
+          quote: null,
+          nextAutomaticReleaseAt: null,
+          holdReason: error.message,
+        }),
+      };
+    }
     if (error instanceof LuluAddressReviewError) {
       return { order: await editableUpdate(order, addressReviewHold(order, error)) };
     }
@@ -1713,7 +1763,8 @@ export async function refreshPrintShipping(order: Order, input: ShippingQuoteVer
   const current = await currentLuluQuote(order, proof, quote, shippingAddress);
   if (current.order) return current.order;
   return editableUpdate(order, {
-    ...(!sameReviewedShipping(quote, current.quote, true) && { nextAutomaticReleaseAt: null }),
+    ...(!requiresGround(order) &&
+      !sameReviewedShipping(quote, current.quote, true) && { nextAutomaticReleaseAt: null }),
     quote: current.quote,
     lastError:
       quote.options && current.quote.shippingLevel !== quote.shippingLevel
@@ -1893,11 +1944,13 @@ export async function submitPrintOrder(
     ensureProofFileAvailable(proof.interior, context, 'interior'),
     ensureProofFileAvailable(proof.cover, context, 'cover'),
   ]);
-  const current = await currentLuluQuote(order, proof, quote, shippingAddress);
+  const current = await currentLuluQuote(order, proof, quote, shippingAddress, automatic);
   if (current.order) return current.order;
   const currentQuote = current.quote;
-  const isDefaultTrackedService =
-    quote.options && quote.shippingLevel === quote.cheapestShippingLevel;
+  const isDefaultTrackedService = requiresGround(order)
+    ? quote.shippingLevel === fasterLuluShippingLevel &&
+      currentQuote.shippingLevel === fasterLuluShippingLevel
+    : quote.options && quote.shippingLevel === quote.cheapestShippingLevel;
   if ((!automatic || !isDefaultTrackedService) && !sameReviewedShipping(quote, currentQuote)) {
     return editableUpdate(order, {
       quote: currentQuote,
@@ -2399,6 +2452,7 @@ export async function reserveManualPrint(
   const proof = readCompletedProof(row.proof);
   if (
     row.provider !== 'manual' ||
+    requiresGround(order) ||
     !input.checkedInbox ||
     row.proofVersion !== input.proofVersion ||
     row.status !== 'proof_ready' ||

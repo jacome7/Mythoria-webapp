@@ -13,6 +13,7 @@
       "confirmation": "Confirmation"
     },
     "errors": {
+      "fasterDeliveryUnavailable": "La livraison plus rapide n’est plus disponible. Vérifiez le mode de livraison et le total mis à jour.",
       "squareUnavailable": "L’impression au format carré avec couverture rigide est actuellement indisponible.",
       "editionChanged": "L’édition imprimée a changé. Vérifiez l’édition actuelle avant de commander.",
       "pricingChanged": "Le prix a changé. Vérifiez le nouveau total avant de passer commande.",
@@ -87,6 +88,17 @@
     "confirmation": {
       "title": "Commande reçue",
       "message": "Nous avons bien reçu ton paiement. Pour l’instant, tu n’as rien à faire."
+    },
+    "delivery": {
+      "title": "Mode de livraison",
+      "normal": "Livraison standard",
+      "faster": "Livraison plus rapide",
+      "normalDescription": "Le service avec suivi le moins cher.",
+      "fasterDescription": "Un service avec suivi plus rapide après l’impression.",
+      "extraCredits": "+{count, plural, one {# crédit} other {# crédits}} par commande",
+      "checking": "Vérification de la disponibilité de la livraison plus rapide…",
+      "detailsRequired": "Renseignez les coordonnées de livraison pour vérifier la disponibilité.",
+      "unavailable": "La livraison plus rapide est indisponible pour cette commande."
     },
     "timing": {
       "title": "Les prochaines étapes",

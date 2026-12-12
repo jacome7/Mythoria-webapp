@@ -2,6 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { TextEncoder } from 'node:util';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { Suspense, type ComponentType, type ReactNode } from 'react';
+import type { PrintDeliveryPriority } from '@/lib/print/contracts';
 import PrintOrderContent from './PrintOrderContent';
 
 const mockTrackOpenAiAdsEvent = jest.fn();
@@ -83,18 +84,27 @@ jest.mock('@/components/print-order/steps/PaymentStep', () => ({
     address,
     refreshVersion,
     story,
+    deliveryPriority,
+    onSelectDeliveryPriority,
     onSelectPrintingOption,
     onPlaceOrder,
   }: {
     address: { line1: string };
     refreshVersion: number;
     story: { editionRevision?: string };
+    deliveryPriority: PrintDeliveryPriority;
+    onSelectDeliveryPriority: (priority: PrintDeliveryPriority) => void;
     onSelectPrintingOption: (option: unknown) => void;
-    onPlaceOrder: (details: { numberOfCopies: number; totalCost: number }) => void;
+    onPlaceOrder: (details: {
+      numberOfCopies: number;
+      totalCost: number;
+      deliveryPriority: PrintDeliveryPriority;
+    }) => void;
   }) => (
     <>
       <output>{address.line1}</output>
       <output>{`pricing-${refreshVersion}`}</output>
+      <output>{`selected-${deliveryPriority}`}</output>
       <button
         type="button"
         onClick={() =>
@@ -110,7 +120,19 @@ jest.mock('@/components/print-order/steps/PaymentStep', () => ({
       >
         select-option
       </button>
-      <button type="button" onClick={() => onPlaceOrder({ numberOfCopies: 2, totalCost: 10 })}>
+      <button type="button" onClick={() => onSelectDeliveryPriority('faster')}>
+        faster-delivery
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onPlaceOrder({
+            numberOfCopies: 2,
+            totalCost: deliveryPriority === 'faster' ? 19 : 10,
+            deliveryPriority,
+          })
+        }
+      >
         place-order
       </button>
     </>
@@ -161,11 +183,14 @@ function mockFetch(
   }) as unknown as typeof fetch;
 }
 
-async function submitOrder() {
+async function submitOrder(deliveryPriority: PrintDeliveryPriority = 'normal') {
   const view = render(<PrintOrderContent storyId="story-1" />);
   fireEvent.click(await screen.findByRole('button', { name: 'story-next' }));
   fireEvent.click(await screen.findByRole('button', { name: 'address-next' }));
   fireEvent.click(await screen.findByRole('button', { name: 'select-option' }));
+  if (deliveryPriority === 'faster') {
+    fireEvent.click(screen.getByRole('button', { name: 'faster-delivery' }));
+  }
   fireEvent.click(screen.getByRole('button', { name: 'place-order' }));
   return view;
 }
@@ -238,23 +263,34 @@ it('reuses a pending checkout intent after response loss and reload, then clears
   const ids: string[] = [];
   const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    mockFetch({ success: true, request: { id: printRequestId } }, (init) => {
-      const body = JSON.parse(String(init?.body));
-      expect(body).not.toHaveProperty('storyId');
-      ids.push(body.checkout?.intentId ?? body.recover?.intentId);
-      if (ids.length === 2)
-        expect(body).toEqual({
-          recover: expect.objectContaining({ storyId: 'story-1', intentId: ids[0] }),
-        });
-      if (ids.length === 1) throw new TypeError('Interrupted after submission');
-    });
-    const first = await submitOrder();
+    mockFetch(
+      {
+        success: true,
+        request: { id: printRequestId, deliveryPriority: 'faster', fasterDeliveryCredits: 9 },
+      },
+      (init) => {
+        const body = JSON.parse(String(init?.body));
+        expect(body).not.toHaveProperty('storyId');
+        ids.push(body.checkout?.intentId ?? body.recover?.intentId);
+        if (ids.length === 2)
+          expect(body).toEqual({
+            recover: expect.objectContaining({ storyId: 'story-1', intentId: ids[0] }),
+          });
+        if (ids.length === 1) {
+          expect(body.checkout.deliveryPriority).toBe('faster');
+          throw new TypeError('Interrupted after submission');
+        }
+      },
+    );
+    const first = await submitOrder('faster');
     await screen.findByText('errors.orderPending');
     first.unmount();
     const replay = render(<PrintOrderContent storyId="story-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'buttons.checkOrder' }));
     await screen.findByRole('heading', { name: 'confirmation.title' });
     expect(screen.getByText('C0FFEE12')).toBeInTheDocument();
+    expect(screen.getByText('delivery.faster')).toBeInTheDocument();
+    expect(screen.getByText('delivery.extraCredits')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'orders.viewOrder' })).toHaveAttribute(
       'href',
       `/en-US/print-orders/${printRequestId}`,
@@ -277,13 +313,36 @@ it('retries an uncertain submission using the same request body and keeps checko
     if (bodies.length === 1)
       return { status: 503, json: async () => ({ code: 'print_ticket_pending' }) } as Response;
   });
-  await submitOrder();
+  await submitOrder('faster');
   const retry = await screen.findByRole('button', { name: 'buttons.checkOrder' });
   expect(screen.getByRole('button', { name: 'place-order' })).toBeDisabled();
   fireEvent.click(retry);
   await screen.findByRole('heading', { name: 'confirmation.title' });
   expect(bodies).toHaveLength(2);
+  expect(JSON.parse(bodies[0]).checkout).toMatchObject({
+    deliveryPriority: 'faster',
+    totalCost: 19,
+  });
   expect(bodies[1]).toBe(bodies[0]);
+});
+
+it('returns to Normal and waits for another confirmation when Faster becomes unavailable', async () => {
+  const submit = jest.fn().mockReturnValueOnce({
+    status: 409,
+    json: async () => ({ code: 'faster_delivery_unavailable' }),
+  });
+  mockFetch({ success: true }, submit);
+  await submitOrder('faster');
+  expect(await screen.findByText('errors.fasterDeliveryUnavailable')).toBeInTheDocument();
+  expect(screen.getByText('selected-normal')).toBeInTheDocument();
+  expect(screen.getByText('pricing-1')).toBeInTheDocument();
+  expect(submit).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'place-order' }));
+  await screen.findByRole('heading', { name: 'confirmation.title' });
+  expect(JSON.parse(String(submit.mock.calls[1][0].body)).checkout).toMatchObject({
+    deliveryPriority: 'normal',
+    totalCost: 10,
+  });
 });
 
 it('refreshes payment details and requires another confirmation when the price changes', async () => {

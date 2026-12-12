@@ -13,6 +13,7 @@
       "confirmation": "Confirmação"
     },
     "errors": {
+      "fasterDeliveryUnavailable": "A entrega mais rápida deixou de estar disponível. Reveja a opção de entrega e o total atualizado.",
       "squareUnavailable": "A impressão em capa dura quadrada está temporariamente indisponível.",
       "editionChanged": "A edição para impressão mudou. Reveja a edição atual antes de encomendar.",
       "pricingChanged": "O preço mudou. Reveja o total atualizado antes de fazer a encomenda.",
@@ -87,6 +88,17 @@
     "confirmation": {
       "title": "Encomenda recebida",
       "message": "Recebemos o seu pagamento. Por agora, não precisa de fazer nada."
+    },
+    "delivery": {
+      "title": "Opção de entrega",
+      "normal": "Entrega normal",
+      "faster": "Entrega mais rápida",
+      "normalDescription": "O serviço com seguimento mais económico.",
+      "fasterDescription": "Um serviço com seguimento mais rápido após a impressão.",
+      "extraCredits": "+{count, plural, one {# crédito} other {# créditos}} por encomenda",
+      "checking": "A verificar a disponibilidade da entrega mais rápida…",
+      "detailsRequired": "Preencha os dados de entrega para verificar a disponibilidade.",
+      "unavailable": "A entrega mais rápida não está disponível para esta encomenda."
     },
     "timing": {
       "title": "O que acontece a seguir",

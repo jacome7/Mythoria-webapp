@@ -42,7 +42,8 @@
         "softCover": "Gedrucktes Buch",
         "extraBookCopy": "Extra Buchexemplar",
         "extraChapterCost": "Kosten für zusätzliche Kapitel",
-        "shippingCost": "Versandkosten"
+        "shippingCost": "Standardversand",
+        "fasterDelivery": "Schnellerer Versand, sofern verfügbar (pro Bestellung)"
       },
       "serviceNames": {
         "ebook": "Digitales Buch (E-Book) erstellen",

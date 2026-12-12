@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { getEnvironmentConfig } from '@/config/environment';
 import { db } from '@/db';
 import { printFulfillments, printRequests } from '@/db/schema';
-import { emailVariablesSchema, printReceiptPolicySchema } from './contracts';
+import {
+  emailVariablesSchema,
+  printReceiptPolicySchema,
+  readPrintDeliveryPriority,
+} from './contracts';
 
 const recipientAndReceipt = emailVariablesSchema.pick({
   email: true,
@@ -45,6 +49,7 @@ export async function sendDuePrintReceipt(printRequestId: string) {
     body: JSON.stringify({
       printRequestId,
       ...policy,
+      ...readPrintDeliveryPriority(order.options),
       recipient: { email, name, language },
       variables: { OrderNumber, storyTitle, numberOfCopies, CreditCost },
     }),

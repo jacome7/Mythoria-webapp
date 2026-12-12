@@ -159,14 +159,16 @@ export async function getLuluCoverDimensions(input: { podPackageId: string; page
   );
 }
 
-export type LuluShippingAddress = {
-  name: string;
+export type LuluShippingDestination = {
   street1: string;
   street2?: string;
   city: string;
   postcode: string;
   country_code: string;
   state_code?: string;
+};
+export type LuluShippingAddress = LuluShippingDestination & {
+  name: string;
   phone_number: string;
   email: string;
   recipient_tax_id?: string;
@@ -281,7 +283,8 @@ const nonNegative = z
   .transform(Number)
   .pipe(z.number().nonnegative().finite());
 
-type LuluQuoteInput = Pick<OrderFiles, 'shippingAddress' | 'copies' | 'podPackageId'> & {
+type LuluQuoteInput = Pick<OrderFiles, 'copies' | 'podPackageId'> & {
+  shippingAddress: LuluShippingDestination & Pick<LuluShippingAddress, 'phone_number'>;
   pageCount: number;
 };
 export type LuluOrderQuote = {

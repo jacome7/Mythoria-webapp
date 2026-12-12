@@ -17,7 +17,11 @@ import {
 import { Link } from '@/i18n/routing';
 import { useTranslations } from 'next-intl';
 import ScrollFadeIn from '@/components/ScrollFadeIn';
-import { initialAuthorGrant, SELF_PRINTING_SERVICE_CODE } from '@/constants/pricing';
+import {
+  initialAuthorGrant,
+  PRINTED_FASTER_DELIVERY_SERVICE_CODE,
+  SELF_PRINTING_SERVICE_CODE,
+} from '@/constants/pricing';
 import FaqComponent from '@/components/faq/FaqComponent';
 
 interface CreditPackage {
@@ -272,6 +276,19 @@ export default function PricingPage() {
                           <span>* {tPricingPage('serviceCosts.services.shippingCost')}</span>
                           <span className="font-semibold">{getServiceCost('shippingCost')}</span>
                         </li>
+                        {services.some(
+                          (service) =>
+                            service.serviceCode === PRINTED_FASTER_DELIVERY_SERVICE_CODE &&
+                            service.isActive &&
+                            service.cost > 0,
+                        ) && (
+                          <li className="flex items-center justify-between gap-2">
+                            <span>* {tPricingPage('serviceCosts.services.fasterDelivery')}</span>
+                            <span className="font-semibold">
+                              +{getServiceCost(PRINTED_FASTER_DELIVERY_SERVICE_CODE)}
+                            </span>
+                          </li>
+                        )}
                       </ul>
                     </li>
                   </ul>

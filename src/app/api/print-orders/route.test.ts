@@ -157,6 +157,8 @@ it('uses the purchaser account and actual captured credit debit for list and det
         product: 'a5',
         binding: 'paperback',
         copies: 1,
+        deliveryPriority: 'normal',
+        fasterDeliveryCredits: 0,
         status: 'proof_ready',
       },
     ],

@@ -104,7 +104,7 @@
       "note": "OpenAI and Google act as processors under Art. 28 GDPR; details in § 5."
     },
     "section5": {
-      "title": "5. AI & Cloud disclosure",
+      "title": "5. Services we share data with",
       "openai": {
         "title": "OpenAI Enterprise API",
         "description": "Story prompts and outputs transit to OpenAI's EU endpoint. They are stored max. 30 days to detect abuse and are not used to train OpenAI models by default."
@@ -116,6 +116,10 @@
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
         "description": "Measurement partner for ChatGPT ads. When you have accepted advertising cookies, we share conversion events (e.g. sign-up, story creation, credit purchases) and, with that consent, hashed (SHA-256) identifiers such as your e-mail, plus your IP address and browser user agent, to measure ad performance. Without advertising consent we send only anonymous conversion counts, with no identifiers."
+      },
+      "lulu": {
+        "title": "Lulu printing and delivery",
+        "description": "To check delivery options before you confirm an order, we send Lulu the delivery address, phone number, book format, page count and number of copies. If Lulu prints your book, we also share the print files and the recipient details needed for delivery."
       },
       "note": "No other third-party receives identifiable data unless you explicitly integrate optional services (e.g. payment, mailing list), in which case those processors will be listed here before activation."
     },

@@ -2165,6 +2165,120 @@ describe('Versioned purchaser proof review', () => {
     );
   });
 
+  function paidGroundOrder() {
+    const paid = mockCurrentOrder!;
+    paid.fulfillment.proof = { ...fulfillment.proof, a5LuluValidated: true };
+    paid.request.printingOptions = {
+      ...(paid.request.printingOptions as Record<string, unknown>),
+      deliveryPriority: 'faster',
+      fasterDeliveryCredits: 9,
+    };
+    const mail = { shippingLevel: 'MAIL', totalEur: 20, perCopyEur: 10 };
+    const ground = { shippingLevel: 'GROUND', totalEur: 30, perCopyEur: 15 };
+    paid.fulfillment.quote = {
+      ...fulfillment.quote,
+      ...ground,
+      cheapestShippingLevel: 'MAIL',
+      options: [mail, ground],
+    };
+    return { paid, mail, ground };
+  }
+
+  it('selects Ground for the final proof and emails the original surcharge once per order', async () => {
+    const { paid, mail, ground } = paidGroundOrder();
+    paid.fulfillment = {
+      ...paid.fulfillment,
+      status: 'pending',
+      quote: null,
+      proofSentAt: null,
+      proofReviews: {},
+      nextAutomaticReleaseAt: null,
+    };
+    mockQuote.mockResolvedValueOnce({
+      cheapest: mail,
+      fastest: express,
+      options: [mail, ground, express],
+    });
+    const send = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        data: { deliveryStatus: 'sent', sentAt: sentAt.toISOString() },
+      }),
+    );
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'proof_ready',
+        quote: { shippingLevel: 'GROUND' },
+        nextAutomaticReleaseAt: deadline,
+      },
+    });
+    expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({
+      deliveryPriority: 'faster',
+      fasterDeliveryCredits: 9,
+    });
+  });
+
+  it('keeps a Faster paperback on hold when Lulu has no tracked service at preparation', async () => {
+    const { paid } = paidGroundOrder();
+    paid.fulfillment = { ...paid.fulfillment, status: 'pending', quote: null, proofSentAt: null };
+    mockQuote.mockRejectedValueOnce(new Error('LULU_NO_TRACKED_SHIPPING'));
+    await expect(processPrintProof(id)).resolves.toMatchObject({
+      fulfillment: { status: 'held', provider: 'lulu', nextAutomaticReleaseAt: null },
+    });
+  });
+
+  it('automatically releases the paid Ground service even when it is neither cheapest nor fastest', async () => {
+    jest.setSystemTime(deadline);
+    const { paid, mail, ground } = paidGroundOrder();
+    const updated = { ...ground, totalEur: 31 };
+    mockQuote.mockResolvedValueOnce({
+      cheapest: mail,
+      fastest: express,
+      options: [mail, updated, express],
+    });
+    mockSubmit.mockResolvedValueOnce({
+      id: '77',
+      status: 'PRODUCTION_READY',
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1', tracking_urls: [] }],
+    });
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'submitted',
+        quote: { shippingLevel: 'GROUND', totalEur: 31 },
+        creditsSpent: 10,
+      },
+    });
+    expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ shippingLevel: 'GROUND' }));
+  });
+
+  it('prevents a paid Ground order from switching to a manual printer or a cheaper service', async () => {
+    const { paid } = paidGroundOrder();
+    await expect(revisePrintProof(paid, 'manual')).rejects.toMatchObject({
+      code: 'faster_delivery_required',
+    });
+    await expect(
+      selectPrintShipping(paid, { ...approval, shippingLevel: 'MAIL' }),
+    ).rejects.toMatchObject({ code: 'faster_delivery_required' });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('holds a paid upgrade when Ground disappears at release', async () => {
+    jest.setSystemTime(deadline);
+    const { paid, mail } = paidGroundOrder();
+    mockQuote.mockResolvedValueOnce({ cheapest: mail, fastest: express, options: [mail, express] });
+    await expect(submitPrintOrder(paid, approval, 'system', true)).resolves.toMatchObject({
+      fulfillment: {
+        status: 'held',
+        nextAutomaticReleaseAt: null,
+        quote: null,
+        holdReason: expect.stringContaining('Ground'),
+      },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
   it('disarms automatic release if the live tracked quote exceeds the cap', async () => {
     jest.setSystemTime(deadline);
     const paid = mockCurrentOrder!;

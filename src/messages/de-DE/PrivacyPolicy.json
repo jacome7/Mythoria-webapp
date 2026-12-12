@@ -104,7 +104,7 @@
       "note": "OpenAI und Google agieren als Auftragsverarbeiter gemäß Art. 28 DSGVO; Details in § 5."
     },
     "section5": {
-      "title": "5. Offenlegung zu KI & Cloud",
+      "title": "5. Dienste, mit denen wir Daten teilen",
       "openai": {
         "title": "OpenAI Enterprise API",
         "description": "Story-Prompts und Ausgaben werden an den EU-Endpunkt von OpenAI übermittelt. Sie werden höchstens 30 Tage gespeichert, um Missbrauch zu erkennen, und standardmäßig nicht zum Training von OpenAI-Modellen verwendet."
@@ -116,6 +116,10 @@
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
         "description": "Mess-Partner für ChatGPT-Werbung. Wenn du Werbe-Cookies akzeptiert hast, teilen wir Conversion-Ereignisse (z. B. Registrierung, Story-Erstellung, Credit-Käufe) und – mit dieser Einwilligung – gehashte (SHA-256) Kennungen wie deine E-Mail-Adresse sowie IP-Adresse und Browser-User-Agent, um die Werbeleistung zu messen. Ohne Werbe-Einwilligung senden wir nur anonyme Conversion-Zahlen ohne Kennungen."
+      },
+      "lulu": {
+        "title": "Druck und Versand über Lulu",
+        "description": "Um die Versandoptionen zu prüfen, übermitteln wir Lulu bereits vor Ihrer Bestellbestätigung die Lieferadresse, die Telefonnummer, das Buchformat, die Seitenzahl und die Anzahl der Exemplare. Wenn Lulu Ihr Buch druckt, geben wir auch die Druckdateien und die für die Zustellung erforderlichen Empfängerdaten weiter."
       },
       "note": "Keine weiteren Dritten erhalten identifizierbare Daten, es sei denn, Sie aktivieren ausdrücklich optionale Dienste (z. B. Zahlung, Newsletter); in diesem Fall werden die jeweiligen Auftragsverarbeiter vor Inbetriebnahme hier aufgeführt."
     },

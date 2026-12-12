@@ -104,7 +104,7 @@
       "note": "A OpenAI e a Google atuam como subcontratantes ao abrigo do Art.º 28 RGPD; detalhes no § 5."
     },
     "section5": {
-      "title": "5. Divulgação de IA e Cloud",
+      "title": "5. Serviços com os quais partilhamos dados",
       "openai": {
         "title": "API Enterprise da OpenAI",
         "description": "Os prompts e as saídas das histórias transitam para o ponto de presença UE da OpenAI. São armazenados por no máximo 30 dias para detetar abuso e, por defeito, não são usados para treinar modelos da OpenAI."
@@ -116,6 +116,10 @@
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
         "description": "Parceiro de medição dos anúncios do ChatGPT. Quando aceitaste os cookies de publicidade, partilhamos eventos de conversão (por exemplo, registo, criação de histórias, compras de créditos) e, com esse consentimento, identificadores com hash (SHA-256), como o teu e-mail, bem como o endereço IP e o agente de utilizador do navegador, para medir o desempenho dos anúncios. Sem consentimento de publicidade, enviamos apenas contagens anónimas de conversões, sem identificadores."
+      },
+      "lulu": {
+        "title": "Impressão e entrega pela Lulu",
+        "description": "Para consultar as opções de entrega antes de confirmar a encomenda, enviamos à Lulu a morada de entrega, o número de telefone, o formato do livro e o número de páginas e de exemplares. Se a Lulu imprimir o seu livro, partilhamos também os ficheiros de impressão e os dados do destinatário necessários para a entrega."
       },
       "note": "Nenhum outro terceiro recebe dados identificáveis, salvo se ativar serviços opcionais (ex.: pagamento, mailing list); nesses casos esses subcontratantes serão listados aqui antes da ativação."
     },

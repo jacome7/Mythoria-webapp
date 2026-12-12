@@ -13,6 +13,7 @@
       "confirmation": "Confirmación"
     },
     "errors": {
+      "fasterDeliveryUnavailable": "El envío más rápido ya no está disponible. Revisa la opción de envío y el total actualizado.",
       "squareUnavailable": "La impresión en tapa dura cuadrada no está disponible en este momento.",
       "editionChanged": "La edición impresa ha cambiado. Revisa la edición actual antes de hacer el pedido.",
       "pricingChanged": "El precio ha cambiado. Revisa el total actualizado antes de hacer el pedido.",
@@ -87,6 +88,17 @@
     "confirmation": {
       "title": "Pedido recibido",
       "message": "Ya hemos recibido tu pago. Por ahora no tienes que hacer nada."
+    },
+    "delivery": {
+      "title": "Opción de envío",
+      "normal": "Envío estándar",
+      "faster": "Envío más rápido",
+      "normalDescription": "El servicio con seguimiento más económico.",
+      "fasterDescription": "Un servicio con seguimiento más rápido una vez impreso el libro.",
+      "extraCredits": "+{count, plural, one {# crédito} other {# créditos}} por pedido",
+      "checking": "Comprobando la disponibilidad del envío más rápido…",
+      "detailsRequired": "Completa los datos de entrega para comprobar la disponibilidad.",
+      "unavailable": "El envío más rápido no está disponible para este pedido."
     },
     "timing": {
       "title": "Qué pasa a continuación",

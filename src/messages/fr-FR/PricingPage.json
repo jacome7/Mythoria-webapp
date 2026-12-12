@@ -42,7 +42,8 @@
         "softCover": "Livre Imprimé",
         "extraBookCopy": "Copie supplémentaire du livre",
         "extraChapterCost": "Coût du chapitre supplémentaire",
-        "shippingCost": "Frais d'expédition"
+        "shippingCost": "Livraison standard",
+        "fasterDelivery": "Livraison plus rapide, si disponible (par commande)"
       },
       "serviceNames": {
         "ebook": "Générer un livre numérique (ebook)",

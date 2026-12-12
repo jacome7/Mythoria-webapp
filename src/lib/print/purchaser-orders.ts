@@ -14,6 +14,7 @@ import {
   printReceiptPolicySchema,
   providerSchema,
   quoteSchema,
+  readPrintDeliveryPriority,
   shippingSchema,
 } from './contracts';
 import { printOrderNumber, printOrderPath } from './order-links';
@@ -159,6 +160,7 @@ function customerStatus(row: OrderSummaryRow, hasCurrentProof: boolean): Purchas
 function orderSummary(row: OrderSummaryRow, hasCurrentProof: boolean) {
   return {
     id: row.id,
+    ...readPrintDeliveryPriority(row.printingOptions),
     orderNumber: printOrderNumber(row.id),
     storyId: row.storyId,
     title: row.title?.trim() || null,
@@ -429,6 +431,7 @@ export async function getSupportPrintOrder({
   const locale = normalizeLocale(row.orderLocale?.trim());
   return {
     printRequestId: row.id,
+    ...readPrintDeliveryPriority(row.printingOptions),
     ticketId: row.ticketId,
     orderNumber,
     orderUrl: `${APP_BASE_URL}${printOrderPath(locale, row.id)}`,

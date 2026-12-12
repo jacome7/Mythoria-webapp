@@ -9,6 +9,7 @@ import { type Address as AddressType } from '@/components/AddressCard';
 import { getGoogleAnalyticsContext, trackPaidAction } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
+import type { PrintDeliveryPriority } from '@/lib/print/contracts';
 import { printOrderNumber, printOrderPath, printOrdersPath } from '@/lib/print/order-links';
 import type {
   PaymentOrderDetails,
@@ -58,9 +59,12 @@ interface PrintOrderContentProps {
 }
 
 export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
-  const [accepted, setAccepted] = useState<{ id?: string; timing?: CheckoutPrintTiming } | null>(
-    null,
-  );
+  const [accepted, setAccepted] = useState<{
+    id?: string;
+    timing?: CheckoutPrintTiming;
+    deliveryPriority?: PrintDeliveryPriority;
+    fasterDeliveryCredits?: number;
+  } | null>(null);
   const storageKey = `mythoria:print-intent:story:${storyId}`;
   const submittingOrder = useRef(false);
   const locale = useLocale();
@@ -80,6 +84,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [selectedPrintingOption, setSelectedPrintingOption] = useState<PrintingOption | null>(null);
+  const [deliveryPriority, setDeliveryPriority] = useState<PrintDeliveryPriority>('normal');
   const [loading, setLoading] = useState(true);
   const [orderLoading, setOrderLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +184,8 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
             await reviewCurrentEdition();
             return;
           }
-          const { numberOfCopies, totalCost, recipient, recipientSource } = details;
+          const { numberOfCopies, totalCost, recipient, recipientSource, deliveryPriority } =
+            details;
           const { serviceCode, editionRevision } = selectedPrintingOption;
           const intentId = sessionStorage.getItem(storageKey) ?? crypto.randomUUID();
           // Persist before submitting so a lost response can be recovered without saving contact details.
@@ -195,6 +201,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
                 recipientSource,
                 intentId,
                 printingOption: { serviceCode, editionRevision },
+                deliveryPriority,
                 totalCost,
                 numberOfCopies,
                 analyticsContext,
@@ -216,7 +223,12 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
 
       if (data.success) {
         const printRequestId = typeof data.request?.id === 'string' ? data.request.id : undefined;
-        setAccepted({ id: printRequestId, timing: data.request?.timing });
+        setAccepted({
+          id: printRequestId,
+          timing: data.request?.timing,
+          deliveryPriority: data.request?.deliveryPriority,
+          fasterDeliveryCredits: data.request?.fasterDeliveryCredits,
+        });
         setPendingSubmission(null);
         setRecoveringIntent(null);
         setTopUpRequired(false);
@@ -259,6 +271,10 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
           setPaymentRefreshVersion((version) => version + 1);
         } else if (data.code === 'print_edition_changed') {
           await reviewCurrentEdition();
+        } else if (data.code === 'faster_delivery_unavailable') {
+          setDeliveryPriority('normal');
+          setOrderError(tPrintOrder('errors.fasterDeliveryUnavailable'));
+          setPaymentRefreshVersion((version) => version + 1);
         } else if (data.code === 'pricing_changed' || data.code === 'printing_option_unavailable') {
           setOrderError(tPrintOrder('errors.pricingChanged'));
           setPaymentRefreshVersion((version) => version + 1);
@@ -394,10 +410,29 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
       <main className="container max-w-xl mx-auto p-6">
         <h1 className="text-2xl font-semibold">{tPrintOrder('confirmation.title')}</h1>
         <p className="my-4">{tPrintOrder('confirmation.message')}</p>
-        {accepted.id && (
-          <dl className="mb-5">
-            <dt className="text-sm text-base-content/70">{tPrintOrder('orders.reference')}</dt>
-            <dd className="font-mono font-semibold">{printOrderNumber(accepted.id)}</dd>
+        {(accepted.id || accepted.deliveryPriority) && (
+          <dl className="mb-5 space-y-3">
+            {accepted.id && (
+              <div>
+                <dt className="text-sm text-base-content/70">{tPrintOrder('orders.reference')}</dt>
+                <dd className="font-mono font-semibold">{printOrderNumber(accepted.id)}</dd>
+              </div>
+            )}
+            {accepted.deliveryPriority && (
+              <div>
+                <dt className="text-sm text-base-content/70">{tPrintOrder('delivery.title')}</dt>
+                <dd className="font-semibold">
+                  {tPrintOrder(`delivery.${accepted.deliveryPriority}`)}
+                  {accepted.deliveryPriority === 'faster' && accepted.fasterDeliveryCredits ? (
+                    <span className="block text-sm font-normal">
+                      {tPrintOrder('delivery.extraCredits', {
+                        count: accepted.fasterDeliveryCredits,
+                      })}
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+            )}
           </dl>
         )}
         <section className="mb-5 rounded-box border border-base-300 bg-base-100 p-4">
@@ -560,6 +595,8 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
                 story={story}
                 selectedPrintingOption={selectedPrintingOption}
                 onSelectPrintingOption={setSelectedPrintingOption}
+                deliveryPriority={deliveryPriority}
+                onSelectDeliveryPriority={setDeliveryPriority}
                 onBack={() => setCurrentStep('address')}
                 onPlaceOrder={handlePlaceOrder}
                 loading={orderLoading}

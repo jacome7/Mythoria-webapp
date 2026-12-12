@@ -9,6 +9,24 @@ import {
 
 export const providerSchema = z.enum(['manual', 'lulu']);
 export const bindingSchema = z.enum(['paperback', 'hardcover']);
+export const deliveryPrioritySchema = z.enum(['normal', 'faster']);
+export type PrintDeliveryPriority = z.infer<typeof deliveryPrioritySchema>;
+
+const deliverySelectionSchema = z.object({
+  deliveryPriority: deliveryPrioritySchema.optional().catch(undefined),
+  fasterDeliveryCredits: z.number().int().positive().optional().catch(undefined),
+});
+
+export function readPrintDeliveryPriority(printingOptions: unknown) {
+  const selection = deliverySelectionSchema.safeParse(printingOptions).data;
+  const deliveryPriority = selection?.deliveryPriority ?? 'normal';
+  return {
+    deliveryPriority,
+    fasterDeliveryCredits:
+      deliveryPriority === 'faster' ? (selection?.fasterDeliveryCredits ?? 0) : 0,
+  };
+}
+
 export const assetSchema = z.object({
   bucket: z.string().min(1),
   object: z.string().min(1),

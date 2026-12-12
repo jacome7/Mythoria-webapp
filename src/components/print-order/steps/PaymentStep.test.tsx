@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
 import PaymentStep from './PaymentStep';
 
@@ -12,7 +12,7 @@ jest.mock('@clerk/nextjs', () => ({
 }));
 jest.mock('next-intl', () => {
   const translate = (key: string, values?: Record<string, string | number>) =>
-    key === 'payment.confirmOrderDescription' ? `${key} ${values?.count}` : key;
+    values?.count === undefined ? key : `${key} ${values.count}`;
   return { useLocale: () => 'en-US', useTranslations: () => translate };
 });
 
@@ -27,6 +27,7 @@ type Settings = {
   squareEditionRevision?: string;
   squareLuluCustomerCountries?: string[];
   automaticLuluRelease?: boolean;
+  fasterDeliveryCredits?: number | null;
 };
 async function show(
   settings: Settings,
@@ -34,6 +35,10 @@ async function show(
   country = 'PT',
   address: Partial<ComponentProps<typeof PaymentStep>['address']> = {},
   showDeliveryRoles = false,
+  balance = 100,
+  checkFasterDelivery = jest.fn<number | null | Promise<number | null>, [unknown]>(
+    () => settings.fasterDeliveryCredits ?? null,
+  ),
 ) {
   const onPlaceOrder = jest.fn();
   const payloads: Record<string, unknown> = {
@@ -47,15 +52,21 @@ async function show(
         { serviceCode: 'shippingCost', cost: 2, isActive: true },
       ],
     },
-    '/api/my-credits': { currentBalance: 100 },
+    '/api/my-credits': { currentBalance: balance },
   };
-  global.fetch = jest.fn(async (url: string) => {
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/print-requests/options' && init?.method === 'POST') {
+      const fasterDeliveryCredits = await checkFasterDelivery(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ fasterDeliveryCredits }) };
+    }
     if (!(url in payloads)) throw new Error('Unexpected endpoint');
     return { ok: true, json: async () => payloads[url] };
   }) as unknown as typeof fetch;
   function Checkout() {
     const [format, setFormat] =
       useState<ComponentProps<typeof PaymentStep>['selectedPrintingOption']>(null);
+    const [deliveryPriority, setDeliveryPriority] =
+      useState<ComponentProps<typeof PaymentStep>['deliveryPriority']>('normal');
     return (
       <PaymentStep
         story={{
@@ -66,6 +77,7 @@ async function show(
           chapterCount: settings.squareEditionRevision ? 9 : 3,
         }}
         address={{
+          addressId: 'fixture-address',
           country,
           line1: 'Fixture Street 1',
           city: 'City',
@@ -76,6 +88,8 @@ async function show(
         }}
         selectedPrintingOption={format}
         onSelectPrintingOption={setFormat}
+        deliveryPriority={deliveryPriority}
+        onSelectDeliveryPriority={setDeliveryPriority}
         onBack={() => {}}
         onPlaceOrder={onPlaceOrder}
         loading={false}
@@ -87,7 +101,7 @@ async function show(
     render(<Checkout />);
   });
   const place = await screen.findByRole('button', { name: 'buttons.placeOrder' });
-  return { onPlaceOrder, place };
+  return { onPlaceOrder, place, checkFasterDelivery };
 }
 
 it.each([
@@ -129,7 +143,14 @@ it.each([
     expect(onPlaceOrder).toHaveBeenCalledWith({
       numberOfCopies: 2,
       totalCost: 18,
-      breakdown: { basePrice: 12, extraChaptersCost: 0, extraCopiesCost: 4, shippingCost: 2 },
+      deliveryPriority: 'normal',
+      breakdown: {
+        basePrice: 12,
+        extraChaptersCost: 0,
+        extraCopiesCost: 4,
+        shippingCost: 2,
+        fasterDeliveryCredits: 0,
+      },
       recipient: destinations.length
         ? {
             name: 'Test Recipient',
@@ -154,6 +175,110 @@ it('blocks square checkout outside the pilot when Lulu is the default', async ()
   expect(place).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('errors.destinationUnavailable');
   expect(screen.queryByLabelText('payment.recipientEmail')).toBeNull();
+});
+
+const fasterDeliverySettings: Settings = {
+  luluDefault: true,
+  hardcoverAvailable: false,
+  fasterDeliveryCredits: 9,
+};
+
+it('defaults to Normal and charges the verified Faster surcharge once for multiple copies', async () => {
+  const { place, onPlaceOrder, checkFasterDelivery } = await show(fasterDeliverySettings, false);
+  const normal = screen.getByRole('radio', { name: 'delivery.normal' });
+  const faster = screen.getByRole('radio', { name: 'delivery.faster' });
+  expect(normal).toBeChecked();
+  expect(faster).toBeDisabled();
+  await waitFor(() => expect(faster).toBeEnabled());
+  expect(checkFasterDelivery).toHaveBeenLastCalledWith({
+    storyId: 'story',
+    shippingId: 'fixture-address',
+    printingOption: { serviceCode: 'printedSoftCover' },
+    numberOfCopies: 1,
+    recipient: {
+      name: 'Test Recipient',
+      email: 'reader@example.org',
+      phone_number: '+351210000000',
+    },
+  });
+
+  fireEvent.click(faster);
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+  expect(place).toBeDisabled();
+  await waitFor(() => expect(place).toBeEnabled());
+  expect(checkFasterDelivery).toHaveBeenLastCalledWith(
+    expect.objectContaining({ numberOfCopies: 3 }),
+  );
+  expect(faster).toBeChecked();
+  expect(screen.getByText('delivery.extraCredits 9')).toBeInTheDocument();
+  fireEvent.click(place);
+  expect(screen.getByText('payment.confirmOrderDescription 24')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'buttons.confirm' }));
+  expect(onPlaceOrder).toHaveBeenCalledWith(
+    expect.objectContaining({
+      deliveryPriority: 'faster',
+      numberOfCopies: 3,
+      totalCost: 24,
+      breakdown: expect.objectContaining({ shippingCost: 2, fasterDeliveryCredits: 9 }),
+    }),
+  );
+});
+
+it('shows the credit shortfall including Faster and allows Normal with the same balance', async () => {
+  const { place } = await show(fasterDeliverySettings, false, 'PT', {}, false, 10);
+  const faster = screen.getByRole('radio', { name: 'delivery.faster' });
+  await waitFor(() => expect(faster).toBeEnabled());
+  fireEvent.click(faster);
+  expect(screen.getByText('payment.needMoreCredits 6')).toBeInTheDocument();
+  expect(place).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: 'delivery.normal' }));
+  expect(screen.queryByText('payment.needMoreCredits 6')).toBeNull();
+  expect(place).toBeEnabled();
+});
+
+it('requires a new choice after Faster is unavailable for the updated order', async () => {
+  const checkFasterDelivery = jest.fn().mockReturnValueOnce(9).mockReturnValue(null);
+  const { place } = await show(
+    fasterDeliverySettings,
+    false,
+    'PT',
+    {},
+    false,
+    100,
+    checkFasterDelivery,
+  );
+  const faster = screen.getByRole('radio', { name: 'delivery.faster' });
+  await waitFor(() => expect(faster).toBeEnabled());
+  fireEvent.click(faster);
+  fireEvent.click(screen.getByRole('button', { name: '+' }));
+  expect(place).toBeDisabled();
+  await screen.findByText('delivery.unavailable');
+  expect(faster).toBeDisabled();
+  expect(screen.getByRole('radio', { name: 'delivery.normal' })).toBeChecked();
+  expect(place).toBeEnabled();
+});
+
+it('keeps the existing shipping flow for a manual printer', async () => {
+  const { checkFasterDelivery } = await show(
+    { ...fasterDeliverySettings, luluDefault: false },
+    false,
+  );
+  expect(screen.queryByRole('radio', { name: 'delivery.faster' })).toBeNull();
+  expect(checkFasterDelivery).not.toHaveBeenCalled();
+});
+
+it('ignores a quote response for the previous quantity even if it returns last', async () => {
+  let resolvePreviousQuote!: (credits: number) => void;
+  const previousQuote = new Promise<number>((resolve) => {
+    resolvePreviousQuote = resolve;
+  });
+  const checkFasterDelivery = jest.fn().mockReturnValueOnce(previousQuote).mockReturnValue(null);
+  await show(fasterDeliverySettings, false, 'PT', {}, false, 100, checkFasterDelivery);
+  await waitFor(() => expect(checkFasterDelivery).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: '+' }));
+  await screen.findByText('delivery.unavailable');
+  await act(async () => resolvePreviousQuote(9));
+  expect(screen.getByRole('radio', { name: 'delivery.faster' })).toBeDisabled();
 });
 it('allows a priced, available hardcover to be confirmed at its own credit price', async () => {
   const { place, onPlaceOrder } = await show({ luluDefault: true, hardcoverAvailable: true }, true);

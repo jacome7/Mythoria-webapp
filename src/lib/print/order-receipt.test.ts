@@ -46,6 +46,8 @@ it('sends the saved purchaser receipt and completes it only on a confirmed send'
   expect(JSON.parse(options.body)).toEqual({
     printRequestId: 'print-id',
     ...policy,
+    deliveryPriority: 'normal',
+    fasterDeliveryCredits: 0,
     recipient: { email: variables.email, name: variables.name, language: variables.language },
     variables: {
       OrderNumber: variables.OrderNumber,
