@@ -24,6 +24,7 @@ import {
   luluPackageConfigured,
   luluPackageId,
   PrintError,
+  printReceiptPolicySchema,
   shippingSchema,
   validateLuluShipping,
 } from './contracts';
@@ -112,6 +113,10 @@ export async function getPurchasableSquareSupplier(
 export async function getPublicPrintOptions(selection?: { storyId: string; authorId: string }) {
   const settings = await getPrintSettings();
   const { defaultProvider, hardcoverCredits } = settings;
+  const review = {
+    proofReviewHours: settings.proofReviewHours,
+    automaticLuluRelease: settings.automaticLuluRelease,
+  };
   if (selection) {
     const [story] = await db
       .select({ storyId: stories.storyId, authorId: stories.authorId, features: stories.features })
@@ -134,6 +139,7 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
             .where(eq(printProviders.isActive, true))
         : [];
       return {
+        ...review,
         paperbackAvailable: false,
         hardcoverAvailable: Boolean(squareEditionRevision),
         luluDefault: defaultProvider === 'lulu',
@@ -145,6 +151,7 @@ export async function getPublicPrintOptions(selection?: { storyId: string; autho
     }
   }
   return {
+    ...review,
     paperbackAvailable: true,
     luluDefault: defaultProvider === 'lulu',
     hardcoverAvailable:
@@ -168,6 +175,8 @@ export async function getPrintSettings(reader: Pick<typeof db, 'select'> = db) {
     savedHardcoverCredits: hardcover?.credits ?? null,
     defaultProvider: row?.defaultProvider === 'lulu' ? ('lulu' as const) : ('none' as const),
     maxEurPerCopy: Number(row?.maxEurPerCopy ?? 0),
+    proofReviewHours: row?.proofReviewHours ?? 24,
+    automaticLuluRelease: row?.defaultProvider === 'lulu' && row.automaticLuluRelease === true,
   };
 }
 
@@ -176,6 +185,8 @@ export async function setPrintSettings(
     defaultProvider: 'none' | 'lulu';
     maxEurPerCopy: number;
     hardcoverCredits?: number | null;
+    proofReviewHours?: number;
+    automaticLuluRelease?: boolean;
   },
   actor: string,
 ) {
@@ -192,14 +203,25 @@ export async function setPrintSettings(
   const values = {
     defaultProvider: config.defaultProvider,
     maxEurPerCopy: config.maxEurPerCopy.toFixed(2),
+    proofReviewHours: config.proofReviewHours,
     updatedBy: actor,
     updatedAt: new Date(),
   };
   return db.transaction(async (tx) => {
+    const automatic = config.defaultProvider === 'lulu' ? config.automaticLuluRelease : false;
     await tx
       .insert(printFulfillmentSettings)
-      .values({ id: settingsId, ...values })
-      .onConflictDoUpdate({ target: printFulfillmentSettings.id, set: values });
+      .values({ id: settingsId, ...values, automaticLuluRelease: automatic ?? true })
+      .onConflictDoUpdate({
+        target: printFulfillmentSettings.id,
+        set: {
+          ...values,
+          automaticLuluRelease:
+            automatic ??
+            sql`case when ${printFulfillmentSettings.defaultProvider} = 'lulu'
+                then ${printFulfillmentSettings.automaticLuluRelease} else true end`,
+        },
+      });
     if (config.hardcoverCredits === null) {
       await tx
         .update(pricing)
@@ -447,6 +469,11 @@ async function reservePrintCheckout(
         printProviderId: provider.id,
         shippingId: address.addressId,
         printingOptions: {
+          receiptPolicy: {
+            provider: providerMode,
+            automaticFulfillment: providerMode === 'lulu' && setting?.automaticLuluRelease === true,
+            proofReviewHours: setting?.proofReviewHours ?? 24,
+          },
           serviceCode,
           credits: base,
           chapterCount: story.chapterCount,
@@ -633,7 +660,16 @@ async function confirmPrintCheckout(order: CheckoutOrder, authorId: string) {
     });
     const [fulfillment] = await tx
       .update(printFulfillments)
-      .set({ ticketId, status: 'pending', updatedAt: new Date() })
+      .set({
+        ticketId,
+        status: 'pending',
+        updatedAt: new Date(),
+        receiptNextAttemptAt: z
+          .object({ receiptPolicy: printReceiptPolicySchema })
+          .safeParse(order.request.printingOptions).success
+          ? new Date()
+          : null,
+      })
       .where(eq(printFulfillments.printRequestId, order.request.id))
       .returning();
     return { ...order, fulfillment, duplicate: false };

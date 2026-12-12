@@ -3,14 +3,13 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import type { db } from '@/db';
 import { printRequests } from '@/db/schema';
 import { PrintError } from './contracts';
+import { printOrderNumber } from './order-links';
+
+export { printOrderNumber } from './order-links';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const luluOrderNumberPattern = /^[0-9A-F]{8}$/;
-
-export function printOrderNumber(id: string) {
-  return id.slice(0, 8).toUpperCase();
-}
 
 export async function printOrderNumberInUse(tx: Transaction, number: string, exceptId?: string) {
   // Checkout and Lulu release share this lock. Keep the lookup in a separate

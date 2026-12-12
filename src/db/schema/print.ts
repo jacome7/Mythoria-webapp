@@ -75,6 +75,8 @@ export const printFulfillmentSettings = pgTable('print_fulfillment_settings', {
   id: varchar('id', { length: 20 }).primaryKey(),
   defaultProvider: varchar('default_provider', { length: 12 }).notNull().default('none'),
   maxEurPerCopy: numeric('max_eur_per_copy', { precision: 10, scale: 2 }).notNull().default('0'),
+  proofReviewHours: integer('proof_review_hours').notNull().default(24),
+  automaticLuluRelease: boolean('automatic_lulu_release').notNull().default(true),
   updatedBy: varchar('updated_by', { length: 255 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -99,6 +101,10 @@ export const printFulfillments = pgTable(
     emailVariables: jsonb('email_variables').notNull(),
     proof: jsonb('proof'),
     proofSentAt: timestamp('proof_sent_at', { withTimezone: true }),
+    proofReviews: jsonb('proof_reviews').notNull().default({}),
+    proofReviewIssues: jsonb('proof_review_issues').notNull().default({}),
+    nextAutomaticReleaseAt: timestamp('next_automatic_release_at', { withTimezone: true }),
+    receiptNextAttemptAt: timestamp('receipt_next_attempt_at', { withTimezone: true }),
     quote: jsonb('quote'),
     vendor: jsonb('vendor'),
     luluExternalId: varchar('lulu_external_id', { length: 8 }),
@@ -115,6 +121,14 @@ export const printFulfillments = pgTable(
     uniqueIndex('print_fulfillment_intent_idx').on(table.authorId, table.intentId),
     uniqueIndex('print_fulfillment_ticket_idx').on(table.ticketId),
     uniqueIndex('print_fulfillment_lulu_external_id_idx').on(table.luluExternalId),
+    index('print_fulfillment_auto_release_idx')
+      .on(table.nextAutomaticReleaseAt)
+      .where(
+        sql`${table.provider} = 'lulu' AND ${table.status} = 'proof_ready' AND ${table.nextAutomaticReleaseAt} IS NOT NULL`,
+      ),
+    index('print_fulfillment_receipt_retry_idx')
+      .on(table.receiptNextAttemptAt)
+      .where(sql`${table.receiptNextAttemptAt} IS NOT NULL`),
     index('print_fulfillment_lulu_cost_retry_idx')
       .on(table.nextLuluCostCheckAt, table.printRequestId)
       .where(sql`${table.provider} = 'lulu' AND ${table.status} = 'submitted'`),

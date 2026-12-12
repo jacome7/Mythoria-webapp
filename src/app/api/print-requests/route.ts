@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -17,7 +17,8 @@ import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
 import { checkoutSchema, recoverPrintCheckout, startPrintCheckout } from '@/lib/print/checkout';
-import { PrintError } from '@/lib/print/contracts';
+import { PrintError, printReceiptPolicySchema } from '@/lib/print/contracts';
+import { sendDuePrintReceipt } from '@/lib/print/order-receipt';
 
 const statuses = z.enum([
   'requested',
@@ -130,6 +131,15 @@ export async function POST(request: NextRequest) {
         ? envelope.checkout.analyticsContext
         : envelope.recover.analyticsContext;
     const { id, storyId, status, requestedAt } = order.request;
+    if (order.fulfillment.receiptNextAttemptAt) {
+      after(async () => {
+        try {
+          await sendDuePrintReceipt(id);
+        } catch {
+          console.warn('[PrintOrder] Receipt delivery deferred', { printRequestId: id });
+        }
+      });
+    }
     const adConversion = conversions.printOrderRequested(id, order.fulfillment.copies);
     try {
       const analytics = await resolveServerAnalyticsContext({
@@ -170,6 +180,9 @@ export async function POST(request: NextRequest) {
         authorId: author.authorId,
       }),
     });
+    const policy = z
+      .object({ receiptPolicy: printReceiptPolicySchema })
+      .safeParse(order.request.printingOptions).data?.receiptPolicy;
     return NextResponse.json({
       success: true,
       request: {
@@ -179,6 +192,13 @@ export async function POST(request: NextRequest) {
         requestedAt,
         copies: order.fulfillment.copies,
         creditsSpent: order.fulfillment.creditsSpent,
+        timing: {
+          usesLulu: order.fulfillment.provider === 'lulu',
+          ...(policy && {
+            reviewHours: policy.proofReviewHours,
+            automaticLuluRelease: policy.automaticFulfillment,
+          }),
+        },
       },
       adEventId: adConversion.eventId,
     });

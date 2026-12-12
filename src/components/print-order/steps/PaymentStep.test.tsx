@@ -11,7 +11,8 @@ jest.mock('@clerk/nextjs', () => ({
   }),
 }));
 jest.mock('next-intl', () => {
-  const translate = (key: string) => key;
+  const translate = (key: string, values?: Record<string, string | number>) =>
+    key === 'payment.confirmOrderDescription' ? `${key} ${values?.count}` : key;
   return { useLocale: () => 'en-US', useTranslations: () => translate };
 });
 
@@ -25,6 +26,7 @@ type Settings = {
   paperbackAvailable?: boolean;
   squareEditionRevision?: string;
   squareLuluCustomerCountries?: string[];
+  automaticLuluRelease?: boolean;
 };
 async function show(
   settings: Settings,
@@ -162,6 +164,7 @@ it('allows a priced, available hardcover to be confirmed at its own credit price
   });
   expect(select).toHaveValue('printedHardCover');
   fireEvent.click(place);
+  expect(screen.getByText('payment.confirmOrderDescription 14')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'buttons.confirm' }));
   expect(onPlaceOrder).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -170,6 +173,19 @@ it('allows a priced, available hardcover to be confirmed at its own credit price
     }),
   );
 });
+it.each([
+  [true, true, 'automaticRelease'],
+  [true, false, 'teamRelease'],
+  [false, true, 'teamRelease'],
+] as const)(
+  'describes the available print path for Lulu %s and automatic sending %s',
+  async (luluDefault, automaticLuluRelease, expected) => {
+    await show({ luluDefault, automaticLuluRelease, hardcoverAvailable: false }, false);
+
+    expect(screen.getByText(new RegExp(`reviewPending.*${expected}`))).toBeInTheDocument();
+    expect(screen.queryByText(/reviewHours/)).not.toBeInTheDocument();
+  },
+);
 it.each(['BR', 'CL', 'MX'])(
   'requires a recipient tax identifier for a Lulu shipment to %s',
   async (country) => {

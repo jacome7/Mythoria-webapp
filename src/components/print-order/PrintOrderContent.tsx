@@ -9,10 +9,12 @@ import { type Address as AddressType } from '@/components/AddressCard';
 import { getGoogleAnalyticsContext, trackPaidAction } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
+import { printOrderNumber, printOrderPath, printOrdersPath } from '@/lib/print/order-links';
 import type {
   PaymentOrderDetails,
   PrintingOption,
 } from '@/components/print-order/steps/PaymentStep';
+import PrintOrderTiming, { type CheckoutPrintTiming } from './PrintOrderTiming';
 
 // Lazy load step components
 const StoryStep = dynamic(() => import('@/components/print-order/steps/StoryStep'));
@@ -56,7 +58,9 @@ interface PrintOrderContentProps {
 }
 
 export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAccepted] = useState<{ id?: string; timing?: CheckoutPrintTiming } | null>(
+    null,
+  );
   const storageKey = `mythoria:print-intent:story:${storyId}`;
   const submittingOrder = useRef(false);
   const locale = useLocale();
@@ -211,7 +215,8 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
       const data = await response.json();
 
       if (data.success) {
-        setAccepted(true);
+        const printRequestId = typeof data.request?.id === 'string' ? data.request.id : undefined;
+        setAccepted({ id: printRequestId, timing: data.request?.timing });
         setPendingSubmission(null);
         setRecoveringIntent(null);
         setTopUpRequired(false);
@@ -222,9 +227,8 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
           trackPaidAction({ action_type: 'print', story_id: storyId, credits_spent: creditsSpent });
         }
         if (typeof data.adEventId === 'string' && data.adEventId && typeof copies === 'number') {
-          const printRequestId = typeof data.request?.id === 'string' ? data.request.id : '';
           trackOpenAiAdsEvent({
-            ...conversions.printOrderRequested(printRequestId, copies),
+            ...conversions.printOrderRequested(printRequestId ?? '', copies),
             eventId: data.adEventId,
           });
         }
@@ -390,9 +394,28 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
       <main className="container max-w-xl mx-auto p-6">
         <h1 className="text-2xl font-semibold">{tPrintOrder('confirmation.title')}</h1>
         <p className="my-4">{tPrintOrder('confirmation.message')}</p>
-        <Link className="btn btn-primary" href={`/${locale}/my-stories`}>
-          {tPrintOrder('buttons.backToStories')}
-        </Link>
+        {accepted.id && (
+          <dl className="mb-5">
+            <dt className="text-sm text-base-content/70">{tPrintOrder('orders.reference')}</dt>
+            <dd className="font-mono font-semibold">{printOrderNumber(accepted.id)}</dd>
+          </dl>
+        )}
+        <section className="mb-5 rounded-box border border-base-300 bg-base-100 p-4">
+          <h2 className="mb-3 text-lg font-semibold">{tPrintOrder('timing.title')}</h2>
+          <PrintOrderTiming timing={accepted.timing} />
+        </section>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            className="btn btn-primary"
+            href={accepted.id ? printOrderPath(locale, accepted.id) : printOrdersPath(locale)}
+            prefetch={false}
+          >
+            {tPrintOrder(accepted.id ? 'orders.viewOrder' : 'orders.title')}
+          </Link>
+          <Link className="btn btn-ghost" href={`/${locale}/my-stories`}>
+            {tPrintOrder('buttons.backToStories')}
+          </Link>
+        </div>
       </main>
     );
 

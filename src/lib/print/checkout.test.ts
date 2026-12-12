@@ -47,7 +47,12 @@ jest.mock('@/config/environment', () => ({
   }),
 }));
 
-import { getPublicPrintOptions, recoverPrintCheckout, startPrintCheckout } from './checkout';
+import {
+  getPrintSettings,
+  getPublicPrintOptions,
+  recoverPrintCheckout,
+  startPrintCheckout,
+} from './checkout';
 import { validateLuluShipping } from './contracts';
 import {
   createAdminPrintOrder,
@@ -158,6 +163,8 @@ describe('paid print checkout recovery', () => {
         fees,
       );
       await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toEqual({
+        proofReviewHours: 24,
+        automaticLuluRelease: false,
         paperbackAvailable: false,
         hardcoverAvailable: approved,
         luluDefault: defaultProvider === 'lulu',
@@ -184,6 +191,18 @@ describe('paid print checkout recovery', () => {
       });
     }
   });
+
+  it.each([
+    ['lulu', true, true],
+    ['lulu', false, false],
+    ['none', true, false],
+  ])(
+    'uses the automation switch only when %s is the current default',
+    async (provider, flag, expected) => {
+      mockStatements.push([{ defaultProvider: provider, automaticLuluRelease: flag }], []);
+      await expect(getPrintSettings()).resolves.toMatchObject({ automaticLuluRelease: expected });
+    },
+  );
 
   it('advertises only approved pilot destinations served by an active print partner', async () => {
     configureSquare(true, 'sandbox');

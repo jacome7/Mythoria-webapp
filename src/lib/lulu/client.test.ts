@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { createHmac } from 'node:crypto';
 import {
+  LuluAuthenticationError,
   LuluHttpError,
   LuluValidationError,
   ensureConfiguredLuluWebhook,
@@ -13,6 +14,7 @@ import {
   luluConfigured,
   prepareLuluQuote,
   quoteLuluOrder,
+  quoteLuluOrderOptions,
   resetLuluWebhookCacheForTests,
   submitLuluJob,
   subscribeLuluWebhook,
@@ -61,6 +63,22 @@ beforeEach(() => {
 });
 afterAll(() => {
   global.fetch = original;
+});
+it('distinguishes a credential outage from an uncertain print-job POST', async () => {
+  const key = process.env.LULU_PRINT_CLIENT_KEY;
+  process.env.LULU_PRINT_CLIENT_KEY = 'auth-failure-fixture';
+  (global.fetch as jest.Mock).mockResolvedValueOnce(Response.json({}, { status: 503 }));
+  try {
+    await expect(
+      submitLuluJob({ ...input, shippingLevel: 'GROUND', title: 'Fixture' }),
+    ).rejects.toBeInstanceOf(LuluAuthenticationError);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/token$/),
+      expect.anything(),
+    );
+  } finally {
+    process.env.LULU_PRINT_CLIENT_KEY = key;
+  }
 });
 it('compares landed costs for traceable services and validates both PDFs without creating a job', async () => {
   respond = (url, body) => {
@@ -160,6 +178,102 @@ it('quotes a tracked service when the suggested city differs only in capitalizat
     shippingLevel: 'GROUND',
     totalEur: 8.08,
   });
+});
+it('selects the lowest full price and earliest latest delivery across tracked EUR rates', async () => {
+  respond = (url, body) => {
+    expect(body.currency).toBe('EUR');
+    if (url.endsWith('/shipping-options/')) {
+      return [
+        {
+          level: 'EXPRESS',
+          traceable: true,
+          min_delivery_date: '2026-12-03',
+          max_delivery_date: '2026-12-04',
+          transit_time: 2,
+        },
+        {
+          level: 'EXPEDITED',
+          traceable: true,
+          min_delivery_date: '2026-12-02',
+          max_delivery_date: '2026-12-05',
+          transit_time: 1,
+        },
+        {
+          level: 'GROUND',
+          traceable: true,
+          min_delivery_date: '2026-12-07',
+          max_delivery_date: '2026-12-09',
+        },
+        {
+          level: 'MAIL',
+          traceable: false,
+          min_delivery_date: '2026-12-01',
+          max_delivery_date: '2026-12-02',
+        },
+      ];
+    }
+    const totals: Record<string, [string, string]> = {
+      GROUND: ['14.25', '12.50'],
+      EXPEDITED: ['14.70', '12.40'],
+      EXPRESS: ['22.90', '19.00'],
+    };
+    const [inclTax, exclTax] = totals[String(body.shipping_option)];
+    expect(body.shipping_address).toEqual(input.shippingAddress);
+    return { currency: 'EUR', total_cost_incl_tax: inclTax, total_cost_excl_tax: exclTax };
+  };
+  const { cheapest, fastest, options } = await quoteLuluOrderOptions(input);
+  expect(options.map((option) => option.shippingLevel)).toEqual(['GROUND', 'EXPEDITED', 'EXPRESS']);
+  expect(cheapest).toEqual({
+    shippingLevel: 'GROUND',
+    totalEur: 14.25,
+    estimatedArrival: { earliest: '2026-12-07', latest: '2026-12-09' },
+  });
+  expect(fastest).toEqual({
+    shippingLevel: 'EXPRESS',
+    totalEur: 22.9,
+    estimatedArrival: { earliest: '2026-12-03', latest: '2026-12-04' },
+  });
+});
+it('keeps tracked rates with missing, invalid, or reversed dates without inventing an estimate', async () => {
+  respond = (url) =>
+    url.endsWith('/shipping-options/')
+      ? [
+          { level: 'GROUND', traceable: true, min_delivery_date: '2026-12-01', transit_time: 1 },
+          {
+            level: 'EXPRESS',
+            traceable: true,
+            min_delivery_date: '2026-11-31',
+            max_delivery_date: '2026-12-02',
+          },
+          {
+            level: 'EXPEDITED',
+            traceable: true,
+            min_delivery_date: '2026-12-04',
+            max_delivery_date: '2026-12-02',
+          },
+        ]
+      : { currency: 'EUR', total_cost_incl_tax: '10.00' };
+  const quotes = await quoteLuluOrderOptions(input);
+  expect(quotes.fastest).toBeUndefined();
+  expect(quotes.options).toEqual([
+    { shippingLevel: 'EXPEDITED', totalEur: 10 },
+    { shippingLevel: 'EXPRESS', totalEur: 10 },
+    { shippingLevel: 'GROUND', totalEur: 10 },
+  ]);
+});
+it('breaks equivalent tracked estimates by price and level, allowing one rate to be both choices', async () => {
+  respond = (url, body) =>
+    url.endsWith('/shipping-options/')
+      ? ['GROUND', 'EXPRESS', 'EXPEDITED'].map((level) => ({
+          level,
+          traceable: true,
+          min_delivery_date: '2026-12-02',
+          max_delivery_date: '2026-12-02',
+        }))
+      : { currency: 'EUR', total_cost_incl_tax: body.shipping_option === 'GROUND' ? 15 : 10 };
+  const { cheapest, fastest } = await quoteLuluOrderOptions(input);
+  expect(cheapest.shippingLevel).toBe('EXPEDITED');
+  expect(fastest).toEqual(cheapest);
 });
 it('blocks material address corrections', async () => {
   respond = (u) =>

@@ -18,14 +18,19 @@ import {
   preparePrintOrderNow,
   printOrderView,
   queuePrintPreparation,
+  recordPrintProofReply,
   reconcilePrintOrder,
+  refreshPrintShipping,
   reserveManualPrint,
+  resolvePrintProofIssue,
   revisePrintProof,
+  selectPrintShipping,
   setPrintHold,
   submitPrintOrder,
   withPrintTicket,
 } from '@/lib/print/fulfillment';
 import { verifyPrintIdentity } from '@/lib/print/oidc';
+import { getSupportPrintOrder, supportPrintOrderLookupSchema } from '@/lib/print/purchaser-orders';
 import {
   createAdminPrintOrder,
   createStaffPrintProof,
@@ -37,10 +42,15 @@ import {
 export const dynamic = 'force-dynamic';
 
 const ticket = z.object({ printRequestId: z.string().uuid(), ticketId: z.string().uuid() });
+const shippingQuoteVersion = z.object({
+  confirmationId: z.uuid(),
+  proofVersion: z.number().int().positive(),
+});
 const commandSchema = z.object({
   actor: z.object({ email: z.string().email().max(255) }),
   operation: z.enum([
     'getConfig',
+    'getSupportPrintOrder',
     'setConfig',
     'hasPaidOrderForStory',
     'getPremiumEdition',
@@ -54,8 +64,12 @@ const commandSchema = z.object({
     'select',
     'prepare',
     'hold',
+    'recordProofReply',
+    'resolveProofIssue',
     'clear',
     'revise',
+    'selectShipping',
+    'refreshShipping',
     'submit',
     'reconcile',
     'cancel',
@@ -82,6 +96,9 @@ async function readPremiumEdition(storyId: string) {
 
 async function runCommand({ actor, operation, input }: z.infer<typeof commandSchema>) {
   if (operation === 'getConfig') return getPrintSettings();
+  if (operation === 'getSupportPrintOrder') {
+    return getSupportPrintOrder(supportPrintOrderLookupSchema.parse(input));
+  }
   if (operation === 'getPremiumEdition') {
     const { storyId } = z.object({ storyId: z.uuid().toLowerCase() }).parse(input);
     const book = await readPremiumEdition(storyId);
@@ -185,6 +202,8 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     const values = z
       .object({
         defaultProvider: z.enum(['none', 'lulu']),
+        automaticLuluRelease: z.boolean().optional(),
+        proofReviewHours: z.number().int().min(1).max(168).optional(),
         maxEurPerCopy: z.number().min(0).max(99999999.99),
         hardcoverCredits: z.number().int().positive().max(1000000).nullable().optional(),
       })
@@ -237,8 +256,32 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       const { reason } = z.object({ reason: z.string().trim().min(1).max(800) }).parse(input);
       return printOrderView(await setPrintHold(order, reason));
     }
+    case 'recordProofReply': {
+      const reply = z
+        .object({
+          proofVersion: z.number().int().positive(),
+          senderEmail: z.email().max(255),
+          messageId: z.string().trim().min(1).max(255),
+          receivedAt: z.iso.datetime({ offset: true }),
+          disposition: z.enum(['approval', 'objection', 'cancellation', 'address_correction']),
+        })
+        .parse(input);
+      return recordPrintProofReply(order, reply);
+    }
+    case 'resolveProofIssue': {
+      const { issueId } = z.object({ issueId: z.string().regex(/^[a-f0-9]{64}$/) }).parse(input);
+      return printOrderView(await resolvePrintProofIssue(order, issueId));
+    }
     case 'clear':
       return printOrderView(await setPrintHold(order, null));
+    case 'selectShipping': {
+      const selection = shippingQuoteVersion
+        .extend({ shippingLevel: z.string().trim().min(1).max(80) })
+        .parse(input);
+      return printOrderView(await selectPrintShipping(order, selection));
+    }
+    case 'refreshShipping':
+      return printOrderView(await refreshPrintShipping(order, shippingQuoteVersion.parse(input)));
     case 'submit': {
       const approval = z
         .object({

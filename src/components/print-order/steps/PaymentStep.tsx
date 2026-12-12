@@ -12,6 +12,7 @@ import {
   luluShippingLimits,
 } from '@/lib/print/lulu-shipping';
 import { subdivisionOptions } from '@/lib/print/delivery-regions';
+import PrintOrderTiming from '../PrintOrderTiming';
 
 interface Story {
   storyId: string;
@@ -84,6 +85,7 @@ interface PrintOptionsResponse {
   paperbackAvailable?: boolean;
   squareEditionRevision?: string;
   squareLuluCustomerCountries?: string[];
+  automaticLuluRelease?: boolean;
 }
 
 export default function PaymentStep({
@@ -136,6 +138,10 @@ export default function PaymentStep({
     )?.label ?? address.stateRegion;
   const squareLuluEligible = settings?.squareLuluCustomerCountries?.includes(country) ?? false;
   const requiresCarrierContact = isSquare ? squareLuluEligible : Boolean(settings?.luluDefault);
+  const timing = {
+    usesLulu: Boolean(settings?.luluDefault) && (!isSquare || squareLuluEligible),
+    automaticLuluRelease: settings?.automaticLuluRelease,
+  };
   const squareLuluDestinationBlocked = isSquare && settings?.luluDefault && !squareLuluEligible;
   const needsTaxId = requiresCarrierContact && luluRequiresTaxId(country);
   const showRecipientForm = showDeliveryRoles || requiresCarrierContact;
@@ -679,6 +685,11 @@ export default function PaymentStep({
         </div>
       )}
 
+      <section className="rounded-box border border-base-300 bg-base-100 p-4">
+        <h3 className="mb-3 text-lg font-semibold">{tPrintOrder('timing.title')}</h3>
+        <PrintOrderTiming timing={timing} />
+      </section>
+
       <div className="card-actions justify-between mt-6">
         <button className="btn btn-ghost" onClick={onBack}>
           {tPrintOrder('buttons.back')}
@@ -702,7 +713,7 @@ export default function PaymentStep({
             <div className="modal-box">
               <h3 className="font-bold text-lg mb-4">{tPrintOrder('payment.confirmOrder')}</h3>
               <p className="text-sm text-base-content/70 mb-6">
-                {tPrintOrder('payment.confirmOrderDescription')}
+                {tPrintOrder('payment.confirmOrderDescription', { count: calculateTotalCost() })}
               </p>
               {showDeliveryRoles && (
                 <address className="mt-3 not-italic">

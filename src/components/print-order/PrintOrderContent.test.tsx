@@ -16,7 +16,9 @@ jest.mock('next-intl', () => ({
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
-  default: ({ children }: { children: ReactNode }) => <a>{children}</a>,
+  default: ({ children, href }: { children: ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
 }));
 jest.mock('@/lib/analytics', () => ({
   getGoogleAnalyticsContext: jest.fn().mockResolvedValue(undefined),
@@ -209,11 +211,34 @@ it('does not send print_order_requested without a server event id', async () => 
   expect(mockTrackOpenAiAdsEvent).not.toHaveBeenCalled();
 });
 
+const printRequestId = 'c0ffee12-6847-4064-8e17-d3cd36267952';
+
+it('shows the received order reference and links to the purchased print order', async () => {
+  mockFetch({
+    success: true,
+    request: {
+      id: printRequestId,
+      timing: { usesLulu: true, reviewHours: 24, automaticLuluRelease: true },
+    },
+  });
+  await placeOrder();
+
+  expect(screen.getByText('C0FFEE12')).toBeInTheDocument();
+  expect(screen.getByText('confirmation.message')).toBeInTheDocument();
+  expect(screen.getByText(/reviewPending.*automaticRelease/)).toBeInTheDocument();
+  expect(screen.getByText('productionLulu')).toBeInTheDocument();
+  expect(screen.getByText('shippingPending')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'orders.viewOrder' })).toHaveAttribute(
+    'href',
+    `/en-US/print-orders/${printRequestId}`,
+  );
+});
+
 it('reuses a pending checkout intent after response loss and reload, then clears it on confirmation', async () => {
   const ids: string[] = [];
   const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    mockFetch({ success: true, request: { id: 'paid-order' } }, (init) => {
+    mockFetch({ success: true, request: { id: printRequestId } }, (init) => {
       const body = JSON.parse(String(init?.body));
       expect(body).not.toHaveProperty('storyId');
       ids.push(body.checkout?.intentId ?? body.recover?.intentId);
@@ -229,6 +254,11 @@ it('reuses a pending checkout intent after response loss and reload, then clears
     const replay = render(<PrintOrderContent storyId="story-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'buttons.checkOrder' }));
     await screen.findByRole('heading', { name: 'confirmation.title' });
+    expect(screen.getByText('C0FFEE12')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'orders.viewOrder' })).toHaveAttribute(
+      'href',
+      `/en-US/print-orders/${printRequestId}`,
+    );
     replay.unmount();
     await placeOrder();
     expect(ids).toHaveLength(3);

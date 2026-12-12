@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import {
   getLuluCoverDimensions,
-  quoteLuluOrder,
+  quoteLuluOrderOptions,
   validateLuluFile,
   validateLuluFileDetailed,
 } from '@/lib/lulu/client';
@@ -72,7 +72,10 @@ jest.mock('@/lib/lulu/client', () => ({
       warnings: [],
     };
   }),
-  quoteLuluOrder: jest.fn(async () => ({ shippingLevel: 'EXPRESS', totalEur: 20 })),
+  quoteLuluOrderOptions: jest.fn(async () => {
+    const cheapest = { shippingLevel: 'EXPRESS', totalEur: 20 };
+    return { cheapest, options: [cheapest] };
+  }),
   getLuluJob: (...args: unknown[]) => mockGetLuluJob(...args),
   getLuluJobCosts: (...args: unknown[]) => mockGetLuluJobCosts(...args),
   submitLuluJob: (...args: unknown[]) => mockSubmit(...args),
@@ -86,8 +89,10 @@ import {
   hasPaidOrderForStory,
   pollLuluCosts,
   processPrintProof,
+  recordPurchaserPrintProofDecision,
   reconcilePrintOrder,
   reserveManualPrint,
+  selectPrintShipping,
   setPrintHold,
   submitPrintOrder,
   withPrintTicket,
@@ -112,6 +117,37 @@ import {
   });
   afterAll(async () => {
     await pool?.end();
+  });
+
+  it('defaults Lulu settings to automatic while preserving an explicit pause', async () => {
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      LULU_PRINT_ENVIRONMENT: 'sandbox',
+      LULU_PRINT_CLIENT_KEY: 'fixture',
+      LULU_PRINT_CLIENT_SECRET: 'test-only',
+      LULU_PRINT_CONTACT_EMAIL: 'test@example.test',
+      LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
+    });
+    const manual = { defaultProvider: 'none', maxEurPerCopy: 20 } as const;
+    const lulu = { ...manual, defaultProvider: 'lulu' } as const;
+    const operator = 'fixture@example.test';
+    try {
+      await expect(setPrintSettings(manual, operator)).resolves.toMatchObject({
+        automaticLuluRelease: false,
+      });
+      await expect(setPrintSettings(lulu, operator)).resolves.toMatchObject({
+        automaticLuluRelease: true,
+      });
+      await expect(
+        setPrintSettings({ ...lulu, automaticLuluRelease: false }, operator),
+      ).resolves.toMatchObject({ automaticLuluRelease: false });
+      await expect(
+        setPrintSettings({ ...lulu, maxEurPerCopy: 25 }, operator),
+      ).resolves.toMatchObject({ automaticLuluRelease: false, maxEurPerCopy: 25 });
+    } finally {
+      await setPrintSettings(manual, operator);
+      jest.restoreAllMocks();
+    }
   });
 
   it('creates a single paid ticket-backed order and submits the current proof only once during concurrent calls', async () => {
@@ -200,7 +236,12 @@ import {
       jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
         if (String(url) === 'https://notifications.test/email/print-order-proof') {
           proofEmails.push(JSON.parse(String(init?.body)));
-          return new Response(null, { status: proofEmails.length === 1 ? 202 : 200 });
+          return proofEmails.length === 1
+            ? new Response(null, { status: 202 })
+            : Response.json({
+                success: true,
+                data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
+              });
         }
         const { orderDetails } = JSON.parse(String(init?.body)) as {
           orderDetails: { fulfillmentVersion: number; printRequestId: string };
@@ -285,9 +326,16 @@ import {
       await expect(
         reserveManualPrint(sent, { ...release, proofVersion: 2 }, actor),
       ).rejects.toMatchObject({ code: 'manual_print_not_ready' });
+      await recordPurchaserPrintProofDecision({
+        printRequestId: manual.request.id,
+        authorId: author.authorId,
+        proofVersion: 1,
+        decision: 'approve',
+      });
+      const reviewed = await withPrintTicket(manual.request.id, manual.fulfillment.ticketId!);
       const dispatches = await Promise.allSettled([
-        reserveManualPrint(sent, release, actor),
-        reserveManualPrint(sent, release, actor),
+        reserveManualPrint(reviewed, release, actor),
+        reserveManualPrint(reviewed, release, actor),
       ]);
       const dispatched = dispatches.filter((entry) => entry.status === 'fulfilled');
       expect(dispatched).toHaveLength(1);
@@ -305,6 +353,13 @@ import {
       expect(mockSubmit).not.toHaveBeenCalled();
 
       const confirmationId = randomUUID();
+      const cheapest = { shippingLevel: 'GROUND', totalEur: 20 };
+      const fastest = {
+        shippingLevel: 'EXPRESS',
+        totalEur: 22,
+        estimatedArrival: { earliest: '2026-12-03', latest: '2026-12-05' },
+      };
+      const rates = { cheapest, fastest, options: [cheapest, fastest] };
       await mockDatabase
         .update(printFulfillments)
         .set({
@@ -317,13 +372,23 @@ import {
             pageCount: 48,
             qaPassed: true,
             qaCriticalCount: 0,
+            podPackageId: LULU_SKUS.paperback,
+            sourcePageCount: 48,
+            normalizedPageCount: 48,
+            addedBlankPages: 0,
+            coverDimensions: { width: 900, height: 600 },
+            interiorValidationId: '111',
+            coverValidationId: '222',
           },
           quote: {
             confirmationId,
             podPackageId: LULU_SKUS.paperback,
-            shippingLevel: 'EXPRESS',
-            totalEur: 20,
+            normalizedPageCount: 48,
+            ...cheapest,
             perCopyEur: 20,
+            cheapestShippingLevel: cheapest.shippingLevel,
+            fastestShippingLevel: fastest.shippingLevel,
+            options: rates.options.map((option) => ({ ...option, perCopyEur: option.totalEur })),
           },
           updatedAt: new Date(),
         })
@@ -340,15 +405,49 @@ import {
         tracking: [],
         lines: [{ external_id: externalId + '-1' }],
       });
+      const initial = await withPrintTicket(request.id, fulfillment.ticketId!);
+      const approval = {
+        confirmationId,
+        confirmedTotalEur: 20,
+        proofVersion: 1,
+        checkedInbox: true,
+      };
+      jest.mocked(quoteLuluOrderOptions).mockImplementationOnce(async () => {
+        await selectPrintShipping(initial, { ...approval, shippingLevel: 'EXPRESS' });
+        return rates;
+      });
+      await expect(submitPrintOrder(initial, approval, actor)).rejects.toMatchObject({
+        code: 'stale_print_attempt',
+      });
+      expect(mockSubmit).not.toHaveBeenCalled();
       const first = await withPrintTicket(request.id, fulfillment.ticketId!);
       const second = await withPrintTicket(request.id, fulfillment.ticketId!);
-      const approval = { confirmationId, confirmedTotalEur: 20 };
+      const selectedQuote = first.fulfillment.quote as { confirmationId: string; totalEur: number };
+      const selectionApproval = {
+        ...approval,
+        confirmationId: selectedQuote.confirmationId,
+        confirmedTotalEur: selectedQuote.totalEur,
+      };
+      jest.mocked(quoteLuluOrderOptions).mockResolvedValueOnce(rates).mockResolvedValueOnce(rates);
       const approvals = await Promise.allSettled([
-        submitPrintOrder(first, approval, actor),
-        submitPrintOrder(second, approval, actor),
+        submitPrintOrder(first, selectionApproval, actor),
+        submitPrintOrder(second, selectionApproval, actor),
       ]);
       expect(approvals.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
       expect(mockSubmit).toHaveBeenCalledTimes(1);
+      expect(mockSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ shippingLevel: 'EXPRESS' }),
+      );
+      const debits = await mockDatabase
+        .select({ amount: creditLedger.amount })
+        .from(creditLedger)
+        .where(
+          and(
+            eq(creditLedger.authorId, author.authorId),
+            eq(creditLedger.creditEventType, 'printOrder'),
+          ),
+        );
+      expect(debits.map(({ amount }) => amount)).toEqual([-form.totalCost, -form.totalCost]);
       const submitted = await withPrintTicket(request.id, fulfillment.ticketId!);
       expect(submitted.fulfillment).toMatchObject({
         status: 'submitted',
@@ -595,7 +694,10 @@ import {
           const data = JSON.parse(String(init?.body));
           if (String(url) === 'https://notifications.test/email/print-order-proof') {
             emails.push(data);
-            return Response.json({ success: true, data: { deliveryStatus: 'sent' } });
+            return Response.json({
+              success: true,
+              data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
+            });
           }
           expect(String(url)).toBe('https://admin.test/api/tickets/paid-print');
           const printRequestId = data.orderDetails.printRequestId;
@@ -723,13 +825,20 @@ import {
           proofVersion: 2,
           checkedInbox: true,
         };
+        await recordPurchaserPrintProofDecision({
+          printRequestId: request.id,
+          authorId: author.authorId,
+          proofVersion: 2,
+          decision: 'approve',
+        });
+        const reviewed = await withPrintTicket(request.id, fulfillment.ticketId!);
         await expect(
-          submitPrintOrder(ready, { ...release, proofVersion: 1 }, actor),
+          submitPrintOrder(reviewed, { ...release, proofVersion: 1 }, actor),
         ).rejects.toMatchObject({
           code: 'print_not_approved',
         });
         delete process.env.PREMIUM_SQUARE_PRINT_APPROVAL;
-        await expect(submitPrintOrder(ready, release, actor)).rejects.toMatchObject({
+        await expect(submitPrintOrder(reviewed, release, actor)).rejects.toMatchObject({
           code: 'square_lulu_customer_unapproved',
         });
         process.env.PREMIUM_SQUARE_PRINT_APPROVAL = 'sandbox:approval-record-fixture';
@@ -742,8 +851,11 @@ import {
           lines: [{ external_id: externalId + '-1' }],
         });
         const approvals = await Promise.allSettled([
-          submitPrintOrder(ready, release, actor),
-          submitPrintOrder(ready, release, actor),
+          submitPrintOrder(reviewed, release, actor),
+          submitPrintOrder(reviewed, release, actor),
+        ]);
+        expect(approvals.filter(({ status }) => status === 'rejected')).toMatchObject([
+          { reason: { code: 'stale_print_attempt' } },
         ]);
         expect(approvals.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
         expect(mockSubmit).toHaveBeenCalledTimes(1);
@@ -769,7 +881,7 @@ import {
           undefined,
           expect.any(Function),
         );
-        expect(quoteLuluOrder).toHaveBeenCalledWith(
+        expect(quoteLuluOrderOptions).toHaveBeenCalledWith(
           expect.objectContaining({
             pageCount: coverPageCount,
             podPackageId: PREMIUM_SQUARE_PACKAGE,

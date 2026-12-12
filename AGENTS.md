@@ -160,7 +160,9 @@ Story Whisperer is the single-author Step 2 interview. See [its storage and serv
 
 ## Paid print proofs
 
-WebApp owns paid print intents, generation-pinned proof manifests, supplier release and reconciliation. Only an authenticated Admin ticket release can create a supplier job. See [the paid print operations guide](docs/PRINT_FULFILLMENT.md).
+WebApp owns paid print intents, generation-pinned proof manifests, versioned review and supplier reconciliation. An authenticated Admin ticket may release a staff-reviewed order. The authenticated print worker may release an eligible customer-paid Lulu order after signed-in approval or expiry of the current proof review. Selecting Lulu defaults new paid purchases to automatic release and supports an explicit global pause. Both paths use the same release reservation. See [the paid print operations guide](docs/PRINT_FULFILLMENT.md).
+
+Purchaser print pages use authenticated, uncached endpoints under `/api/print-orders`. Verify the original purchase before serving the frozen delivery snapshot, issuing a new link to the current proof, or accepting approval or a problem report. Localized proof emails link back to the same signed-in order page. Start the UTC review window from Notification Engine's durable confirmation of the current version. Preserve disputed proof evidence across revisions and reconcile uncertain Lulu creates without resubmitting them.
 
 Premium books publish as online editions. The owner reader and My Stories use the premium manifest for image edits, copies, and on-demand product actions. Keep credit and edition updates atomic. Use the print checkout metadata endpoint for public buyers, and enforce owner-only access on editing routes.
 
