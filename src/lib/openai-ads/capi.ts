@@ -5,7 +5,11 @@
  * One invalid event fails the whole batch (HTTP 400), so callers isolate bad events themselves.
  */
 import type { OpenAiCustomEventName, OpenAiEventData, OpenAiEventType } from './events';
-import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+import { activeUtcCutoff, analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+
+export function adStart() {
+  return activeUtcCutoff(process.env.OPENAI_ADS_CAPI_START_AT);
+}
 
 export const OPENAI_CAPI_ENDPOINT = 'https://bzr.openai.com/v1/events';
 export const OPENAI_CAPI_INTEGRATION_SOURCE = 'mythoria-webapp';
@@ -52,6 +56,7 @@ export type OpenAiCapiResult =
 function capiCredentials(): { apiKey: string; pixelId: string } | null {
   if (
     analyticsPrivacyPaused() ||
+    !adStart() ||
     process.env.OPENAI_ADS_CAPI_DELIVERY_ENABLED !== 'true' ||
     process.env.NEXT_PUBLIC_BASE_URL !== 'https://mythoria.pt'
   )
@@ -98,12 +103,25 @@ export async function sendOpenAiEvents(events: OpenAiCapiEvent[]): Promise<OpenA
     return { ok: false, retryable: true, error: 'OpenAI Conversions API is not configured' };
   }
 
+  const start = adStart();
+  if (
+    !start ||
+    events.some(
+      (e) =>
+        !Number.isSafeInteger(e.timestamp_ms) ||
+        e.timestamp_ms < start.getTime() ||
+        e.timestamp_ms > Date.now(),
+    )
+  ) {
+    return { ok: false, retryable: false, error: 'Outside delivery window' };
+  }
   const url = `${OPENAI_CAPI_ENDPOINT}?pid=${encodeURIComponent(credentials.pixelId)}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), OPENAI_CAPI_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${credentials.apiKey}`,
         'Content-Type': 'application/json',

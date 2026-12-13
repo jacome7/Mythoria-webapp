@@ -48,11 +48,12 @@ import { hashForOpenAi } from './hashing.server';
 import { sanitizeAdContext, type AdContext } from './types';
 import {
   isOpenAiCapiConfigured,
-  sendOpenAiEvents,
+  adStart,
   type OpenAiCapiEvent,
   type OpenAiCapiResult,
   type OpenAiCapiUser,
 } from './capi';
+import { sendWithReceipts } from './receipt';
 
 export const AD_CONVERSION_DESTINATION = 'openai';
 
@@ -573,7 +574,8 @@ export async function deliverAdConversions(): Promise<{
     return counts;
   }
   const drainStartedMs = Date.now();
-  if (!isOpenAiCapiConfigured()) {
+  const start = adStart();
+  if (!start || !isOpenAiCapiConfigured()) {
     // Without credentials rows stay pending, but never past the delivery window: expiring them
     // here keeps a raw IP / user agent from being retained while the key is missing.
     const expired = await db
@@ -592,8 +594,22 @@ export async function deliverAdConversions(): Promise<{
   }
 
   const now = new Date();
+  // Pre-cutoff rows are never claimed. Retain the normal seven-day context limit.
+  await db
+    .update(adConversionOutbox)
+    .set({ adContext: null })
+    .where(
+      and(
+        isNotNull(adConversionOutbox.adContext),
+        lt(adConversionOutbox.occurredAt, start),
+        lt(adConversionOutbox.occurredAt, new Date(now.getTime() - MAX_EVENT_AGE_MS)),
+      ),
+    );
   const abandonedBefore = new Date(now.getTime() - ABANDONED_CLAIM_MS);
   const pendingConditions = (at: Date) => [
+    gte(adConversionOutbox.occurredAt, start),
+    gte(adConversionOutbox.createdAt, start),
+    lte(adConversionOutbox.occurredAt, at),
     isNull(adConversionOutbox.deliveredAt),
     isNull(adConversionOutbox.skippedAt),
     lte(adConversionOutbox.availableAt, at),
@@ -608,7 +624,7 @@ export async function deliverAdConversions(): Promise<{
     .orderBy(asc(adConversionOutbox.occurredAt))
     .limit(BATCH_SIZE);
 
-  const prepared: PreparedEvent[] = [];
+  let prepared: PreparedEvent[] = [];
   for (const entry of entries) {
     const claimTime = new Date();
     const claimToken = randomUUID();
@@ -685,7 +701,26 @@ export async function deliverAdConversions(): Promise<{
     counts[outcome] += 1;
   };
 
-  const batchResult = await sendOpenAiEvents(prepared.map((item) => item.event));
+  const dispatch = async (items: PreparedEvent[]) => {
+    const { result, blocked } = await sendWithReceipts(items);
+    for (const item of items) {
+      if (!blocked.has(item.entry.outboxId)) continue;
+      await db
+        .update(adConversionOutbox)
+        .set({
+          skippedAt: new Date(),
+          claimToken: null,
+          claimedAt: null,
+          lastError: 'no_matching_current_receipt',
+          adContext: null,
+        })
+        .where(claimWhereFor(item.entry.outboxId, item.claimToken));
+      counts.skipped++;
+    }
+    return { result, accepted: items.filter((i) => !blocked.has(i.entry.outboxId)) };
+  };
+  const { result: batchResult, accepted } = await dispatch(prepared);
+  prepared = accepted;
   if (prepared.length > 1 && isBatchRejection(batchResult)) {
     // One invalid event fails the whole batch: resend each event alone to isolate it.
     console.info('[AdConversionOutbox]', {
@@ -698,8 +733,8 @@ export async function deliverAdConversions(): Promise<{
         counts.deferred += await releaseClaims(prepared.slice(index));
         break;
       }
-      const result = await sendOpenAiEvents([item.event]);
-      tally(await applyResult(item, result, true));
+      const single = await dispatch([item]);
+      if (single.accepted.length) tally(await applyResult(item, single.result, true));
     }
     return counts;
   }

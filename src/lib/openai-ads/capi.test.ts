@@ -36,6 +36,7 @@ describe('OpenAI Conversions API transport', () => {
   beforeEach(() => {
     process.env = { ...ORIGINAL_ENV };
     process.env.OPENAI_ADS_CAPI_DELIVERY_ENABLED = 'true';
+    process.env.OPENAI_ADS_CAPI_START_AT = '2023-11-14T22:13:20Z';
     process.env.NEXT_PUBLIC_BASE_URL = 'https://mythoria.pt';
     process.env.OPENAI_ADS_CAPI_KEY = 'capi-key';
     process.env.NEXT_PUBLIC_OPENAI_PIXEL_ID = 'pixel/id';
@@ -57,6 +58,16 @@ describe('OpenAI Conversions API transport', () => {
     delete process.env.NEXT_PUBLIC_OPENAI_PIXEL_ID;
     expect(isOpenAiCapiConfigured()).toBe(false);
   });
+
+  it.each(['', '2023-02-30T00:00:00Z', '2039-01-01T00:00:00Z', '2023-11-14T22:13:21Z'])(
+    'blocks invalid or later cutoff %s',
+    async (cutoff) => {
+      const fetchMock = mockFetchResponse(200);
+      process.env.OPENAI_ADS_CAPI_START_AT = cutoff;
+      expect((await sendOpenAiEvents([event])).ok).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('posts the documented payload with bearer auth to the pixel endpoint', async () => {
     const fetchMock = mockFetchResponse(200, '{}');

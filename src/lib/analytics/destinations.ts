@@ -48,7 +48,10 @@ export function getAuditBrowserMeasurementId(origin: string): string | undefined
 
 /** A new UTC lower bound is mandatory every time production delivery is resumed. */
 export function getProductionAnalyticsStart(): Date | undefined {
-  const raw = process.env.ANALYTICS_PRODUCTION_START_AT;
+  return activeUtcCutoff(process.env.ANALYTICS_PRODUCTION_START_AT);
+}
+
+export function activeUtcCutoff(raw?: string): Date | undefined {
   if (!raw || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(raw)) return;
   const start = new Date(raw);
   if (!Number.isFinite(start.getTime()) || start.getTime() > Date.now()) return;

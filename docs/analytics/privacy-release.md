@@ -1,5 +1,11 @@
 # Analytics containment release
 
+## Runtime policy (supersedes earlier deployment substitutions)
+
+Cloud Run owns the privacy pause, aggregate setting, GA4 target and Ads switch. Cloud Build must preserve these and both activation timestamps. Before a release compare the serving SHA, health and six settings with the intended service; repeat after release. To stop, set the target to off and Ads to false and clear both timestamps. For every resume set a fresh future UTC instant per destination (ANALYTICS_PRODUCTION_START_AT and OPENAI_ADS_CAPI_START_AT) with the corresponding switch in the same service update. Never reuse an earlier cutoff after a pause or roll back to an enabled old revision. Check the scheduled drain for zero newly delivered events originating before each cutoff. No backfill.
+
+The browser Ads pixel remains audit-only. Server conversions require the original matching analytics receipt with analytics and advertising consent, checked under a shared lock before each send. Verify current receipt, withdrawal, denial, session mismatch and cutoff against synthetic fixtures. Do not send synthetic production purchases. Verify the next eligible live conversion against platform evidence.
+
 ## Destinations
 
 All responses use `Referrer-Policy: no-referrer`. When replacing the containment revision, set `ANALYTICS_PRIVACY_PAUSE=true` (`_ANALYTICS_PRIVACY_PAUSE=true` with Cloud Build). The pause keeps vendor delivery, first-party receipt capture, and new aggregate and growth measurement off at runtime. The operations outbox and consent withdrawal remain available. OpenAI Ads pending rows retain their delivery state while expired raw context is cleared. The flag defaults to false for releases that already use first-party measurement.
