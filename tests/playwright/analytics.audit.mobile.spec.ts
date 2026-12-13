@@ -270,6 +270,20 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   ).toBe(true);
 
   const hits = collected.filter(({ url }) => new URL(url).pathname === '/g/collect');
+  // Keep the original pricing tab open during a complete reset in a second tab.
+  const other = await context.newPage();
+  await other.goto('/en-US/termsAndConditions');
+  await other.getByRole('button', { name: /manage cookie settings/i }).click();
+  await expect(page.locator('#mythoria-audit-google-tag')).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.gtag)).toBe('undefined');
+  const before = views.length;
+  await other.getByRole('button', { name: /analytics only/i }).click();
+  await expect
+    .poll(() => views.slice(before).includes('/en-US/pricing'), { timeout: 15000 })
+    .toBe(true);
+  const rotated = identities[views.lastIndexOf('/en-US/pricing')];
+  expect(Boolean(rotated.client && rotated.client !== pricing.client)).toBe(true);
+  await other.close();
   expect(hits.length).toBeGreaterThan(0);
   for (const { url } of hits) {
     const params = new URL(url).searchParams;

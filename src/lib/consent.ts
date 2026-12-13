@@ -125,7 +125,13 @@ export function getStoredConsent(): StoredConsent | null {
     const value = consentCookie.split('=')[1];
     const decoded = decodeURIComponent(value);
     const parsed = JSON.parse(decoded) as Partial<StoredConsent>;
-    if (!isConsentState(parsed.state) || typeof parsed.timestamp !== 'number') return null;
+    if (
+      !isConsentState(parsed.state) ||
+      typeof parsed.timestamp !== 'number' ||
+      !Number.isSafeInteger(parsed.timestamp) ||
+      parsed.timestamp <= 0
+    )
+      return null;
     const preferences = consentPreferencesFromState(parsed.state);
     if (parsed.version === CONSENT_COOKIE_VERSION)
       preferences.referrals = parsed.preferences?.referrals === true;
@@ -160,7 +166,7 @@ export function saveConsent(
   const stored: VersionedStoredConsent = {
     version: CONSENT_COOKIE_VERSION,
     state,
-    timestamp: Date.now(),
+    timestamp: Math.max(Date.now(), (previous?.timestamp ?? 0) + 1, lastChoice + 1),
     preferences,
   };
 
@@ -171,6 +177,8 @@ export function saveConsent(
 
   // Set cookie with SameSite=Lax for security, Secure for HTTPS
   document.cookie = `${CONSENT_COOKIE_NAME}=${cookieValue}; expires=${expires.toUTCString()}; path=/; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
+  lastChoice = stored.timestamp;
+  notifyOtherTabs();
   if (revokeReferral && typeof fetch === 'function')
     void fetch('/api/referrals/clear', { method: 'POST' }).catch(() => undefined);
   if (revokeAnalytics && typeof fetch === 'function') void revokeAnalyticsAttributionReceipt();
@@ -184,7 +192,50 @@ export function clearConsent(): void {
     return;
   }
 
+  lastChoice = Math.max(lastChoice, getStoredConsent()?.timestamp ?? 0);
   document.cookie = `${CONSENT_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  notifyOtherTabs();
+}
+
+let lastChoice = 0;
+const signal = 'mythoria:consent-change';
+
+function notifyOtherTabs() {
+  try {
+    // No consent values or identifiers in storage. The cookie is authoritative.
+    window.localStorage.setItem(signal, '1');
+    window.localStorage.removeItem(signal);
+  } catch {
+    // Storage may be disabled. Resume and dispatch guards still apply.
+  }
+}
+
+export function observeConsentChanges() {
+  let observed = getStoredConsent()?.timestamp;
+  const remember = () => {
+    observed = getStoredConsent()?.timestamp;
+  };
+  const reconcile = () => {
+    const stored = getStoredConsent();
+    if (stored?.timestamp === observed) return;
+    observed = stored?.timestamp;
+    updateGoogleConsent(stored?.state ?? getDefaultConsent());
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === signal) reconcile();
+  };
+  window.addEventListener(CONSENT_UPDATED_EVENT, remember);
+  window.addEventListener('storage', onStorage);
+  window.addEventListener('focus', reconcile);
+  window.addEventListener('pageshow', reconcile);
+  document.addEventListener('visibilitychange', reconcile);
+  return () => {
+    window.removeEventListener(CONSENT_UPDATED_EVENT, remember);
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('focus', reconcile);
+    window.removeEventListener('pageshow', reconcile);
+    document.removeEventListener('visibilitychange', reconcile);
+  };
 }
 
 /**

@@ -9,13 +9,14 @@ import {
   getBrowserMeasurementId,
 } from '@/lib/analytics/destinations';
 import { canMeasureGaPage } from '@/lib/analytics/page-context';
-import { CONSENT_UPDATED_EVENT, getStoredConsent } from '@/lib/consent';
+import { CONSENT_UPDATED_EVENT, getStoredConsent, observeConsentChanges } from '@/lib/consent';
 
 const TAG_ID = 'mythoria-audit-google-tag';
 
 export default function GoogleAnalytics() {
   const pathname = usePathname();
   const refresh = useRef<(() => void) | null>(null);
+  useEffect(observeConsentChanges, []);
   useEffect(() => {
     const id = getBrowserMeasurementId(window.location.origin);
     const frameOrigin = document.body.dataset.ga4Frame;
@@ -30,6 +31,7 @@ export default function GoogleAnalytics() {
     const globals = window as unknown as Record<string, unknown>;
     const disableKey = 'ga-disable-' + id;
     let dispose: (() => void) | undefined;
+    let activeGrant: number | undefined;
     const allowed = () =>
       getBrowserMeasurementId(window.location.origin) === id &&
       getStoredConsent()?.state.analytics_storage === 'granted' &&
@@ -38,12 +40,21 @@ export default function GoogleAnalytics() {
       globals[disableKey] = true;
       dispose?.();
       dispose = undefined;
+      activeGrant = undefined;
       clearGoogleAnalyticsContextCache();
     };
     const sync = () => {
-      if (!allowed()) return stop();
-      if (dispose) return;
+      const grant = getStoredConsent()?.timestamp;
+      if (!grant || !allowed()) return stop();
+      if (dispose && activeGrant === grant) return;
+      if (dispose) stop();
+      activeGrant = grant;
       const frame = document.createElement('iframe');
+      const current = () =>
+        frame.isConnected &&
+        activeGrant === grant &&
+        getStoredConsent()?.timestamp === grant &&
+        allowed();
       frame.id = TAG_ID;
       frame.hidden = true;
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
@@ -54,7 +65,7 @@ export default function GoogleAnalytics() {
       const callbacks = new Map<number, (value: unknown) => void>();
       let sequence = 0;
       const dispatch = (type: unknown, name?: unknown, params?: unknown, callback?: unknown) => {
-        if (!allowed() || globals[disableKey] !== false) return;
+        if (!current() || globals[disableKey] !== false) return false;
         if (type === 'event') port1.postMessage({ type, name, params });
         if (type === 'get' && name === id && typeof callback === 'function') {
           const key = ++sequence;
@@ -64,10 +75,10 @@ export default function GoogleAnalytics() {
         }
       };
       port1.onmessage = ({ data }) => {
-        if (!frame.isConnected || !allowed()) return;
+        if (!current()) return;
         if (data?.ready === true) {
           globals[disableKey] = false;
-          window.gtag = dispatch;
+          window.gtag = Object.assign(dispatch, { consentGrant: grant });
           window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT));
         } else if (callbacks.has(data?.key)) {
           callbacks.get(data.key)?.(data.value);
@@ -75,9 +86,7 @@ export default function GoogleAnalytics() {
         }
       };
       frame.onload = () => {
-        const grant = getStoredConsent();
-        if (allowed() && grant)
-          frame.contentWindow?.postMessage({ id, grant: grant.timestamp }, frameOrigin, [port2]);
+        if (current()) frame.contentWindow?.postMessage({ id, grant }, frameOrigin, [port2]);
       };
       dispose = () => {
         port1.close();

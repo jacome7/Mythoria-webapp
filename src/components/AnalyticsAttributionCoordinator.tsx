@@ -110,17 +110,21 @@ export default function AnalyticsAttributionCoordinator() {
   useEffect(() => {
     let disposed = false;
     let enriched = false;
-    let linking = false;
+    let linking: number | undefined;
     let enrichmentTimers: number[] = [];
     const clearEnrichmentTimers = () => {
       enrichmentTimers.forEach((timer) => window.clearTimeout(timer));
       enrichmentTimers = [];
     };
     const capture = async (includeCurrentCampaign: boolean, force = false) => {
-      if (getStoredConsent()?.state.analytics_storage !== 'granted') return;
+      const grant = getStoredConsent();
+      if (grant?.state.analytics_storage !== 'granted') return;
+      const active = () => !disposed && getStoredConsent()?.timestamp === grant.timestamp;
       const url = new URL(window.location.href);
       const safePath = sanitizeAnalyticsPathname(url.pathname);
-      const signature = safePath + (includeCurrentCampaign ? url.search : '');
+      const signature = [grant.timestamp, safePath, includeCurrentCampaign ? url.search : ''].join(
+        ':',
+      );
       const signedInAuthor = currentAuthor.current;
       if (!force && lastCapture.current === signature && signedInAuthor === linkedAuthor.current)
         return;
@@ -128,7 +132,7 @@ export default function AnalyticsAttributionCoordinator() {
 
       const campaign = includeCurrentCampaign ? collectCampaignParams(url.searchParams) : undefined;
       const analyticsContext = await getGoogleAnalyticsContext({ timeoutMs: 500 });
-      if (disposed || getStoredConsent()?.state.analytics_storage !== 'granted') return;
+      if (!active()) return;
 
       // A raw share path is required only for the first-party legacy link validation.
       const landingPath =
@@ -141,7 +145,7 @@ export default function AnalyticsAttributionCoordinator() {
         landingPath,
         campaign,
       });
-      if (disposed) return;
+      if (!active()) return;
       if (!captured) {
         lastCapture.current = undefined;
         return;
@@ -149,20 +153,26 @@ export default function AnalyticsAttributionCoordinator() {
       if (analyticsContext?.sessionId) enriched = true;
       clearCampaignFromCurrentUrl();
       window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
-      if (signedInAuthor && linkedAuthor.current !== signedInAuthor && !linking) {
-        linking = true;
+      if (
+        signedInAuthor &&
+        linkedAuthor.current !== signedInAuthor &&
+        linking !== grant.timestamp
+      ) {
+        linking = grant.timestamp;
         try {
           if (
-            await linkAttribution(
+            (await linkAttribution(
               '/api/analytics/attribution/link',
               true,
-              () => !disposed && currentAuthor.current === signedInAuthor,
-            )
+              () => active() && currentAuthor.current === signedInAuthor,
+            )) &&
+            active() &&
+            currentAuthor.current === signedInAuthor
           ) {
             linkedAuthor.current = signedInAuthor;
           }
         } finally {
-          linking = false;
+          if (linking === grant.timestamp) linking = undefined;
         }
       }
     };
@@ -170,12 +180,12 @@ export default function AnalyticsAttributionCoordinator() {
     const onConsent = (event: Event) => {
       const { state } = (event as CustomEvent<ConsentUpdatedDetail>).detail;
       clearGoogleAnalyticsContextCache();
+      clearEnrichmentTimers();
+      enriched = false;
+      clearAnalyticsAttributionReceipt();
+      linkedAuthor.current = undefined;
+      lastCapture.current = undefined;
       if (state.analytics_storage !== 'granted') {
-        clearEnrichmentTimers();
-        enriched = false;
-        clearAnalyticsAttributionReceipt();
-        linkedAuthor.current = undefined;
-        lastCapture.current = undefined;
         clearCampaignFromCurrentUrl();
         return;
       }

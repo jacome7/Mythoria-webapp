@@ -33,6 +33,16 @@ Apply migration `0054_signup_outbox_privacy` before deploying the updated signup
 - Earlier audit runs exposed automatic technical-frame page views and identity reuse across regrant. Do not mix earlier audit rows into the final result. At 16:45:02, 16:45:10 and 16:45:15, the final synthetic browser sequence exported exactly the homepage, terms and pricing page views. The client/session pair changed after withdrawal and regrant, then stayed constant for pricing. The isolated browser assertions rejected unexpected vendor traffic, synthetic private markers and technical-frame locations.
 - Hold production activation pending a production-equivalent routing and cookie-scope test on the two origins, confirmation of the linked Google Ads destination's network behavior, and an end-to-end consented campaign-to-purchase reconciliation. The local fixture uses different localhost ports, not production subdomains. A separate origin protects the parent DOM, not shared domain cookies. The first-party receipt is not evidence that GA4 or Ads attributed a click. Do not enable a production tag on the strength of the isolated GA4 stream alone.
 
+### 2026-12-13 cross-tab release hold
+
+The consent cookie remains authoritative. Its timestamp scopes the frame, identity cache, receipt readiness, page deduplication and pending attribution work. A transient storage notification contains no identifiers. Other tabs re-read the cookie on notification and resume; stale dispatches must be refused even before notification. Test withdrawal and regrant in a second tab with the original pricing page still open.
+
+The production stream's Enhanced Measurement was off, but the shared Google tag still had all six optional detections on for GA4 and Google Ads. In an offline Chromium rehearsal with the current public loader and real frame handler on simulated canonical origins, the frame CSP blocked both connect and image attempts to pagead2.googlesyndication.com/ccm/collect. One canonical page view was intercepted locally. This was not a live routing test. Never widen the CSP to make an Ads request succeed.
+
+Hold deployment and activation. Retest with a GA-only tag, confirm staged routing and cookie scope, then trace one consented synthetic campaign through checkout to the same session and exactly one purchase in an isolated export. The current normal campaign sanitizer keeps bounded source and medium first-party only; URL cleanup does not establish GA campaign credit. Do not recover identifiers or reconcile missing sessions by replaying the old queue.
+
+The two-tab isolated audit passed at 20:41:23–20:41:39 UTC. Audit Realtime and BigQuery matched: four page views, three session starts and three first visits. Terms and pricing shared one client/session; regrant in the second tab rotated both on the original pricing page. No checkout was submitted. Production had no events table for today at inspection time; this is not a claim that no orders occurred.
+
 ### Repeatable checks
 
 - Run unit and isolated browser fixtures. The isolated browser spec captures every attempted tag request and checks that granting consent does not replay earlier click identifiers or create vendor traffic.
