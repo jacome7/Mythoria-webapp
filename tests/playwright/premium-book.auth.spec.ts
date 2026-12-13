@@ -185,7 +185,11 @@ test.describe('Premium book format', () => {
     await expect(page.getByRole('heading', { name: opening.title })).toBeVisible();
 
     await page.setViewportSize({ width: 402, height: 874 });
+    const printOrdersAvailability = page.waitForResponse('**/api/print-orders/availability');
+    const printOrdersLink = page.getByRole('link', { name: copy.orders.title, exact: true });
     await page.goto('/pt-PT/my-stories');
+    expect(await (await printOrdersAvailability).json()).toEqual({ hasPrintOrders: false });
+    await expect(printOrdersLink).toHaveCount(0);
     await page.locator(`[data-story-menu="${storyId}"]`).click();
     await page
       .locator(`[data-story-menu-panel="${storyId}"]`)
@@ -257,6 +261,11 @@ test.describe('Premium book format', () => {
     const after = await page.request.get(creditsPath);
     expect(after.ok()).toBe(true);
     expect((await after.json()).currentBalance).toBe(previousBalance - 27);
+
+    await page.goto('/pt-PT/my-stories');
+    await expect(printOrdersLink).toHaveAttribute('href', '/pt-PT/print-orders');
+    await printOrdersLink.click();
+    await expect(page).toHaveURL('/pt-PT/print-orders');
   });
 
   test('renders and authorizes a published copy across owner, public, and revoked share routes', async ({

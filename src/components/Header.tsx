@@ -9,7 +9,9 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from 'next-intl';
-import { BookOpen, Feather, Users, WalletCards } from 'lucide-react';
+import { BookOpen, Feather, Printer, Users, WalletCards } from 'lucide-react';
+import { usePrintOrderNavigation } from '@/components/print-order/PrintOrderNavigationProvider';
+import { printOrdersPath } from '@/lib/print/order-links';
 import styles from './Header.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
 
@@ -18,6 +20,8 @@ const mobileMenuClassName = `dropdown dropdown-bottom ${styles.mobileMenu}`;
 
 const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
   const tCommonHeader = useTranslations('Header');
+  const tPrintOrder = useTranslations('PrintOrder');
+  const { hasPrintOrders } = usePrintOrderNavigation();
   const { isLoaded, isSignedIn, user } = useUser();
   const [referralUserId, setReferralUserId] = useState<string | null>(null);
   const userId = user?.id;
@@ -345,6 +349,13 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
                 href={`/${locale}/credits-and-payments`}
                 labelIcon={<WalletCards className="w-4 h-4" />}
               />
+              {hasPrintOrders && (
+                <UserButton.Link
+                  label={tPrintOrder('orders.title')}
+                  href={printOrdersPath(locale)}
+                  labelIcon={<Printer className="w-4 h-4" />}
+                />
+              )}
               {referralUserId === userId && (
                 <UserButton.Link
                   label={tCommonHeader('navigation.referrals')}
