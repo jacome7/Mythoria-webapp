@@ -550,3 +550,7 @@ stories = client.stories.list()
 ## Referral platform v1 (2026-09-09)
 
 See the [referral implementation and operations guide](referrals.md) for this service's responsibilities, updated contracts, configuration, schema ownership and validation. The feature is implemented locally; production migration, deployment and pilot activation require their separate rollout checkpoints.
+
+## Email campaign attribution recovery
+
+Authenticated POST `/api/email-campaign-attribution/link` skips database work without a valid receipt. It retries the scoped read or first-link-only update once on connection failures. The browser retries transient failures after one and five seconds while the author stays signed in. Database warnings include elapsed time and pool counts without SQL or parameters.

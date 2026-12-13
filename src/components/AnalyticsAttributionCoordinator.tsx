@@ -57,7 +57,7 @@ async function linkAttribution(
   requireAnalytics: boolean,
   isActive = () => true,
 ): Promise<boolean> {
-  const delays = requireAnalytics ? PENDING_SIGN_UP_RETRY_DELAYS_MS : LINK_RETRY_DELAYS_MS;
+  const delays = requireAnalytics ? PENDING_SIGN_UP_RETRY_DELAYS_MS : [0, 1000, 5000];
   let signupPending = false;
   for (const [index, delayMs] of delays.entries()) {
     if (index === LINK_RETRY_DELAYS_MS.length && !signupPending) return false;
@@ -104,7 +104,13 @@ export default function AnalyticsAttributionCoordinator() {
     }
     if (linkedEmailAuthor.current !== author) {
       linkedEmailAuthor.current = author;
-      void linkAttribution('/api/email-campaign-attribution/link', false);
+      void linkAttribution(
+        '/api/email-campaign-attribution/link',
+        false,
+        () => currentAuthor.current === author,
+      ).then((ok) => {
+        if (!ok && linkedEmailAuthor.current === author) linkedEmailAuthor.current = undefined;
+      });
     }
   }, [author]);
 
