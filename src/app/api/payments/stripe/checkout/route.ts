@@ -92,6 +92,7 @@ export async function POST(request: NextRequest) {
       attributionId,
     } = await resolveServerAnalyticsContext({
       browserContext: body.analyticsContext,
+      requireMatchingSession: true,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
       authorId: author.authorId,
       storedConsentValue: request.cookies.get('mythoria_consent')?.value,

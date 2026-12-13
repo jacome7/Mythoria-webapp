@@ -97,6 +97,24 @@ describe('resolveServerAnalyticsContext', () => {
     });
   });
 
+  it.each([undefined, 456, 123])('requires a confirmed checkout session: %s', async (sessionId) => {
+    const consent = {
+      analyticsStorage: 'granted',
+      adUserData: 'denied',
+      adPersonalization: 'denied',
+    };
+    mockAttributions([{ attributionId: 'receipt', clientId: '123.456', sessionId: 123, consent }]);
+    const result = await resolveServerAnalyticsContext({
+      authorId: 'author-1',
+      storedConsentValue: grantedCookie,
+      attributionId: 'receipt',
+      requireMatchingSession: true,
+      browserContext: { clientId: '123.456', sessionId, consent },
+    });
+    expect(result.context?.sessionId).toBe(sessionId === 123 ? 123 : undefined);
+    expect(result.attributionId).toBe(sessionId === 123 ? 'receipt' : undefined);
+  });
+
   it('does not reuse stored attribution after analytics consent is denied', async () => {
     mockAttributions([{ attributionId: 'attribution-1', clientId: '123.456' }]);
 

@@ -9,6 +9,7 @@ import {
   ANALYTICS_URL_CLEANED_EVENT,
 } from '@/lib/analytics/destinations';
 import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
+import { stageAcquisition } from '@/lib/analytics/acquisition';
 import {
   captureAnalyticsAttribution,
   clearAnalyticsAttributionReceipt,
@@ -151,6 +152,9 @@ export default function AnalyticsAttributionCoordinator() {
         return;
       }
       if (analyticsContext?.sessionId) enriched = true;
+      if (url.href !== window.location.href) return;
+      if (campaign && safePath === url.pathname)
+        stageAcquisition(grant.timestamp, safePath, campaign);
       clearCampaignFromCurrentUrl();
       window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
       if (

@@ -16,6 +16,7 @@ interface ResolveServerAnalyticsContextInput {
   authorId: string;
   storedConsentValue?: string;
   occurredAt?: Date;
+  requireMatchingSession?: boolean;
 }
 
 export interface ResolvedServerAnalyticsContext {
@@ -55,6 +56,7 @@ export async function resolveServerAnalyticsContext({
   authorId,
   storedConsentValue,
   occurredAt = new Date(),
+  requireMatchingSession = false,
 }: ResolveServerAnalyticsContextInput): Promise<ResolvedServerAnalyticsContext> {
   const incoming = sanitizeClientAnalyticsContext(browserContext);
   const consent = readAnalyticsConsentCookie(storedConsentValue);
@@ -82,6 +84,16 @@ export async function resolveServerAnalyticsContext({
   }
 
   const storedContext = attribution ? contextFromAttribution(attribution) : undefined;
+  if (
+    requireMatchingSession &&
+    (!incoming?.sessionId ||
+      !attribution ||
+      incoming.clientId !== attribution.clientId ||
+      incoming.sessionId !== attribution.sessionId)
+  ) {
+    // Keep consent for operational accounting, never guess a purchase session.
+    return { consent };
+  }
   const matchingIncoming =
     incoming &&
     attribution &&

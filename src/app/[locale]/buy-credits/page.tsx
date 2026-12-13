@@ -16,7 +16,8 @@ import PromotionCodeRedeemer from '@/components/PromotionCodeRedeemer';
 import ScrollFadeIn from '@/components/ScrollFadeIn';
 import { useCart } from '@/hooks/useCart';
 import { getGoogleAnalyticsContext, trackCommerce } from '@/lib/analytics';
-import { ensureConsentChoice } from '@/lib/consent';
+import { captureAnalyticsAttribution } from '@/lib/analytics/receipt-client';
+import { getStoredConsent, ensureConsentChoice } from '@/lib/consent';
 import {
   conversions,
   type CreditPackageConversionInput,
@@ -359,7 +360,21 @@ function BuyCreditsContent() {
         packageId: item.packageId,
         quantity: item.quantity,
       }));
-      const analyticsContext = await getGoogleAnalyticsContext();
+      const grant = getStoredConsent();
+      const currentGrant = () =>
+        grant?.state.analytics_storage === 'granted' &&
+        getStoredConsent()?.timestamp === grant.timestamp;
+      const context = await getGoogleAnalyticsContext({ forceRefresh: true, timeoutMs: 750 });
+      // Refresh the HttpOnly receipt before the order snapshots the session.
+      // Never make payment depend on the availability of analytics.
+      const linked =
+        context?.sessionId &&
+        currentGrant() &&
+        (await Promise.race([
+          captureAnalyticsAttribution({ analyticsContext: context }).catch(() => false),
+          new Promise<false>((resolve) => window.setTimeout(() => resolve(false), 750)),
+        ]));
+      const analyticsContext = linked && currentGrant() ? context : undefined;
       const attemptKey = JSON.stringify({ creditPackages, locale });
       if (checkoutAttempt.current?.key !== attemptKey)
         checkoutAttempt.current = { key: attemptKey, id: crypto.randomUUID() };
@@ -391,9 +406,9 @@ function BuyCreditsContent() {
         throw new Error(tBuyCreditsPage('errors.orderCreationFailed'));
       }
 
-      if (data.ecommerce) {
+      if (data.ecommerce && analyticsContext && currentGrant()) {
         trackCommerce.checkoutStarted(data.ecommerce as GA4CheckoutPayload);
-      } else {
+      } else if (!data.ecommerce) {
         console.error('Stripe checkout did not include its ecommerce payload');
       }
 

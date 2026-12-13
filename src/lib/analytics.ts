@@ -1,6 +1,7 @@
 'use client';
 
 import { getStoredConsent } from './consent';
+import { takeAcquisition } from './analytics/acquisition';
 import type {
   ClientAnalyticsContext,
   GA4CheckoutPayload,
@@ -98,6 +99,9 @@ export function trackEvent(
         ? { primary_intent: primaryIntent }
         : {}),
       ...safeParameters,
+      ...(eventName === 'page_view'
+        ? takeAcquisition(getStoredConsent()?.timestamp, window.location.pathname)
+        : {}),
       page_location: currentBrowserPageContext().pageLocation || window.location.origin,
       page_referrer: '',
       page_title: 'Mythoria',
