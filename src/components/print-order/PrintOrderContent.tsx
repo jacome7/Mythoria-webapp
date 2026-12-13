@@ -16,6 +16,7 @@ import type {
   PrintingOption,
 } from '@/components/print-order/steps/PaymentStep';
 import PrintOrderTiming, { type CheckoutPrintTiming } from './PrintOrderTiming';
+import { usePrintOrderNavigation } from './PrintOrderNavigationProvider';
 
 // Lazy load step components
 const StoryStep = dynamic(() => import('@/components/print-order/steps/StoryStep'));
@@ -69,6 +70,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
   const submittingOrder = useRef(false);
   const locale = useLocale();
   const tPrintOrder = useTranslations('PrintOrder');
+  const { refreshPrintOrders } = usePrintOrderNavigation();
 
   // Helper to consistently sort addresses by createdAt descending
   const sortAddresses = (list: Address[]): Address[] => {
@@ -229,6 +231,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
           deliveryPriority: data.request?.deliveryPriority,
           fasterDeliveryCredits: data.request?.fasterDeliveryCredits,
         });
+        refreshPrintOrders();
         setPendingSubmission(null);
         setRecoveringIntent(null);
         setTopUpRequired(false);

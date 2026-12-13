@@ -89,7 +89,15 @@ function customerOrderFilter() {
   );
 }
 
-export async function hasPurchaserPrintPayment(authorId: string, printRequestId: string) {
+export function hasPurchaserPrintPayment(authorId: string, printRequestId: string) {
+  return purchaserPrintOrderExists(authorId, printRequestId);
+}
+
+export function hasPurchaserPrintOrders(authorId: string) {
+  return purchaserPrintOrderExists(authorId);
+}
+
+async function purchaserPrintOrderExists(authorId: string, printRequestId?: string) {
   const [row] = await db
     .select({ id: printRequests.id })
     .from(printFulfillments)

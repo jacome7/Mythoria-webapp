@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { routing } from '../../i18n/routing';
 import { setRequestLocale } from 'next-intl/server';
 import StickyHeader from '@/components/StickyHeader';
+import PrintOrderNavigationProvider from '@/components/print-order/PrintOrderNavigationProvider';
 import Footer from '@/components/Footer';
 import StructuredData from '@/components/StructuredData';
 import LanguageAttribute from '@/components/LanguageAttribute';
@@ -264,11 +265,13 @@ export default async function LocaleLayout({
       <StructuredData data={structuredData} />
       <LocaleSync />
       <div className="flex flex-col min-h-screen">
-        <StickyHeader />
-        <main className={mainClassName}>
-          <ReferralCustomer captureOnly />
-          {children}
-        </main>
+        <PrintOrderNavigationProvider>
+          <StickyHeader />
+          <main className={mainClassName}>
+            <ReferralCustomer captureOnly />
+            {children}
+          </main>
+        </PrintOrderNavigationProvider>
         <Footer />
       </div>
       <CookieConsentBanner />

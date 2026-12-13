@@ -8,10 +8,12 @@ import { useTranslations } from 'next-intl';
 import MyStoriesTable from '@/components/MyStoriesTable';
 import CreditsDisplay from '@/components/CreditsDisplay';
 import SurveyRewardBanner from '@/components/surveys/reward/SurveyRewardBanner';
+import { usePrintOrderNavigation } from '@/components/print-order/PrintOrderNavigationProvider';
 
 export default function MyStoriesPage() {
   const tMyStoriesPage = useTranslations('MyStoriesPage');
   const tPrintOrder = useTranslations('PrintOrder');
+  const { hasPrintOrders } = usePrintOrderNavigation();
   const [credits, setCredits] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
@@ -63,14 +65,16 @@ export default function MyStoriesPage() {
         <div className="space-y-4">
           <div className="px-1 md:px-0">
             <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:gap-4">
-              <Link
-                href="/print-orders"
-                prefetch={false}
-                className="btn btn-outline btn-sm min-h-9 px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"
-              >
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                {tPrintOrder('orders.title')}
-              </Link>
+              {hasPrintOrders && (
+                <Link
+                  href="/print-orders"
+                  prefetch={false}
+                  className="btn btn-outline btn-sm min-h-9 px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  {tPrintOrder('orders.title')}
+                </Link>
+              )}
               <CreditsDisplay
                 credits={credits}
                 className="btn-sm min-h-9 whitespace-nowrap px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"

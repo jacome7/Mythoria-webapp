@@ -1,6 +1,7 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import Header from './Header';
+import PrintOrderNavigationProvider from './print-order/PrintOrderNavigationProvider';
 
 let mockSignedIn = true;
 jest.mock('@clerk/nextjs', () => {
@@ -64,9 +65,30 @@ it.each([false, null])(
   },
 );
 
-it('does not request membership for anonymous visitors', () => {
+it('adds the localized Print orders menu item for purchasers', async () => {
+  mockFetch.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => (path === '/api/print-orders/availability' ? { hasPrintOrders: true } : {}),
+  }));
+  render(
+    <PrintOrderNavigationProvider>
+      <Header />
+    </PrintOrderNavigationProvider>,
+  );
+  expect(await screen.findByRole('link', { name: 'orders.title' })).toHaveAttribute(
+    'href',
+    '/pt-PT/print-orders',
+  );
+});
+
+it('does not request membership or print order history for anonymous visitors', () => {
   mockSignedIn = false;
-  render(<Header />);
+  render(
+    <PrintOrderNavigationProvider>
+      <Header />
+    </PrintOrderNavigationProvider>,
+  );
+  expect(screen.queryByRole('link', { name: 'orders.title' })).not.toBeInTheDocument();
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.queryByRole('link', { name: 'navigation.referrals' })).not.toBeInTheDocument();
 });

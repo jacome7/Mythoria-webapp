@@ -6,6 +6,7 @@ import { LULU_SKUS } from '@/lib/lulu/products';
 import { PREMIUM_SQUARE_PACKAGE } from '@/lib/print/premium-edition';
 import { proofReviewIdentity } from '@/lib/print/proof-review';
 import { GET as list } from './route';
+import { GET as availability } from './availability/route';
 import { GET as detail } from './[id]/route';
 import { GET as download } from './[id]/proof/[version]/[kind]/route';
 
@@ -176,6 +177,14 @@ it('uses the purchaser account and actual captured credit debit for list and det
   expect(payment.params).toEqual(['printOrder']);
 
   await openOrder();
+  const availabilityResponse = await availability();
+  expect(availabilityResponse.headers.get('Cache-Control')).toBe('private, no-store');
+  await expect(availabilityResponse.json()).resolves.toEqual({ hasPrintOrders: true });
+  expect(mockSelect.mock.calls[2][0]).toEqual({ id: printRequests.id });
+  expect(dialect.sqlToQuery(mockWhere.mock.calls[2][0])).toEqual(
+    dialect.sqlToQuery(mockWhere.mock.calls[0][0]),
+  );
+
   for (const [condition] of mockWhere.mock.calls) {
     const filter = dialect.sqlToQuery(condition);
     expect(filter.params.slice(0, 4)).toEqual([purchaserId, purchaserId, 0, 'awaiting_ticket']);
@@ -188,6 +197,19 @@ it('uses the purchaser account and actual captured credit debit for list and det
     expect(filter.sql).toContain("not in ('staff_proof', 'admin_order')");
   }
   expect(dialect.sqlToQuery(mockWhere.mock.calls[1][0]).params.at(-1)).toBe(id);
+});
+
+it('returns false for a purchaser with no print orders', async () => {
+  mockRows.mockResolvedValue([]);
+  await expect((await availability()).json()).resolves.toEqual({ hasPrintOrders: false });
+});
+
+it('does not check for print orders without a signed-in purchaser', async () => {
+  mockAuth.mockResolvedValue({ userId: null });
+  const response = await availability();
+  expect(response.status).toBe(401);
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(mockSelect).not.toHaveBeenCalled();
 });
 
 it('uses the frozen delivery, minimizes identifying details and includes available tracking', async () => {
