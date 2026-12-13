@@ -1,5 +1,5 @@
 // AUTO-GENERATED FILE. Run: npm run i18n:keys
-// Total keys: 3528
+// Total keys: 3539
 export type TranslationKey =
   | 'AIImageEditor.buttons.applyPhoto'
   | 'AIImageEditor.cancelButton'
@@ -2762,6 +2762,17 @@ export type TranslationKey =
   | 'StoryWhisperer.unfinished'
   | 'StoryWhisperer.unfinishedVoiceText'
   | 'StoryWhisperer.useExisting'
+  | 'StoryWhisperer.voiceStartup.allowance'
+  | 'StoryWhisperer.voiceStartup.audio'
+  | 'StoryWhisperer.voiceStartup.busy'
+  | 'StoryWhisperer.voiceStartup.connection'
+  | 'StoryWhisperer.voiceStartup.missing'
+  | 'StoryWhisperer.voiceStartup.offline'
+  | 'StoryWhisperer.voiceStartup.paused'
+  | 'StoryWhisperer.voiceStartup.permission'
+  | 'StoryWhisperer.voiceStartup.signIn'
+  | 'StoryWhisperer.voiceStartup.timeout'
+  | 'StoryWhisperer.voiceStartup.unsupported'
   | 'StoryWhisperer.working'
   | 'StoryWhisperer.writeReply'
   | 'StoryWhisperer.you'

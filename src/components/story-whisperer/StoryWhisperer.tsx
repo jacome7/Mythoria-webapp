@@ -555,6 +555,7 @@ function Conversation({
       setSendError(false);
     },
   );
+  const startupError = live.startupError ?? dictation.startupError;
   const activeVoice = live.state !== 'paused';
   useScreenAwake(activeVoice, true);
   const visibleTurns = turns.filter(
@@ -681,6 +682,7 @@ function Conversation({
     error,
     advanceUnavailable,
     live.error,
+    startupError,
     live.state,
     voiceDisconnect,
     repeatVoice,
@@ -1277,10 +1279,10 @@ function Conversation({
             <p role="status">{t('advanceUnavailable')}</p>
           </AssistantNotice>
         )}
-        {(error || live.error || dictation.error) && (
+        {(startupError || error || live.error || dictation.error) && (
           <AssistantNotice>
             <p role="alert" className="text-error">
-              {t('error')}
+              {startupError ? t(`voiceStartup.${startupError}`) : t('error')}
             </p>
           </AssistantNotice>
         )}
@@ -1468,7 +1470,11 @@ function Conversation({
                       (dictation.hasPending && !recording) ||
                       !draftLoaded
                     }
-                    onClick={() => void (recording ? dictation.stop() : dictation.start())}
+                    onClick={() => {
+                      live.clearStartupError();
+                      if (recording) dictation.stop();
+                      else void dictation.start();
+                    }}
                   >
                     {recording ? (
                       <LuSquare size={18} aria-hidden />
@@ -1490,6 +1496,7 @@ function Conversation({
                       activeVoicePartials.current.clear();
                       setLiveAnswerIds(new Set());
                       setRepeatVoice(false);
+                      dictation.clearStartupError();
                       void live.start();
                       return;
                     }

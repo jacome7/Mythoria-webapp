@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { VoiceStartup, type VoiceFailure } from '@/utils/biographer/voice-startup';
 import { concatenate, toBase64 } from '@/utils/biographer/audio';
 import {
   clearPending,
@@ -15,6 +16,7 @@ const MAX_BYTES = 1920000; // 60 seconds of mono 16 kHz PCM.
 type DictationState = 'idle' | 'starting' | 'recording' | 'transcribing';
 
 interface Recording {
+  startup?: VoiceStartup;
   id: string;
   stream?: MediaStream;
   context?: AudioContext;
@@ -34,6 +36,7 @@ export function useBiographerDictation(
 ) {
   const [state, setState] = useState<DictationState>('idle');
   const [error, setError] = useState(false);
+  const [startupError, setStartupError] = useState<VoiceFailure>();
   const [hasPending, setHasPending] = useState(false);
   const recording = useRef<Recording | undefined>(undefined);
   const request = useRef<AbortController | undefined>(undefined);
@@ -46,6 +49,7 @@ export function useBiographerDictation(
   const disconnect = useCallback(() => {
     const current = recording.current;
     recording.current = undefined;
+    current?.startup?.finish('cancelled');
     current?.processor?.disconnect();
     current?.source?.disconnect();
     current?.stream?.getTracks().forEach((track) => track.stop());
@@ -159,13 +163,14 @@ export function useBiographerDictation(
     if (authorId) await clearPending(authorId, projectId, 'dictation');
     setState('idle');
     setError(false);
+    setStartupError(undefined);
     setHasPending(false);
   }, [authorId, disconnect, projectId]);
 
   const start = useCallback(async () => {
     if (!authorId || recording.current || request.current || hasPending) return;
     const current: Recording = {
-      id: crypto.randomUUID(),
+      id: '',
       buffers: [],
       bytes: 0,
       journaledThrough: 0,
@@ -173,18 +178,20 @@ export function useBiographerDictation(
     recording.current = current;
     setError(false);
     setState('starting');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      if (recording.current !== current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      current.stream = stream;
-      const context = new AudioContext();
-      current.context = context;
-      await context.resume();
-      await context.audioWorklet.addModule('/audio/biographer-capture.js');
+    setStartupError(undefined);
+    const startup = new VoiceStartup('dictation', (reason) => {
       if (recording.current !== current) return;
+      disconnect();
+      setState('idle');
+      setStartupError(reason);
+    });
+    current.startup = startup;
+    try {
+      const prepared = await startup.prepare(current);
+      if (!prepared || startup.signal.aborted) return;
+      const { context, stream } = prepared;
+      current.id = crypto.randomUUID();
+      startup.enter('capture');
       const processor = new AudioWorkletNode(context, 'biographer-capture');
       const source = context.createMediaStreamSource(stream);
       current.processor = processor;
@@ -198,17 +205,17 @@ export function useBiographerDictation(
         else if (current.bytes - current.journaledThrough >= 32000) persist(current);
       };
       processor.onprocessorerror = () => {
+        if (recording.current !== current) return;
         stop();
         setError(true);
       };
       source.connect(processor);
       processor.connect(context.destination);
+      startup.finish('ready');
+      current.startup = undefined;
       setState('recording');
     } catch {
-      if (recording.current !== current) return;
-      disconnect();
-      setState('idle');
-      setError(true);
+      startup.fail();
     }
   }, [authorId, disconnect, hasPending, persist, stop]);
 
@@ -240,5 +247,15 @@ export function useBiographerDictation(
     };
   }, [authorId, disconnect, persist, projectId]);
 
-  return { state, error, hasPending, start, stop, retry, cancel };
+  return {
+    state,
+    error,
+    startupError,
+    clearStartupError: () => setStartupError(undefined),
+    hasPending,
+    start,
+    stop,
+    retry,
+    cancel,
+  };
 }

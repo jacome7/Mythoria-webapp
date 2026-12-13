@@ -156,6 +156,7 @@ jest.mock('@/hooks/biographer/useBiographerLive', () => ({
     mockLiveEvent = onEvent;
     return {
       state: mockLiveState,
+      clearStartupError: jest.fn(),
       start: mockStartLive,
       pause: jest.fn(),
       reset: jest.fn(),
@@ -171,6 +172,7 @@ jest.mock('@/hooks/biographer/useBiographerDictation', () => ({
   useBiographerDictation: () => ({
     state: mockRecordingDictation ? 'recording' : 'idle',
     hasPending: mockRecordingDictation,
+    clearStartupError: jest.fn(),
     stop: mockStopDictation,
     cancel: jest.fn(),
   }),

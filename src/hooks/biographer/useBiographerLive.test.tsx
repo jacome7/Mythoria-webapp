@@ -37,6 +37,7 @@ describe('live voice capture', () => {
   const originalContext = globalThis.AudioContext;
   beforeEach(() => {
     jest.clearAllMocks();
+    Object.defineProperty(globalThis, 'AudioWorkletNode', { configurable: true, value: jest.fn() });
     global.fetch = jest.fn().mockResolvedValue(liveSession);
   });
   afterEach(() => {
@@ -228,7 +229,11 @@ describe('live voice capture', () => {
         jest.useRealTimers();
       }
       expect(savePending).not.toHaveBeenCalled();
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        '/api/biographer/voice-startup',
+        expect.objectContaining({ body: expect.stringContaining('"outcome":"ready"') }),
+      );
       expect(stop).not.toHaveBeenCalled();
 
       act(() => {

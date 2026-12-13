@@ -21,9 +21,9 @@ export function internal(request: Request) {
   )
     throw new BiographerError('Unauthorized', 401);
 }
-export async function body(request: Request) {
+export async function body(request: Request, maxBytes = 3000000) {
   const length = Number(request.headers.get('content-length'));
-  if (length > 3000000) throw new BiographerError('Request too large', 413);
+  if (length > maxBytes) throw new BiographerError('Request too large', 413);
   const reader = request.body?.getReader();
   if (!reader) throw new SyntaxError('Missing JSON body');
   const chunks: Uint8Array[] = [];
@@ -33,7 +33,7 @@ export async function body(request: Request) {
       const chunk = await reader.read();
       if (chunk.done) break;
       bytes += chunk.value.byteLength;
-      if (bytes > 3000000) {
+      if (bytes > maxBytes) {
         await reader.cancel();
         throw new BiographerError('Request too large', 413);
       }

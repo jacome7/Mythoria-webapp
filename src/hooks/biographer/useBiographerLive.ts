@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { VoiceStartup, type VoiceFailure } from '@/utils/biographer/voice-startup';
 import { fromBase64, toBase64 } from '@/utils/biographer/audio';
 import { clearPending, pendingSegments } from '@/utils/biographer/pending';
 
@@ -37,9 +38,11 @@ export function useBiographerLive(
   const basePath = `/api/biographer/projects/${projectId}`;
   const [state, setState] = useState<LiveState>('paused');
   const [error, setError] = useState(false);
+  const [startupError, setStartupError] = useState<VoiceFailure>();
   const eventRef = useRef(onEvent);
   eventRef.current = onEvent;
   const resources = useRef<{
+    startup?: VoiceStartup;
     socket?: WebSocket;
     stream?: MediaStream;
     context?: AudioContext;
@@ -86,14 +89,16 @@ export function useBiographerLive(
       unfinishedSpeech.current.clear();
       const current = resources.current;
       resources.current = {};
+      current.startup?.finish('cancelled');
       current.processor?.disconnect();
       current.source?.disconnect();
       current.stream?.getTracks().forEach((track) => track.stop());
-      if (current.context) void current.context.close();
+      if (current.context) void current.context.close().catch(() => undefined);
       if (current.socket?.readyState === WebSocket.OPEN)
         current.socket.send(JSON.stringify({ type: discard ? 'cancel' : 'pause' }));
       current.socket?.close();
       stopPlayback();
+      playback.current.context = undefined;
       setState('paused');
     },
     [stopPlayback],
@@ -128,6 +133,7 @@ export function useBiographerLive(
     const { sessionId } = resources.current;
     const turnId = sessionId ? turn.current : undefined;
     pause(true);
+    setStartupError(undefined);
     setError(false);
     const cleanup = sessionId ? discardSession(sessionId, turnId || undefined) : Promise.resolve();
     return { turnId, cleanup };
@@ -181,6 +187,7 @@ export function useBiographerLive(
 
   const reset = useCallback(async () => {
     pause();
+    setStartupError(undefined);
     setError(false);
     await clearPending(authorId, projectId);
   }, [authorId, pause, projectId]);
@@ -235,34 +242,44 @@ export function useBiographerLive(
   const start = useCallback(async () => {
     pause();
     const startingEpoch = epoch.current;
+    setStartupError(undefined);
     setError(false);
     setState('connecting');
+    const startup = new VoiceStartup('live', (reason) => {
+      if (epoch.current !== startingEpoch) return;
+      const { sessionId } = resources.current;
+      pause(true);
+      setStartupError(reason);
+      if (sessionId)
+        void discardSession(sessionId).catch(() => liveDiagnostic('failed-session-cleanup-failed'));
+    });
+    resources.current.startup = startup;
     try {
-      if (!navigator.onLine || document.visibilityState !== 'visible') throw new Error('Not ready');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
-      if (epoch.current !== startingEpoch) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      resources.current.stream = stream;
-      const context = new AudioContext();
-      resources.current.context = context;
-      await context.resume();
-      if (epoch.current !== startingEpoch) return;
+      const prepared = await startup.prepare(resources.current);
+      if (!prepared || startup.signal.aborted) return;
+      const { context, stream } = prepared;
       playback.current.context = context;
-      await context.audioWorklet.addModule('/audio/biographer-capture.js');
-      if (epoch.current !== startingEpoch) return;
+      startup.enter('session', 15000);
       const response = await fetch(`${basePath}/sessions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: '{}',
+        signal: startup.signal,
       });
-      if (!response.ok) throw new Error('Session unavailable');
+      if (!response.ok) {
+        switch (response.status) {
+          case 401:
+            return startup.fail('signIn');
+          case 423:
+            return startup.fail('paused');
+          case 429:
+            return startup.fail('allowance');
+          default:
+            return startup.fail('connection');
+        }
+      }
       const session = (await response.json()) as {
         sessionId: string;
         ticket: string;
@@ -276,17 +293,31 @@ export function useBiographerLive(
       }
       resources.current.sessionId = session.sessionId;
       turn.current = crypto.randomUUID();
+      startup.enter('socket', 15000);
       const socket = new WebSocket(session.liveUrl);
       resources.current.socket = socket;
-      socket.onopen = () =>
-        socket.send(
-          JSON.stringify({
-            type: 'authenticate',
-            ticket: session.ticket,
-            projectId,
-            sessionId: session.sessionId,
-          }),
-        );
+      const connectionFailed = () => {
+        if (resources.current.socket !== socket) return;
+        if (resources.current.startup) startup.fail('connection');
+        else disconnect();
+      };
+      socket.onopen = () => {
+        if (resources.current.socket !== socket) return;
+        // Allow both provider setup windows plus admission and network latency.
+        startup.enter('gateway', 45000);
+        try {
+          socket.send(
+            JSON.stringify({
+              type: 'authenticate',
+              ticket: session.ticket,
+              projectId,
+              sessionId: session.sessionId,
+            }),
+          );
+        } catch {
+          connectionFailed();
+        }
+      };
       socket.onmessage = (message) => {
         if (socket !== resources.current.socket) return;
         let event: LiveEvent;
@@ -316,8 +347,7 @@ export function useBiographerLive(
           advanceCalls.current.delete(event.callId);
         if (event.type === 'ready') {
           if (!resources.current.stream || resources.current.processor) return;
-          eventRef.current({ type: 'capture_started', turnId: turn.current });
-          setState('listening');
+          startup.enter('capture');
           try {
             capture(context, stream, (data) => {
               if (captureFrozen.current || socket.readyState !== WebSocket.OPEN) return;
@@ -326,14 +356,19 @@ export function useBiographerLive(
               );
             });
           } catch {
-            disconnect();
+            startup.fail('audio');
+            return;
           }
+          startup.finish('ready');
+          resources.current.startup = undefined;
+          eventRef.current({ type: 'capture_started', turnId: turn.current });
+          setState('listening');
         }
         if (event.type === 'media') {
           try {
             play(event);
           } catch {
-            disconnect();
+            connectionFailed();
           }
         }
         if (event.type === 'interrupted') {
@@ -348,25 +383,23 @@ export function useBiographerLive(
           liveDiagnostic('gateway-error', {
             code: /^[A-Z_]{1,60}$/.test(event.code ?? '') ? event.code! : 'UNKNOWN',
           });
-          disconnect();
+          connectionFailed();
         }
         eventRef.current(event);
       };
       socket.onerror = () => {
         if (socket !== resources.current.socket) return;
         liveDiagnostic('socket-error');
-        disconnect();
+        connectionFailed();
       };
       socket.onclose = (event) => {
         if (resources.current.socket === socket) {
           liveDiagnostic('socket-closed', { code: event.code, clean: event.wasClean });
-          disconnect();
+          connectionFailed();
         }
       };
     } catch {
-      if (epoch.current !== startingEpoch) return;
-      setError(true);
-      pause();
+      startup.fail(playback.current.context ? 'connection' : 'audio');
     }
   }, [basePath, capture, discardSession, disconnect, pause, play, projectId, stopPlayback]);
 
@@ -396,6 +429,8 @@ export function useBiographerLive(
   return {
     state,
     error,
+    startupError,
+    clearStartupError: () => setStartupError(undefined),
     start,
     stop,
     cancel,

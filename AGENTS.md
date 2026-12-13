@@ -158,6 +158,8 @@ Execution update: the user subsequently authorized migration. `0050_biographer_c
 
 Story Whisperer is the single-author Step 2 interview. See [its storage and service contracts](docs/biographer.md) and the [local test guide](docs/biographer-local-testing.md). Use the regular structure job and wizard pricing for its handoff. Keep the internal usage relay schema aligned with SGW live-usage.ts. See the usage section in docs/biographer.md.
 
+Voice startup uses the authenticated `POST /api/biographer/voice-startup` audit described in [Biographer](docs/biographer.md). Keep reports free of interview content, credentials and personal identifiers.
+
 ## Paid print proofs
 
 WebApp owns paid print intents, generation-pinned proof manifests, versioned review and supplier reconciliation. An authenticated Admin ticket may release a staff-reviewed order. The authenticated print worker may release an eligible customer-paid Lulu order after signed-in approval or expiry of the current proof review. Selecting Lulu defaults new paid purchases to automatic release and supports an explicit global pause. Both paths use the same release reservation. See [the paid print operations guide](docs/PRINT_FULFILLMENT.md).

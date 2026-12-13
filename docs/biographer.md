@@ -60,3 +60,13 @@ Production migration ledger records `0050_biographer_complete` at ID 129 and `00
 The Live gateway sends authenticated counters to `POST /api/biographer/internal/usage`. WebApp validates the internal key and a strict event schema, then relays to SGW `POST /api/biographer/usage` using server credentials. Preserve event IDs for retries. Never add transcript, audio or arbitrary metadata to this endpoint. Saved recordings and Whisperer dictation also send server-resolved author and project IDs to SGW with their existing transcription requests.
 
 Deploy the SGW API first, then WebApp and finally the dedicated Live gateway. The SGW model release guide (docs/ai-upgrade.md) covers Vertex EU qualification, pricing, tests and rollback. No WebApp migration or browser credentials are required.
+
+## Auditing voice startup
+
+Live Voice and dictation resume the audio context and request microphone access from the same user gesture. The browser allows 30 seconds for microphone permission, then up to 10 seconds each for pending audio resume and worklet loading. Live Voice also allows 15 seconds each for session creation and socket opening, then 45 seconds for gateway admission and provider setup including fallback. These limits end when capture starts. They do not limit conversation length or transcription.
+
+Each attempt sends one best-effort JSON report to `POST /api/biographer/voice-startup` when capture starts, setup fails or the user cancels. The route requires an authenticated author and enabled Biographer. It rejects cross-site browser requests, bodies over 1 KiB and unexpected fields. Missing reports can indicate offline clients, expired authentication or a closed browser. Audit delivery never gates voice startup.
+
+In Cloud Logging filter by `jsonPayload.component="biographer-voice"` and `jsonPayload.message="Biographer voice startup"`. Group by `mode`, `stage`, `outcome`, `browser` and `platform`. Each `attemptId` identifies one attempt. The `times` values are stage start offsets in milliseconds from the tap. Compare them with `elapsedMs` for the total. A ready event confirms local capture setup, not receipt of a spoken reply. Failures use warning level. Ready and cancelled attempts use info level.
+
+Never add recordings, transcripts, device labels, raw user agents, exception messages, user or project IDs, URLs or tickets to the report. The route uses structured logs and needs no database migration.
