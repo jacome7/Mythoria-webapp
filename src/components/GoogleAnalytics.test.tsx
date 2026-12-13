@@ -18,9 +18,21 @@ function setConsent(analytics: boolean) {
 }
 
 describe('Google Analytics audit bootstrap', () => {
+  const originalChannel = window.MessageChannel;
+  const port = {
+    close: jest.fn(),
+    postMessage: jest.fn(),
+    onmessage: null as null | ((event: { data: unknown }) => void),
+  };
   const tag = () => document.getElementById('mythoria-audit-google-tag');
   beforeEach(() => {
+    Object.defineProperty(window, 'MessageChannel', {
+      configurable: true,
+      value: jest.fn(() => ({ port1: port, port2: { close: jest.fn() } })),
+    });
+    port.postMessage.mockClear();
     mockPathname = '/en-US';
+    document.body.dataset.ga4Frame = 'http://localhost:39817';
     window.history.replaceState(null, '', mockPathname);
     process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_ORIGIN = window.location.origin;
     process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_MEASUREMENT_ID = 'G-TEST123';
@@ -28,7 +40,9 @@ describe('Google Analytics audit bootstrap', () => {
     clearConsent();
   });
   afterEach(() => {
+    Object.defineProperty(window, 'MessageChannel', { configurable: true, value: originalChannel });
     tag()?.remove();
+    delete document.body.dataset.ga4Frame;
     delete process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_ORIGIN;
     delete process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_MEASUREMENT_ID;
     clearConsent();
@@ -48,24 +62,23 @@ describe('Google Analytics audit bootstrap', () => {
     render(<GoogleAnalytics />);
     expect(tag()).toBeNull();
     setConsent(true);
-    expect(tag()).toHaveAttribute('src', expect.stringContaining('gtag/js?id=G-TEST123'));
+    expect(tag()).toHaveAttribute('src', 'http://localhost:39817/api/analytics/frame');
+    expect(tag()).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin');
     expect(tag()).toHaveAttribute('referrerpolicy', 'no-referrer');
-    expect(window.gtag).toHaveBeenCalledWith(
-      'config',
-      'G-TEST123',
-      expect.objectContaining({
-        send_page_view: false,
-        page_title: 'Mythoria',
-        page_referrer: '',
-        allow_google_signals: false,
-      }),
-    );
-    expect(window.gtag).toHaveBeenCalledWith('set', 'url_passthrough', false);
+    expect(window.gtag).not.toHaveBeenCalled();
+    port.onmessage?.({ data: { ready: true } });
+    window.gtag('event', 'page_view', { page_title: 'Mythoria' });
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    setConsent(false);
+    expect(tag()).toBeNull();
+    port.onmessage?.({ data: { ready: true } });
+    expect(window.gtag).toBeUndefined();
   });
 
   it('sets the SDK opt-out before further measurements on a sensitive SPA route', () => {
     setConsent(true);
     const { rerender } = render(<GoogleAnalytics />);
+    port.onmessage?.({ data: { ready: true } });
     const flags = window as unknown as Record<string, unknown>;
     expect(flags['ga-disable-G-TEST123']).toBe(false);
 
@@ -73,7 +86,15 @@ describe('Google Analytics audit bootstrap', () => {
     window.history.pushState(null, '', mockPathname + '?return=%2Fen-US%2Fs%2Fprivate-sentinel');
     rerender(<GoogleAnalytics />);
     expect(flags['ga-disable-G-TEST123']).toBe(true);
-    expect(JSON.stringify(jest.mocked(window.gtag).mock.calls)).not.toContain('private-sentinel');
+    expect(tag()).toBeNull();
+    expect(port.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('never grants same-origin document access to a frame', () => {
+    document.body.dataset.ga4Frame = window.location.origin;
+    setConsent(true);
+    render(<GoogleAnalytics />);
+    expect(tag()).toBeNull();
   });
 
   it('never connects an audit browser to the production stream', () => {

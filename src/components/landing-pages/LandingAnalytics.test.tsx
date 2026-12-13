@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import Link from 'next/link';
 import LandingAnalytics, { resetLandingAnalyticsDedupeForTests } from './LandingAnalytics';
 import { CONSENT_UPDATED_EVENT } from '@/lib/consent';
+import { ANALYTICS_TAG_READY_EVENT } from '@/lib/analytics/destinations';
 
 const trackEventMock = jest.fn();
 const getGoogleAnalyticsContextMock = jest.fn();
@@ -33,7 +34,7 @@ describe('LandingAnalytics', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
-    trackEventMock.mockClear();
+    trackEventMock.mockReset().mockReturnValue(true);
     getGoogleAnalyticsContextMock.mockReset().mockResolvedValue({ sessionId: 1001 });
     consentStatus = 'granted';
     resetLandingAnalyticsDedupeForTests();
@@ -233,6 +234,24 @@ describe('LandingAnalytics', () => {
     expect(
       trackEventMock.mock.calls.filter(([eventName]) => eventName === 'landing_page_view'),
     ).toHaveLength(1);
+  });
+
+  it('retries an undelivered view when the tag becomes ready', async () => {
+    trackEventMock.mockReturnValueOnce(false).mockReturnValue(true);
+    render(
+      <LandingAnalytics
+        landingSlug="kids-fantasy"
+        primaryIntent="kids_adventures"
+        locale="en-US"
+        analytics={{ pageViewEvent: 'landing_page_view', variant: 'v1' }}
+      />,
+    );
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalledTimes(1));
+    act(() => window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT)));
+    await waitFor(() => expect(trackEventMock).toHaveBeenCalledTimes(2));
+    act(() => jest.advanceTimersByTime(3_000));
+    await act(async () => Promise.resolve());
+    expect(trackEventMock).toHaveBeenCalledTimes(2);
   });
 
   it('permits SPA navigation and a genuinely new GA4 session', async () => {

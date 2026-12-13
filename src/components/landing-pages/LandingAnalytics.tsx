@@ -3,6 +3,8 @@
 import { useEffect } from 'react';
 import type { LandingPageAnalyticsConfig } from '@/content/landing-pages/types';
 import { getGoogleAnalyticsContext, trackEvent } from '@/lib/analytics';
+import { ANALYTICS_TAG_READY_EVENT } from '@/lib/analytics/destinations';
+import { captureAnalyticsAttribution } from '@/lib/analytics/receipt-client';
 import { collectCampaignParams } from '@/lib/campaign-context';
 import { CONSENT_UPDATED_EVENT, getStoredConsent, type ConsentUpdatedDetail } from '@/lib/consent';
 
@@ -27,31 +29,50 @@ export default function LandingAnalytics({
     const pageViewEvent = analytics?.pageViewEvent;
     const variant = analytics?.variant ?? 'default';
     let disposed = false;
+    let retryTimers: number[] = [];
+    const clearRetries = () => {
+      retryTimers.forEach((timer) => window.clearTimeout(timer));
+      retryTimers = [];
+    };
 
     const emitLandingView = async () => {
       if (!pageViewEvent || getStoredConsent()?.state.analytics_storage !== 'granted') return;
       const context = await getGoogleAnalyticsContext({ forceRefresh: true });
-      if (disposed || !context?.sessionId) return;
+      if (
+        disposed ||
+        getStoredConsent()?.state.analytics_storage !== 'granted' ||
+        !context?.sessionId
+      )
+        return;
       const signature = [context.sessionId, window.location.pathname, pageViewEvent, variant].join(
         ':',
       );
       if (landingViewDedupe.has(signature)) return;
-      landingViewDedupe.add(signature);
-      trackEvent(pageViewEvent, {
+      const sent = trackEvent(pageViewEvent, {
         landing_slug: landingSlug,
         locale,
         ...(pageViewEvent === 'landing_page_view' ? { primary_intent: primaryIntent } : {}),
         variant,
       });
+      if (sent) landingViewDedupe.add(signature);
     };
 
     const handleConsentUpdated = (event: Event) => {
       const detail = (event as CustomEvent<ConsentUpdatedDetail>).detail;
-      if (detail.state.analytics_storage === 'granted') void emitLandingView();
+      if (detail.state.analytics_storage === 'granted') scheduleViews();
+      else clearRetries();
     };
 
-    void emitLandingView();
+    const scheduleViews = () => {
+      clearRetries();
+      void emitLandingView();
+      for (const delay of [250, 1_000, 3_000]) {
+        retryTimers.push(window.setTimeout(() => void emitLandingView(), delay));
+      }
+    };
+    scheduleViews();
     window.addEventListener(CONSENT_UPDATED_EVENT, handleConsentUpdated);
+    window.addEventListener(ANALYTICS_TAG_READY_EVENT, scheduleViews);
 
     const seen = new Set<string>();
     const timers = new Map<Element, number>();
@@ -119,7 +140,9 @@ export default function LandingAnalytics({
 
     return () => {
       disposed = true;
+      clearRetries();
       window.removeEventListener(CONSENT_UPDATED_EVENT, handleConsentUpdated);
+      window.removeEventListener(ANALYTICS_TAG_READY_EVENT, scheduleViews);
       observer.disconnect();
       timers.forEach((timer) => window.clearTimeout(timer));
       document.removeEventListener('click', clickHandler);
@@ -130,18 +153,13 @@ export default function LandingAnalytics({
 }
 
 async function captureAttribution(landingSlug: string, primaryIntent: string) {
+  if (getStoredConsent()?.state.analytics_storage !== 'granted') return;
   const analyticsContext = await getGoogleAnalyticsContext();
-  if (!analyticsContext) return;
-  const response = await fetch('/api/analytics/attribution', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      analyticsContext,
-      landingSlug,
-      primaryIntent,
-      campaign: collectCampaignParams(new URLSearchParams(window.location.search)),
-    }),
-    keepalive: true,
+  if (!analyticsContext || getStoredConsent()?.state.analytics_storage !== 'granted') return;
+  await captureAnalyticsAttribution({
+    analyticsContext,
+    landingSlug,
+    primaryIntent,
+    campaign: collectCampaignParams(new URLSearchParams(window.location.search)),
   });
-  await response.json().catch(() => null);
 }

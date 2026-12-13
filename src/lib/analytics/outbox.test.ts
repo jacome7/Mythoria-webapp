@@ -10,6 +10,7 @@ const fanOutAdConversionsMock = jest.fn();
 const deliverAdConversionsMock = jest.fn();
 const scrubPaymentOrderAdContextMock = jest.fn();
 const receiptMock = jest.fn();
+const productionStartMock = jest.fn();
 
 jest.mock('@/db', () => ({
   db: {
@@ -26,6 +27,7 @@ jest.mock('@/lib/pubsub', () => ({
 jest.mock('./destinations', () => ({
   ...jest.requireActual('./destinations'),
   getServerAnalyticsDestination: () => ({ measurementId: 'G-TEST123', apiSecret: 'test' }),
+  getProductionAnalyticsStart: () => productionStartMock(),
 }));
 
 jest.mock('./ga4', () => ({
@@ -94,6 +96,7 @@ describe('durable outbox drains', () => {
     receiptMock.mockResolvedValue([
       {
         clientId: '123.456',
+        sessionId: 1712345678,
         consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
       },
     ]);
@@ -102,6 +105,62 @@ describe('durable outbox drains', () => {
         select: () => ({ from: () => ({ where: () => ({ for: receiptMock }) }) }),
       }),
     );
+  });
+
+  it('does not claim pre-cutoff rows or drain without a production cutoff', async () => {
+    const previousTarget = process.env.ANALYTICS_DELIVERY_TARGET;
+    process.env.ANALYTICS_DELIVERY_TARGET = 'production';
+    try {
+      productionStartMock.mockReturnValueOnce(undefined);
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0 });
+      expect(selectMock).not.toHaveBeenCalled();
+      productionStartMock.mockReturnValue(new Date('2026-12-01T00:00:00.000Z'));
+      mockPendingRows([{ occurredAt: new Date('2026-11-30T23:59:59.999Z') }]);
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0 });
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(sendEventMock).not.toHaveBeenCalled();
+    } finally {
+      if (previousTarget === undefined) delete process.env.ANALYTICS_DELIVERY_TARGET;
+      else process.env.ANALYTICS_DELIVERY_TARGET = previousTarget;
+      productionStartMock.mockReset();
+    }
+  });
+
+  it('releases the claim if the production gate closes after validation', async () => {
+    const previousTarget = process.env.ANALYTICS_DELIVERY_TARGET;
+    process.env.ANALYTICS_DELIVERY_TARGET = 'production';
+    try {
+      const start = new Date(Date.now() - 60_000);
+      productionStartMock
+        .mockReturnValueOnce(start)
+        .mockReturnValueOnce(start)
+        .mockReturnValueOnce(undefined);
+      const entry = {
+        outboxId: 'entry',
+        dedupeKey: 'share:gate',
+        eventName: 'share',
+        attributionId: 'receipt-1',
+        clientId: '123.456',
+        sessionId: 1712345678,
+        engagementTimeMsec: 100,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+        params: {},
+        occurredAt: new Date(),
+        attempts: 0,
+      };
+      mockPendingRows([entry]);
+      const set = mockUpdate([entry]);
+      validateEventMock.mockResolvedValue({ ok: true, errors: [] });
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, deferred: 1 });
+      expect(sendEventMock).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith(
+        expect.objectContaining({ claimToken: null, claimedAt: null }),
+      );
+    } finally {
+      if (previousTarget === undefined) delete process.env.ANALYTICS_DELIVERY_TARGET;
+      else process.env.ANALYTICS_DELIVERY_TARGET = previousTarget;
+      productionStartMock.mockReset();
+    }
   });
 
   it('validates analytics before delivery and retries a rejected payload', async () => {
@@ -126,6 +185,9 @@ describe('durable outbox drains', () => {
     };
     mockPendingRows([entry]);
     const set = mockUpdate([entry]);
+    receiptMock.mockResolvedValue([
+      { clientId: entry.clientId, sessionId: entry.sessionId, consent: entry.consent },
+    ]);
     validateEventMock.mockResolvedValue({ ok: false, errors: ['invalid value'] });
 
     await expect(deliverAnalytics()).resolves.toEqual({
@@ -158,7 +220,9 @@ describe('durable outbox drains', () => {
     mockPendingRows([entry]);
     const set = mockUpdate([entry]);
     validateEventMock.mockResolvedValue({ ok: true, errors: [] });
-    receiptMock.mockResolvedValueOnce([{ clientId: entry.clientId, consent: entry.consent }]);
+    receiptMock.mockResolvedValueOnce([
+      { clientId: entry.clientId, sessionId: entry.sessionId, consent: entry.consent },
+    ]);
     receiptMock.mockResolvedValueOnce([]);
 
     await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, skipped: 1 });
@@ -197,6 +261,7 @@ describe('durable outbox drains', () => {
       dedupeKey: 'purchase:order-1',
       eventName: 'purchase',
       authorId: 'author-1',
+      attributionId: 'receipt-1',
       clientId: null,
       userId: 'clerk-1',
       sessionId: null,
@@ -247,6 +312,63 @@ describe('durable outbox drains', () => {
     );
   });
 
+  it('does not infer an attribution from another session for an unlinked event', async () => {
+    const pending = {
+      outboxId: 'unlinked',
+      dedupeKey: 'purchase:unlinked',
+      eventName: 'purchase',
+      authorId: 'author-1',
+      clientId: null,
+      sessionId: null,
+      engagementTimeMsec: null,
+      consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+      params: {},
+      occurredAt: new Date(),
+      attempts: 0,
+    };
+    mockPendingRows([pending]);
+    mockUpdate([pending]);
+    await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, deferred: 1 });
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(sendEventMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['client', '999.888', 123],
+    ['session', '123.456', 456],
+  ])(
+    'does not replace the event identity after the receipt %s changes',
+    async (_, clientId, sessionId) => {
+      const pending = {
+        outboxId: 'mismatch',
+        dedupeKey: 'purchase:mismatch',
+        eventName: 'purchase',
+        authorId: 'author-1',
+        attributionId: 'receipt-1',
+        clientId: '123.456',
+        sessionId: 123,
+        engagementTimeMsec: 100,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+        params: {},
+        occurredAt: new Date(),
+        attempts: 0,
+      };
+      selectMock
+        .mockReturnValueOnce(selectionFor([pending]))
+        .mockReturnValueOnce(selectionFor([{ attributionId: 'receipt-1', clientId, sessionId }]));
+      const set = mockUpdate([pending]);
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, skipped: 1 });
+      expect(set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          suppressionReason: 'receipt_unavailable',
+          lastError: 'Recorded analytics identity does not match the linked receipt',
+        }),
+      );
+      expect(validateEventMock).not.toHaveBeenCalled();
+      expect(sendEventMock).not.toHaveBeenCalled();
+    },
+  );
+
   it('defers a recent consented event without consuming a GA delivery attempt', async () => {
     const pending = {
       outboxId: 'outbox-1',
@@ -265,7 +387,7 @@ describe('durable outbox drains', () => {
       occurredAt: new Date(),
       attempts: 0,
     };
-    selectMock.mockReturnValueOnce(selectionFor([pending])).mockReturnValueOnce(selectionFor([]));
+    selectMock.mockReturnValueOnce(selectionFor([pending]));
     const set = mockUpdateSequence([[pending]]);
 
     await expect(deliverAnalytics()).resolves.toEqual({

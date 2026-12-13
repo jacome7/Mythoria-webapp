@@ -1,5 +1,5 @@
-import { getAuditBrowserMeasurementId } from './analytics/destinations';
-import { canLoadAuditBrowserTag } from './analytics/page-context';
+import { getBrowserMeasurementId } from './analytics/destinations';
+import { revokeAnalyticsAttributionReceipt } from './analytics/receipt-client';
 
 /**
  * Google Consent Mode v2 utilities
@@ -173,10 +173,7 @@ export function saveConsent(
   document.cookie = `${CONSENT_COOKIE_NAME}=${cookieValue}; expires=${expires.toUTCString()}; path=/; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
   if (revokeReferral && typeof fetch === 'function')
     void fetch('/api/referrals/clear', { method: 'POST' }).catch(() => undefined);
-  if (revokeAnalytics && typeof fetch === 'function')
-    void fetch('/api/analytics/attribution/revoke', { method: 'POST', keepalive: true }).catch(
-      () => undefined,
-    );
+  if (revokeAnalytics && typeof fetch === 'function') void revokeAnalyticsAttributionReceipt();
 }
 
 /**
@@ -198,8 +195,6 @@ export function updateGoogleConsent(state: ConsentState): void {
     return;
   }
 
-  const consentPayload = { ...getDefaultConsent(), analytics_storage: state.analytics_storage };
-
   const dispatchUpdate = () =>
     window.dispatchEvent(
       new CustomEvent<ConsentUpdatedDetail>(CONSENT_UPDATED_EVENT, {
@@ -210,18 +205,11 @@ export function updateGoogleConsent(state: ConsentState): void {
       }),
     );
 
-  const measurementId = getAuditBrowserMeasurementId(window.location.origin);
+  const measurementId = getBrowserMeasurementId(window.location.origin);
   if (measurementId && state.analytics_storage === 'denied') {
     (window as unknown as Record<string, unknown>)[`ga-disable-${measurementId}`] = true;
   }
-  if (
-    window.gtag &&
-    measurementId &&
-    document.getElementById('mythoria-audit-google-tag') &&
-    canLoadAuditBrowserTag(new URL(window.location.href), document.referrer)
-  ) {
-    window.gtag('consent', 'update', consentPayload);
-  }
+  // The isolated frame is torn down on withdrawal. No consent ping is sent.
   dispatchUpdate();
 }
 

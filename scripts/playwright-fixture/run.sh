@@ -50,6 +50,11 @@ if [[ "${RUN_ANALYTICS_NETWORK_AUDIT:-0}" == 1 ]]; then
   fi
   export NEXT_PUBLIC_ANALYTICS_AUDIT_ORIGIN="$PLAYWRIGHT_BASE_URL"
   export NEXT_PUBLIC_BASE_URL="$PLAYWRIGHT_BASE_URL" NEXT_PUBLIC_GA_DEBUG=true
+  ANALYTICS_FRAME_PORT="$(select_port)"
+  while [[ "$ANALYTICS_FRAME_PORT" == "$PORT" || "$ANALYTICS_FRAME_PORT" == "$DB_PORT" ]]; do
+    ANALYTICS_FRAME_PORT="$(select_port)"
+  done
+  export ANALYTICS_AUDIT_FRAME_ORIGIN="http://localhost:$ANALYTICS_FRAME_PORT"
 fi
 export NEXT_TELEMETRY_DISABLED=1 CLERK_TELEMETRY_DISABLED=1
 export PLAYWRIGHT_CLERK_FIXTURE=1 PLAYWRIGHT_CLERK_TICKET_AUTH=1 REFRESH_AUTH=1
@@ -67,6 +72,10 @@ export STORY_GENERATION_WORKFLOW_API_KEY=print-sgw-fixture NOTIFICATION_ENGINE_A
 
 cleanup() {
   if [[ -n "${app_pid:-}" ]]; then kill "$app_pid" 2>/dev/null || true; fi
+  if [[ -n "${analytics_frame_pid:-}" ]]; then
+    kill "$analytics_frame_pid" 2>/dev/null || true
+    wait "$analytics_frame_pid" 2>/dev/null || true
+  fi
   if [[ -n "${db_started:-}" ]]; then "$E2E_PG_BIN/pg_ctl" -D "$fixture/pgdata" -m fast -w stop; fi
   rm -rf "$fixture"/pgdata "$fixture"/node_modules "$fixture"/.next/cache "$fixture"/.next/standalone
   rm -f "$fixture"/clerk-session.txt "$fixture"/survey.log "$fixture"/tests/playwright/.auth/user.json
@@ -113,4 +122,14 @@ for attempt in {1..20}; do
   sleep 1
 done
 curl --noproxy '*' -fsS --max-time 2 "$PLAYWRIGHT_BASE_URL/robots.txt" >/dev/null
+if [[ "${RUN_ANALYTICS_NETWORK_AUDIT:-0}" == 1 ]]; then
+  PORT="$ANALYTICS_FRAME_PORT" node .next/standalone/server.js > analytics-frame-server.log 2>&1 &
+  analytics_frame_pid=$!
+  for attempt in {1..20}; do
+    kill -0 "$analytics_frame_pid"
+    if curl --noproxy '*' -fs --max-time 2 "$ANALYTICS_AUDIT_FRAME_ORIGIN/robots.txt" >/dev/null; then break; fi
+    sleep 1
+  done
+  curl --noproxy '*' -fsS --max-time 2 "$ANALYTICS_AUDIT_FRAME_ORIGIN/robots.txt" >/dev/null
+fi
 node node_modules/.bin/playwright test --workers=3 "$@"

@@ -1,4 +1,5 @@
 import { SUPPORTED_LOCALES } from '@/config/locales';
+import { isValidIntent } from '@/constants/intents';
 import { getLandingPage } from '@/content/landing-pages';
 
 export const ANALYTICS_BASE_URL = 'https://mythoria.pt';
@@ -126,6 +127,24 @@ export function canLoadAuditBrowserTag(url: URL, referrer: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Only the isolated GA frame may observe fixed, non-identifying funnel steps.
+ * The Ads pixel retains the narrower public-only gate above. */
+export function canMeasureGaPage(url: URL, referrer: string): boolean {
+  const clean = new URL(url.href);
+  const intent = clean.searchParams.get('intent');
+  if (intent && isValidIntent(intent) && clean.searchParams.getAll('intent').length === 1)
+    clean.searchParams.delete('intent');
+  if (canLoadAuditBrowserTag(clean, referrer)) return true;
+  if (clean.search || clean.hash || sanitizeAnalyticsPathname(clean.pathname) !== clean.pathname)
+    return false;
+  if (
+    !/^\/[a-z]{2}-[A-Z]{2}\/(?:buy-credits|tell-your-story(?:\/step-[1-5])?)$/.test(clean.pathname)
+  )
+    return false;
+  const locale = clean.pathname.split('/')[1];
+  return canLoadAuditBrowserTag(new URL('/' + locale, clean), referrer);
 }
 
 export function currentBrowserPageContext(): {

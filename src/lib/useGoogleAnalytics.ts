@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { trackEvent } from './analytics';
 import { ANALYTICS_TAG_READY_EVENT } from './analytics/destinations';
-import { canLoadAuditBrowserTag, sanitizeAnalyticsPathname } from './analytics/page-context';
+import { canMeasureGaPage, sanitizeAnalyticsPathname } from './analytics/page-context';
 import { CONSENT_UPDATED_EVENT, getStoredConsent } from './consent';
 
 export function sanitizeAnalyticsPath(pathname: string): string {
@@ -22,7 +22,10 @@ export function useGoogleAnalytics() {
         return;
       }
       const url = new URL(window.location.href);
-      if (!canLoadAuditBrowserTag(url, document.referrer)) return;
+      if (!canMeasureGaPage(url, document.referrer)) {
+        lastPageView.current = undefined;
+        return;
+      }
       const path = sanitizeAnalyticsPath(pathname || url.pathname);
       if (lastPageView.current === path) return;
       if (trackEvent('page_view')) lastPageView.current = path;

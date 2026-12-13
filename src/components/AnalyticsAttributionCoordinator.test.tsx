@@ -20,6 +20,8 @@ jest.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
 jest.mock('@/lib/analytics/receipt-client', () => ({
   captureAnalyticsAttribution: (...params: unknown[]) => mockCapture(...params),
   clearAnalyticsAttributionReceipt: () => mockReceiptClear(),
+  revokeAnalyticsAttributionReceipt: () =>
+    fetch('/api/analytics/attribution/revoke', { method: 'POST', keepalive: true }),
 }));
 jest.mock('@/lib/analytics', () => ({
   getGoogleAnalyticsContext: (...params: unknown[]) => mockGetContext(...params),
@@ -27,6 +29,7 @@ jest.mock('@/lib/analytics', () => ({
 }));
 
 import AnalyticsAttributionCoordinator from './AnalyticsAttributionCoordinator';
+import { ANALYTICS_TAG_READY_EVENT } from '@/lib/analytics/destinations';
 
 function setConsent(analytics: boolean) {
   const preferences = { analytics, advertising: false };
@@ -103,5 +106,19 @@ describe('AnalyticsAttributionCoordinator', () => {
       .mock.calls.filter(([url]) => url === '/api/analytics/attribution/link');
     expect(links).toHaveLength(1);
     expect(JSON.stringify(links)).not.toContain('synthetic-clerk-identity');
+  });
+
+  it('enriches an existing receipt after tag readiness without replaying campaign data', async () => {
+    setConsent(true);
+    window.history.replaceState(null, '', '/en-US?utm_source=google');
+    render(<AnalyticsAttributionCoordinator />);
+    await waitFor(() => expect(mockCapture).toHaveBeenCalledTimes(1));
+    mockGetContext.mockResolvedValueOnce({ clientId: '123.456', sessionId: 123 });
+    act(() => window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT)));
+    await waitFor(() => expect(mockCapture).toHaveBeenCalledTimes(2));
+    expect(mockCapture.mock.calls[1][0]).toMatchObject({
+      analyticsContext: { clientId: '123.456', sessionId: 123 },
+      campaign: undefined,
+    });
   });
 });

@@ -314,6 +314,7 @@ export async function POST(request: NextRequest) {
     // Compare the row at UPDATE time, not the earlier SELECT snapshot: parallel
     // captures must not retain an old boundary after a real acquisition change.
     const temporalContext = {
+      clientId: analytics.clientId,
       sessionId: analytics.sessionId,
       consent: analytics.consent,
       landingSlug,

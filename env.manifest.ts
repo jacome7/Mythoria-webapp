@@ -668,6 +668,12 @@ export const envManifest: EnvVarDescriptor[] = [
     note: 'GA4 server delivery destination: off, production or audit. Audit needs separate IDs.',
   },
   {
+    name: 'ANALYTICS_PRODUCTION_START_AT',
+    required: false,
+    scopes: ['prod', 'runtime'],
+    note: 'UTC release cutoff for new GA4 events. Missing or invalid values disable production delivery.',
+  },
+  {
     name: 'ANALYTICS_PRIVACY_PAUSE',
     required: false,
     secret: false,
@@ -680,6 +686,12 @@ export const envManifest: EnvVarDescriptor[] = [
     scopes: ['prod', 'runtime'],
     default: 'false',
     note: 'Daily first-party aggregate counts on the canonical production deployment.',
+  },
+  {
+    name: 'ANALYTICS_AUDIT_FRAME_ORIGIN',
+    required: false,
+    scopes: ['dev', 'runtime'],
+    note: 'Second localhost origin for the isolated GA4 browser audit only.',
   },
   {
     name: 'NEXT_PUBLIC_ANALYTICS_AUDIT_ORIGIN',

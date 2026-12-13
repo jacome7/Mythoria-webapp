@@ -111,6 +111,48 @@ describe('resolveServerAnalyticsContext', () => {
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  it('does not mix page or engagement context from a different browser identity', async () => {
+    mockAttributions([
+      {
+        attributionId: 'attribution-1',
+        clientId: '123.456',
+        sessionId: 123,
+        latestPath: '/en-US/pricing',
+        engagementTimeMsec: 100,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+      },
+    ]);
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await resolveServerAnalyticsContext({
+        attributionId: 'attribution-1',
+        authorId: 'author-1',
+        storedConsentValue: grantedCookie,
+        browserContext: {
+          clientId: '999.888',
+          sessionId: 456,
+          pageLocation: 'https://mythoria.pt/en-US/other',
+          engagementTimeMsec: 999,
+          primaryIntent: 'romance',
+          consent: {
+            analyticsStorage: 'granted',
+            adUserData: 'denied',
+            adPersonalization: 'denied',
+          },
+        },
+      });
+      expect(result.context).toMatchObject({
+        clientId: '123.456',
+        sessionId: 123,
+        engagementTimeMsec: 100,
+      });
+      expect(result.context?.pageLocation).not.toContain('/other');
+      expect(result.primaryIntent).toBeUndefined();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
   it('does not accept a stale browser context after analytics consent is denied', async () => {
     await expect(
       resolveServerAnalyticsContext({

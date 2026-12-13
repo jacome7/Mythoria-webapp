@@ -8,8 +8,8 @@ import type {
 } from './analytics/ecommerce';
 import { readIntentContextFromDocumentCookie } from './campaign-context';
 import { INTENT_CONTEXT_COOKIE } from '@/types/intent-context';
-import { canLoadAuditBrowserTag, currentBrowserPageContext } from './analytics/page-context';
-import { getAuditBrowserMeasurementId, isGaClientId } from './analytics/destinations';
+import { canMeasureGaPage, currentBrowserPageContext } from './analytics/page-context';
+import { getBrowserMeasurementId, isGaClientId } from './analytics/destinations';
 import {
   GA4_EVENT_NAMES,
   sanitizeAnalyticsEventParams,
@@ -64,20 +64,8 @@ export interface PaidActionEventParams extends AnalyticsEventParams {
 function browserDestination(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   if (getStoredConsent()?.state.analytics_storage !== 'granted') return undefined;
-  if (!canLoadAuditBrowserTag(new URL(window.location.href), document.referrer)) return undefined;
-  return getAuditBrowserMeasurementId(window.location.origin);
-}
-
-export function ensureGtag(): Window['gtag'] | null {
-  if (typeof window === 'undefined') return null;
-  window.dataLayer = window.dataLayer || [];
-  window.gtag =
-    window.gtag ||
-    function gtag() {
-      // Match the queue entry shape consumed by Google's tag loader.
-      window.dataLayer.push(arguments);
-    };
-  return window.gtag;
+  if (!canMeasureGaPage(new URL(window.location.href), document.referrer)) return undefined;
+  return getBrowserMeasurementId(window.location.origin);
 }
 
 /** Queue a consent-aware GA4 event without injecting high-cardinality page context. */
@@ -201,8 +189,10 @@ const CONTEXT_CACHE_MS = 5 * 60 * 1000;
 const RETRY_DELAYS_MS = [0, 100, 250, 500, 1_000, 2_000] as const;
 let cachedAnalyticsContext: { value: ClientAnalyticsContext; expiresAt: number } | undefined;
 let analyticsContextResolution: Promise<ClientAnalyticsContext | undefined> | undefined;
+let contextEpoch = 0;
 
 export function clearGoogleAnalyticsContextCache(): void {
+  contextEpoch++;
   cachedAnalyticsContext = undefined;
   analyticsContextResolution = undefined;
 }
@@ -282,6 +272,7 @@ export async function getGoogleAnalyticsContext(
     };
   }
 
+  const epoch = contextEpoch;
   analyticsContextResolution ??= resolveGoogleAnalyticsContext(
     Date.now() + Math.max(0, options.timeoutMs),
   );
@@ -293,7 +284,7 @@ export async function getGoogleAnalyticsContext(
       cachedAnalyticsContext = { value: context, expiresAt: Date.now() + CONTEXT_CACHE_MS };
     }
   }
-  return context && getStoredConsent()?.state.analytics_storage === 'granted'
+  return context && epoch === contextEpoch && browserDestination()
     ? { ...context, ...currentBrowserPageContext(), engagementTimeMsec: 100 }
     : undefined;
 }

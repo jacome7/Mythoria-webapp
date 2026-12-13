@@ -4,6 +4,10 @@ import { useUser } from '@clerk/nextjs';
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { clearGoogleAnalyticsContextCache, getGoogleAnalyticsContext } from '@/lib/analytics';
+import {
+  ANALYTICS_TAG_READY_EVENT,
+  ANALYTICS_URL_CLEANED_EVENT,
+} from '@/lib/analytics/destinations';
 import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
 import {
   captureAnalyticsAttribution,
@@ -105,13 +109,21 @@ export default function AnalyticsAttributionCoordinator() {
 
   useEffect(() => {
     let disposed = false;
-    const capture = async (includeCurrentCampaign: boolean) => {
+    let enriched = false;
+    let linking = false;
+    let enrichmentTimers: number[] = [];
+    const clearEnrichmentTimers = () => {
+      enrichmentTimers.forEach((timer) => window.clearTimeout(timer));
+      enrichmentTimers = [];
+    };
+    const capture = async (includeCurrentCampaign: boolean, force = false) => {
       if (getStoredConsent()?.state.analytics_storage !== 'granted') return;
       const url = new URL(window.location.href);
       const safePath = sanitizeAnalyticsPathname(url.pathname);
       const signature = safePath + (includeCurrentCampaign ? url.search : '');
       const signedInAuthor = currentAuthor.current;
-      if (lastCapture.current === signature && signedInAuthor === linkedAuthor.current) return;
+      if (!force && lastCapture.current === signature && signedInAuthor === linkedAuthor.current)
+        return;
       lastCapture.current = signature;
 
       const campaign = includeCurrentCampaign ? collectCampaignParams(url.searchParams) : undefined;
@@ -134,16 +146,23 @@ export default function AnalyticsAttributionCoordinator() {
         lastCapture.current = undefined;
         return;
       }
+      if (analyticsContext?.sessionId) enriched = true;
       clearCampaignFromCurrentUrl();
-      if (signedInAuthor && linkedAuthor.current !== signedInAuthor) {
-        if (
-          await linkAttribution(
-            '/api/analytics/attribution/link',
-            true,
-            () => !disposed && currentAuthor.current === signedInAuthor,
-          )
-        ) {
-          linkedAuthor.current = signedInAuthor;
+      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+      if (signedInAuthor && linkedAuthor.current !== signedInAuthor && !linking) {
+        linking = true;
+        try {
+          if (
+            await linkAttribution(
+              '/api/analytics/attribution/link',
+              true,
+              () => !disposed && currentAuthor.current === signedInAuthor,
+            )
+          ) {
+            linkedAuthor.current = signedInAuthor;
+          }
+        } finally {
+          linking = false;
         }
       }
     };
@@ -152,6 +171,8 @@ export default function AnalyticsAttributionCoordinator() {
       const { state } = (event as CustomEvent<ConsentUpdatedDetail>).detail;
       clearGoogleAnalyticsContextCache();
       if (state.analytics_storage !== 'granted') {
+        clearEnrichmentTimers();
+        enriched = false;
         clearAnalyticsAttributionReceipt();
         linkedAuthor.current = undefined;
         lastCapture.current = undefined;
@@ -161,17 +182,36 @@ export default function AnalyticsAttributionCoordinator() {
       // A grant starts a new observation window. Earlier navigation and campaign touches are discarded.
       clearCampaignFromCurrentUrl();
       void capture(false);
+      scheduleEnrichment();
     };
+    // The receipt can be created before the asynchronously loaded tag has a
+    // client/session. Enrich it once the tag is ready, without replaying the URL.
+    const scheduleEnrichment = () => {
+      clearEnrichmentTimers();
+      for (const delay of [250, 1_000, 3_000]) {
+        enrichmentTimers.push(
+          window.setTimeout(() => {
+            if (!enriched) void capture(false, true);
+          }, delay),
+        );
+      }
+    };
+    const onTagReady = () => scheduleEnrichment();
 
     const consent = getStoredConsent()?.state;
-    if (consent?.analytics_storage === 'granted') void capture(true);
-    else if (consent) clearCampaignFromCurrentUrl();
+    if (consent?.analytics_storage === 'granted') {
+      void capture(true);
+      scheduleEnrichment();
+    } else if (consent) clearCampaignFromCurrentUrl();
     else if (/\/sign-up(?:\/|$)/.test(pathname)) void ensureConsentChoice();
 
     window.addEventListener(CONSENT_UPDATED_EVENT, onConsent);
+    window.addEventListener(ANALYTICS_TAG_READY_EVENT, onTagReady);
     return () => {
       disposed = true;
+      clearEnrichmentTimers();
       window.removeEventListener(CONSENT_UPDATED_EVENT, onConsent);
+      window.removeEventListener(ANALYTICS_TAG_READY_EVENT, onTagReady);
     };
   }, [author, pathname]);
 

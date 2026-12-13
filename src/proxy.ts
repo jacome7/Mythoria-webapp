@@ -159,6 +159,7 @@ export const proxy = clerkMiddleware(
     // Allow service worker, manifest, and well-known assets to bypass i18n/auth so they stay at the root scope
     if (
       pathname === '/sw.js' ||
+      pathname === '/api/analytics/frame' ||
       pathname.startsWith('/workbox-') ||
       pathname === '/manifest.webmanifest' ||
       pathname.startsWith('/.well-known/')

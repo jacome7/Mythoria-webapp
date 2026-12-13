@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
-import { and, asc, desc, eq, getTableColumns, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, gte, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   analyticsOutbox,
@@ -19,7 +19,11 @@ import {
   scrubPaymentOrderAdContext,
 } from '@/lib/openai-ads/outbox';
 import { ga4Service } from './ga4';
-import { getServerAnalyticsDestination, isGaClientId } from './destinations';
+import {
+  getProductionAnalyticsStart,
+  getServerAnalyticsDestination,
+  isGaClientId,
+} from './destinations';
 import { ANALYTICS_BASE_URL, sanitizeAnalyticsPageUrl } from './page-context';
 import { storyShareEventParams, storyShareFromCampaign } from './story-share';
 
@@ -91,6 +95,13 @@ export async function deliverAnalytics(): Promise<{
   deferred: number;
 }> {
   if (!getServerAnalyticsDestination()) return { delivered: 0, failed: 0, skipped: 0, deferred: 0 };
+  const productionStart =
+    process.env.ANALYTICS_DELIVERY_TARGET === 'production'
+      ? getProductionAnalyticsStart()
+      : undefined;
+  if (process.env.ANALYTICS_DELIVERY_TARGET === 'production' && !productionStart) {
+    return { delivered: 0, failed: 0, skipped: 0, deferred: 0 };
+  }
   const now = new Date();
   const abandonedBefore = new Date(now.getTime() - ABANDONED_ANALYTICS_CLAIM_MS);
   const entries = await db
@@ -100,6 +111,7 @@ export async function deliverAnalytics(): Promise<{
       and(
         isNull(analyticsOutbox.deliveredAt),
         isNull(analyticsOutbox.skippedAt),
+        productionStart ? gte(analyticsOutbox.occurredAt, productionStart) : undefined,
         lte(analyticsOutbox.availableAt, now),
         lt(analyticsOutbox.attempts, MAX_DELIVERY_ATTEMPTS),
         or(isNull(analyticsOutbox.claimedAt), lte(analyticsOutbox.claimedAt, abandonedBefore)),
@@ -114,6 +126,8 @@ export async function deliverAnalytics(): Promise<{
   let deferred = 0;
 
   for (const entry of entries) {
+    // Keep an independent guard as well as the database predicate for the claim.
+    if (productionStart && entry.occurredAt < productionStart) continue;
     const claimTime = new Date();
     const claimToken = randomUUID();
     const [claimed] = await db
@@ -124,6 +138,7 @@ export async function deliverAnalytics(): Promise<{
           eq(analyticsOutbox.outboxId, entry.outboxId),
           isNull(analyticsOutbox.deliveredAt),
           isNull(analyticsOutbox.skippedAt),
+          productionStart ? gte(analyticsOutbox.occurredAt, productionStart) : undefined,
           lte(analyticsOutbox.availableAt, claimTime),
           lt(analyticsOutbox.attempts, MAX_DELIVERY_ATTEMPTS),
           or(isNull(analyticsOutbox.claimedAt), lte(analyticsOutbox.claimedAt, abandonedBefore)),
@@ -156,13 +171,7 @@ export async function deliverAnalytics(): Promise<{
 
     let effectiveEntry = claimed;
     let effectiveAttribution: typeof analyticsAttributions.$inferSelect | undefined;
-    if (
-      effectiveEntry.authorId &&
-      (effectiveEntry.attributionId ||
-        !effectiveEntry.clientId ||
-        !effectiveEntry.sessionId ||
-        !effectiveEntry.engagementTimeMsec)
-    ) {
+    if (effectiveEntry.authorId && effectiveEntry.attributionId) {
       const eventTimeConditions = [
         isNull(analyticsAttributions.revokedAt),
         lte(analyticsAttributions.createdAt, effectiveEntry.occurredAt),
@@ -176,32 +185,37 @@ export async function deliverAnalytics(): Promise<{
           eq(analyticsAttributions.authorId, effectiveEntry.authorId),
         ),
       ];
-      const [attribution] = effectiveEntry.attributionId
-        ? await db
-            .select()
-            .from(analyticsAttributions)
-            .where(
-              and(
-                eq(analyticsAttributions.attributionId, effectiveEntry.attributionId),
-                ...eventTimeConditions,
-              ),
-            )
-            .limit(1)
-        : await db
-            .select()
-            .from(analyticsAttributions)
-            .where(
-              and(
-                eq(analyticsAttributions.authorId, effectiveEntry.authorId),
-                ...eventTimeConditions,
-                ...(effectiveEntry.sessionId
-                  ? [eq(analyticsAttributions.sessionId, effectiveEntry.sessionId)]
-                  : []),
-              ),
-            )
-            .orderBy(desc(analyticsAttributions.createdAt))
-            .limit(1);
+      const [attribution] = await db
+        .select()
+        .from(analyticsAttributions)
+        .where(
+          and(
+            eq(analyticsAttributions.attributionId, effectiveEntry.attributionId),
+            ...eventTimeConditions,
+          ),
+        )
+        .limit(1);
       if (attribution) {
+        // Never rewrite an identity that was already captured with the event. Comparing
+        // after enrichment would only compare the receipt with its own copied values.
+        if (
+          (effectiveEntry.clientId && effectiveEntry.clientId !== attribution.clientId) ||
+          (effectiveEntry.sessionId && effectiveEntry.sessionId !== attribution.sessionId)
+        ) {
+          await db
+            .update(analyticsOutbox)
+            .set({
+              skippedAt: new Date(),
+              suppressionReason: 'receipt_unavailable',
+              claimToken: null,
+              claimedAt: null,
+              lastError: 'Recorded analytics identity does not match the linked receipt',
+            })
+            .where(claimWhere);
+          logAnalyticsOutcome(effectiveEntry, 'skipped', { reason: 'identity_mismatch' });
+          skipped += 1;
+          continue;
+        }
         effectiveAttribution = attribution;
         const primaryIntent = attribution.firstPrimaryIntent || attribution.primaryIntent;
         const pageLocation = attribution.latestPath
@@ -348,6 +362,17 @@ export async function deliverAnalytics(): Promise<{
     const attributionId = effectiveEntry.attributionId;
     const withCurrentConsent = (send: typeof ga4Service.sendEvent) =>
       db.transaction(async (tx) => {
+        // Recheck the runtime gate immediately before each external request.
+        const currentStart =
+          process.env.ANALYTICS_DELIVERY_TARGET === 'production'
+            ? getProductionAnalyticsStart()
+            : undefined;
+        if (
+          !getServerAnalyticsDestination() ||
+          (process.env.ANALYTICS_DELIVERY_TARGET === 'production' &&
+            (!currentStart || event.occurredAt < currentStart))
+        )
+          return 'destination_disabled' as const;
         // Sharing the receipt lock establishes a cutoff at revoke acknowledgment. Keep only
         // a bounded network request inside each transaction and recheck between the two sends.
         const [receipt] = await tx
@@ -358,10 +383,28 @@ export async function deliverAnalytics(): Promise<{
               eq(analyticsAttributions.attributionId, attributionId),
               isNull(analyticsAttributions.revokedAt),
               lte(analyticsAttributions.createdAt, event.occurredAt),
+              gt(analyticsAttributions.expiresAt, new Date()),
+              gt(analyticsAttributions.expiresAt, event.occurredAt),
+              or(
+                isNull(analyticsAttributions.latestAttributionAt),
+                lte(analyticsAttributions.latestAttributionAt, event.occurredAt),
+              ),
+              effectiveEntry.authorId
+                ? or(
+                    isNull(analyticsAttributions.authorId),
+                    eq(analyticsAttributions.authorId, effectiveEntry.authorId),
+                  )
+                : undefined,
             ),
           )
           .for('share');
-        if (!receipt || receipt.clientId !== event.clientId) return undefined;
+        if (
+          !receipt ||
+          receipt.clientId !== event.clientId ||
+          receipt.sessionId !== event.sessionId ||
+          receipt.consent.analyticsStorage !== 'granted'
+        )
+          return undefined;
         return send({
           ...event,
           consent: {
@@ -377,7 +420,18 @@ export async function deliverAnalytics(): Promise<{
       });
 
     const validation = await withCurrentConsent(ga4Service.validateEvent);
-    const result = validation?.ok ? await withCurrentConsent(ga4Service.sendEvent) : validation;
+    const result =
+      validation && validation !== 'destination_disabled' && validation.ok
+        ? await withCurrentConsent(ga4Service.sendEvent)
+        : validation;
+    if (result === 'destination_disabled') {
+      await db
+        .update(analyticsOutbox)
+        .set({ claimToken: null, claimedAt: null, lastError: 'Analytics destination disabled' })
+        .where(claimWhere);
+      deferred += 1;
+      continue;
+    }
     if (!result) {
       await db
         .update(analyticsOutbox)
@@ -422,7 +476,10 @@ export async function deliverAnalytics(): Promise<{
           ...(attempts >= MAX_DELIVERY_ATTEMPTS
             ? {
                 skippedAt: new Date(),
-                suppressionReason: validation?.ok ? 'transport_failed' : 'validation_failed',
+                suppressionReason:
+                  validation && validation !== 'destination_disabled' && validation.ok
+                    ? 'transport_failed'
+                    : 'validation_failed',
               }
             : {}),
         })

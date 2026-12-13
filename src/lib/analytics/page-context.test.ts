@@ -1,10 +1,34 @@
 import {
+  canMeasureGaPage,
+  canLoadAuditBrowserTag,
   redactedPageParams,
   sanitizeAnalyticsPageUrl,
   sanitizeAnalyticsPathname,
 } from './page-context';
 
 describe('analytics page context privacy boundary', () => {
+  it('allows only known intents and fixed funnel paths in isolated GA, not the Ads pixel', () => {
+    for (const route of [
+      '/pt-PT?intent=kids_adventures',
+      '/pt-PT/buy-credits',
+      '/en-US/tell-your-story/step-3',
+    ]) {
+      const url = new URL(route, 'https://mythoria.pt');
+      expect(canMeasureGaPage(url, '')).toBe(true);
+      expect(canLoadAuditBrowserTag(url, '')).toBe(false);
+    }
+    for (const route of [
+      '/pt-PT?intent=private-token',
+      '/pt-PT?intent=romance&token=test',
+      '/pt-PT/buy-credits?session_id=test',
+      '/en-US/sign-in',
+      '/pt-PT/s/test',
+      '/pt-PT/profile',
+      '/en-US/tell-your-story/step-5#private',
+    ]) {
+      expect(canMeasureGaPage(new URL(route, 'https://mythoria.pt'), '')).toBe(false);
+    }
+  });
   it('removes query strings and redacts private path identifiers', () => {
     expect(
       sanitizeAnalyticsPageUrl(

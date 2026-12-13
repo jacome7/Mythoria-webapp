@@ -10,7 +10,11 @@ import { SUPPORTED_LOCALES } from '@/config/locales';
 import { getIntentContext } from '@/app/i/actions';
 import { resolveWebsiteTheme } from '@/constants/websiteTheme';
 import { HomepageThemeProvider } from '@/hooks/useHomepageTheme';
-import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+import {
+  analyticsPrivacyPaused,
+  getProductionBrowserId,
+  getAnalyticsFrameConfig,
+} from '@/lib/analytics/destinations';
 import './globals.css';
 
 // Base metadata for non-localized routes only
@@ -79,6 +83,8 @@ export default async function RootLayout({
         <body
           suppressHydrationWarning={true}
           data-analytics-privacy-paused={pauseAnalytics || undefined}
+          data-ga4-stream={getProductionBrowserId()}
+          data-ga4-frame={getAnalyticsFrameConfig()?.frame}
         >
           {!pauseAnalytics && (
             <Suspense fallback={null}>

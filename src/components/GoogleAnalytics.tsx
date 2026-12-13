@@ -1,73 +1,112 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { ensureGtag } from '@/lib/analytics';
+import { clearGoogleAnalyticsContextCache } from '@/lib/analytics';
 import {
   ANALYTICS_TAG_READY_EVENT,
-  getAuditBrowserMeasurementId,
+  ANALYTICS_URL_CLEANED_EVENT,
+  getBrowserMeasurementId,
 } from '@/lib/analytics/destinations';
-import { canLoadAuditBrowserTag, sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
-import { CONSENT_UPDATED_EVENT, getDefaultConsent, getStoredConsent } from '@/lib/consent';
+import { canMeasureGaPage } from '@/lib/analytics/page-context';
+import { CONSENT_UPDATED_EVENT, getStoredConsent } from '@/lib/consent';
 
 const TAG_ID = 'mythoria-audit-google-tag';
 
 export default function GoogleAnalytics() {
   const pathname = usePathname();
-
+  const refresh = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const measurementId = getAuditBrowserMeasurementId(window.location.origin);
-    if (!measurementId) return;
-    const disableKey = `ga-disable-${measurementId}`;
+    const id = getBrowserMeasurementId(window.location.origin);
+    const frameOrigin = document.body.dataset.ga4Frame;
+    if (!id || !frameOrigin || typeof MessageChannel === 'undefined') return;
+    if (frameOrigin === window.location.origin) return;
+    if (
+      window.location.origin === 'https://mythoria.pt'
+        ? frameOrigin !== 'https://www.mythoria.pt'
+        : !/^http:\/\/localhost:\d+$/.test(frameOrigin) || window.location.hostname !== 'localhost'
+    )
+      return;
     const globals = window as unknown as Record<string, unknown>;
-    const sync = () => {
-      const url = new URL(window.location.href);
-      const granted = getStoredConsent()?.state.analytics_storage === 'granted';
-      const safe = granted && canLoadAuditBrowserTag(url, document.referrer);
-      const wasDisabled = globals[disableKey] !== false;
-      globals[disableKey] = !safe;
-      if (!safe) return;
-      if (document.getElementById(TAG_ID)) {
-        if (wasDisabled) window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT));
-        return;
-      }
-      const gtag = ensureGtag();
-      if (!gtag) return;
-
-      // This audit destination deliberately has no Ads or connected Google Tag configuration.
-      const defaults = getDefaultConsent();
-      gtag('consent', 'default', defaults);
-      gtag('consent', 'update', { ...defaults, analytics_storage: 'granted' });
-      gtag('set', 'ads_data_redaction', true);
-      gtag('set', 'url_passthrough', false);
-      gtag('js', new Date());
-      gtag('config', measurementId, {
-        send_page_view: false,
-        ...(process.env.NEXT_PUBLIC_GA_DEBUG === 'true' ? { debug_mode: true } : {}),
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false,
-        page_location: url.origin + (sanitizeAnalyticsPathname(url.pathname) || '/'),
-        page_referrer: '',
-        page_title: 'Mythoria',
-      });
-
-      const script = document.createElement('script');
-      script.id = TAG_ID;
-      script.async = true;
-      script.setAttribute('referrerpolicy', 'no-referrer');
-      script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
-      document.head.append(script);
-      window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT));
+    const disableKey = 'ga-disable-' + id;
+    let dispose: (() => void) | undefined;
+    const allowed = () =>
+      getBrowserMeasurementId(window.location.origin) === id &&
+      getStoredConsent()?.state.analytics_storage === 'granted' &&
+      canMeasureGaPage(new URL(window.location.href), document.referrer);
+    const stop = () => {
+      globals[disableKey] = true;
+      dispose?.();
+      dispose = undefined;
+      clearGoogleAnalyticsContextCache();
     };
+    const sync = () => {
+      if (!allowed()) return stop();
+      if (dispose) return;
+      const frame = document.createElement('iframe');
+      frame.id = TAG_ID;
+      frame.hidden = true;
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.title = 'Analytics';
+      frame.src = frameOrigin + '/api/analytics/frame';
+      const { port1, port2 } = new MessageChannel();
+      const callbacks = new Map<number, (value: unknown) => void>();
+      let sequence = 0;
+      const dispatch = (type: unknown, name?: unknown, params?: unknown, callback?: unknown) => {
+        if (!allowed() || globals[disableKey] !== false) return;
+        if (type === 'event') port1.postMessage({ type, name, params });
+        if (type === 'get' && name === id && typeof callback === 'function') {
+          const key = ++sequence;
+          callbacks.set(key, (value) => callback(value));
+          callbacks.delete(key - 32);
+          port1.postMessage({ type, field: params, key });
+        }
+      };
+      port1.onmessage = ({ data }) => {
+        if (!frame.isConnected || !allowed()) return;
+        if (data?.ready === true) {
+          globals[disableKey] = false;
+          window.gtag = dispatch;
+          window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT));
+        } else if (callbacks.has(data?.key)) {
+          callbacks.get(data.key)?.(data.value);
+          callbacks.delete(data.key);
+        }
+      };
+      frame.onload = () => {
+        const grant = getStoredConsent();
+        if (allowed() && grant)
+          frame.contentWindow?.postMessage({ id, grant: grant.timestamp }, frameOrigin, [port2]);
+      };
+      dispose = () => {
+        port1.close();
+        port2.close();
+        callbacks.clear();
+        frame.remove();
+        if (window.gtag === dispatch) delete (window as Partial<Window>).gtag;
+      };
+      document.body.append(frame);
+    };
+    refresh.current = sync;
     sync();
     window.addEventListener(CONSENT_UPDATED_EVENT, sync);
+    window.addEventListener(ANALYTICS_URL_CLEANED_EVENT, sync);
     window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('pageshow', sync);
     return () => {
-      globals[disableKey] = true;
+      stop();
+      refresh.current = null;
       window.removeEventListener(CONSENT_UPDATED_EVENT, sync);
+      window.removeEventListener(ANALYTICS_URL_CLEANED_EVENT, sync);
       window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('pagehide', stop);
+      window.removeEventListener('pageshow', sync);
     };
-  }, [pathname]);
-
+  }, []);
+  useEffect(() => refresh.current?.(), [pathname]);
   return null;
 }

@@ -5,9 +5,13 @@
 - GA4 property: `490896080`
 - Web stream: `11298562317`
 - Measurement ID: `G-86D0QFW197`
-- Google Ads account: `467-414-9195`
+- Campaign account verified 2026-12-13: Trovas e Rapsódias (`340-593-2333`).
 
-Do not modify linked Google Ads account `340-593-2333`.
+Do not infer campaign ownership from linked accounts. Verify the customer, ad group and approval scope before each edit. The historical account reference `467-414-9195` is not the selected campaign account.
+
+On 2026-12-13 Enhanced Measurement was disabled on the production stream. Keep manual page views only. Email and 18 query key redactions were active; unwanted referrals exactly matched `accounts.google.com`, `checkout.stripe.com` and `clerk.mythoria.pt`. The Google tag also has an Ads destination: an audit-only test does not certify that destination.
+
+Use the isolated Mythoria Analytics Audit property `565767350`, stream `16408916530` (`G-3N5E7GG9SB`) for synthetic checks. Secret Manager holds `ANALYTICS_AUDIT_API_SECRET` separately. Never use a production secret for the audit.
 
 ## Key events and Ads goals
 
@@ -17,7 +21,7 @@ Keep exactly these GA4 key events:
 - `story_generation_completed`
 - `purchase`
 
-In Ads, imported `sign_up` is Primary for acquisition, imported `purchase` is Primary for revenue, and imported `story_generation_completed` is Secondary. Existing direct conversion actions are Secondary. `story_generation_requested` is diagnostic and is not imported.
+In Ads, imported `purchase` is the only Primary objective. Imported `sign_up`, `story_generation_completed` and checkout interactions are Secondary diagnostics. Existing direct conversion actions are Secondary. `story_generation_requested` is diagnostic and is not imported.
 
 ## Custom definitions
 

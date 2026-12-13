@@ -82,6 +82,13 @@ export async function resolveServerAnalyticsContext({
   }
 
   const storedContext = attribution ? contextFromAttribution(attribution) : undefined;
+  const matchingIncoming =
+    incoming &&
+    attribution &&
+    incoming.clientId === attribution.clientId &&
+    (!incoming.sessionId || !attribution.sessionId || incoming.sessionId === attribution.sessionId)
+      ? incoming
+      : undefined;
   if (
     attribution &&
     incoming &&
@@ -93,15 +100,15 @@ export async function resolveServerAnalyticsContext({
   const candidateContext = storedContext
     ? {
         ...storedContext,
-        ...(incoming?.pageLocation ? { pageLocation: incoming.pageLocation } : {}),
-        ...(incoming?.pageReferrer ? { pageReferrer: incoming.pageReferrer } : {}),
-        ...(incoming?.engagementTimeMsec
-          ? { engagementTimeMsec: incoming.engagementTimeMsec }
+        ...(matchingIncoming?.pageLocation ? { pageLocation: matchingIncoming.pageLocation } : {}),
+        ...(matchingIncoming?.pageReferrer ? { pageReferrer: matchingIncoming.pageReferrer } : {}),
+        ...(matchingIncoming?.engagementTimeMsec
+          ? { engagementTimeMsec: matchingIncoming.engagementTimeMsec }
           : {}),
       }
     : incoming;
   const context = candidateContext ? { ...candidateContext, consent } : undefined;
-  const primaryIntent = storedContext?.primaryIntent || incoming?.primaryIntent;
+  const primaryIntent = storedContext ? storedContext.primaryIntent : incoming?.primaryIntent;
   const landingSlug = attribution?.landingSlug || undefined;
   const landingPath = attribution?.firstLandingPath || undefined;
   return {
