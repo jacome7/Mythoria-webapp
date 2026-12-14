@@ -194,6 +194,8 @@ GET /api/stories/{story_id}
 PUT /api/stories/{story_id}
 ```
 
+The standard story editor uses `PATCH /api/stories/{storyId}/edit` for metadata updates. Omit `targetAudience` to preserve the saved value. Send a supported audience enum value to set it or `null` to clear it. An empty string from older editors also clears it. Invalid metadata returns HTTP 400.
+
 #### Delete Story
 
 ```http
@@ -550,3 +552,39 @@ stories = client.stories.list()
 ## Referral platform v1 (2026-09-09)
 
 See the [referral implementation and operations guide](referrals.md) for this service's responsibilities, updated contracts, configuration, schema ownership and validation. The feature is implemented locally; production migration, deployment and pilot activation require their separate rollout checkpoints.
+
+## Direct payments
+
+Direct-payment quote, balance, checkout and order endpoints are under `/api/direct-payments`; the WebApp owns the ledger and internal command and reconciliation routes. The feature is off unless `DIRECT_PAYMENTS_ENABLED=true`. See the [cross-service contract and rollout guide](../../docs/DIRECT_PAYMENTS.md) before changing contracts or activation.
+
+The Admin overview from `POST /api/internal/direct-payments/command` includes each order's `refundedCents`, `pendingRefundCents` and `refundableCents`. Refunds in `pending` or `requires_action` reserve part of the captured amount. Available cents exclude completed refunds and these reservations. The refund command rechecks availability and supplier eligibility before reserving another refund.
+
+`walletReturnedCents` is the total posted to the purchaser's wallet for that order. It includes a matching release of the original wallet contribution and any external funds the purchaser chose to convert to wallet balance. `convertedCents` continues to report just the external funds converted. Stripe refunds remain in `refundedCents`.
+
+`GET /api/direct-payments/orders/{id}` verifies the signed-in purchaser and returns the current order status, fulfilment action ID when available, and any open Stripe checkout URL. The `dispatchPending` flag identifies an audiobook or PDF run reserved against the purchase that still needs dispatch confirmation. Resubmit the original inputs to its product endpoint using the same `directOrderId` to retry the existing run. Send a same-origin `POST` to the order endpoint to resume a reserved order whose Stripe session was never opened. This uses the existing reservation and Stripe idempotency key.
+
+For a paid print, `printTicketPending` indicates that Admin has yet to confirm a ticket. Show the paid state and offer a retry. Send a same-origin `POST /api/print-requests/checkout` with `{"recover":{"directOrderId":"<order UUID>"}}`. The server matches the purchaser, book and original print request and reuses the saved fulfilment. Never start another purchase to recover a ticket. Offer the order link when `printOrderAvailable` is true.
+
+The supported locale in the checkout return path takes precedence over the stored profile language for Stripe Checkout. A missing or unsupported locale falls back to the profile preference.
+
+## Self-print PDF recovery
+
+`GET /api/stories/{storyId}/self-print` returns the latest authorized self-print request's `runId` and `status` as `purchase`, or `null`. Use `?run={runId}&part=cover` or `part=interior` for an owner-checked redirect to a short-lived URL for that exact file. The same account must hold the unrefunded request and still have access to the published story. Responses bypass shared caching.
+
+The localized customer URL is `/{locale}/self-print/{storyId}?run={runId}`. For an already paid, unfulfilled order use `?recoverOrder={orderId}`. Recovery of a completed order is read-only. Historical standard PDFs held at mutable story-level paths cannot be verified against a purchased run, so the page points customers to the original email and support. Premium recovery uses the paid run's frozen revision.
+
+## Mobile library and profile · 14 December 2026
+
+- `GET /api/stories/count` remains scoped to the current author. The total `count` is retained. The profile uses `completed` for published stories and `drafts` for drafts. Writing and temporary records do not inflate either figure.
+- `GET /api/my-stories` exposes `isCopy: true` on new copies marked by the standard or premium copy service. This badge is distinct from readiness and public sharing. The original book title remains unchanged. Older copies without the marker cannot be identified reliably from a title match.
+- `GET /api/faq` renders stored escaped paragraph breaks as paragraphs. The old Portuguese welcome-email notice has a scoped display correction while its outdated text is present. Replace it in the editorial source when convenient.
+- For the mobile checks, see the [Phase 3 report](../../docs/audits/2026-12-14T15-02-36.949Z-mythoria-fd320d/auditoria.html).
+
+## Drafts, profile saves and editing · 14 December 2026
+
+- `GET /api/profile` returns the signed-in author's profile with private, no-store caching. The profile page sends one changed field per `PATCH /api/profile` with an optional `expectedAuthorId`. A mismatch returns 409. An explicit PT prefix accepts nine digits after whitespace removal. Other countries retain their formats. Clearing the number stores null. This checks format only. A 400 with `invalid_pt_fiscal_number` prompts correction.
+- Text changes wait 700 ms and flush on blur, page hide or unmount. Saves for a field run in order. Only an HTTP success with `success: true` displays saved. Failed requests can be retried on the page. A hard browser shutdown or a loss of connectivity can still interrupt pending work.
+- Step 1 saves the displayed author and dedication in browser storage, tied to the signed-in account. The active tab takes precedence. Unattributed older entries stay in storage and are ignored. Review uses the book's server details for recovery, retries and unrelated drafts. A fresh template story clears the previous session. Step 2's fresh start resets the story ID in both storage areas while retaining the details just entered.
+- `PUT /api/stories/{storyId}/chapters/{chapterNumber}/edit` reads a snapshot. Send `version` alone for an exact match or include `direction` (`previous` or `next`) to find the nearest saved version across gaps. The returned chapter includes `hasPreviousVersion` and `hasNextVersion`. The owner or an editor can preview history read-only. Returning to the current editor preserves unsaved text and title. No historical snapshot is saved by previewing it.
+- See [private link management](features/story-sharing.md) for owner permissions and [the payment runbook](../../docs/DIRECT_PAYMENTS.md) for translation retries.
+- See the [Phase 2 mobile report](../../docs/audits/2026-12-14T15-24-38.144Z-mythoria-9dbd4f/auditoria.html) for the local validation scope.

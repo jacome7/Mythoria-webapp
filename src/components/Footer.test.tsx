@@ -39,4 +39,12 @@ describe('Footer', () => {
 
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
+
+  it('only shows social links with Mythoria profile destinations', () => {
+    mockUsePathname.mockReturnValue('/pt-PT');
+    render(<Footer />);
+
+    expect(screen.getByRole('link', { name: 'Mythoria on Instagram' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /YouTube/ })).not.toBeInTheDocument();
+  });
 });

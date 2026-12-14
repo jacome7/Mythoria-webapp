@@ -7,7 +7,8 @@
     "redirecting": "A redirecionar...",
     "errors": {
       "unableToAccess": "Não foi possível aceder à história partilhada",
-      "failedToAccess": "Falha ao aceder à história partilhada"
+      "failedToAccess": "Falha ao aceder à história partilhada",
+      "linkExpiredOrRevoked": "Este link expirou ou foi revogado. Peça um novo link a quem partilhou a história."
     },
     "auth": {
       "signInToEdit": "Inicie sessão para colaborar nesta história",

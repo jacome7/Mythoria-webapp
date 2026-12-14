@@ -12,6 +12,10 @@ import { cookiesFromHeaders, resolveAdContextSafely } from '@/lib/openai-ads/con
 import { conversions, type OpenAiConversion } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
+import { z } from 'zod';
+
+const shareSettingsHeaders = { 'Cache-Control': 'private, no-store' };
+const uuid = z.uuid();
 
 /** Enqueues the OpenAI Ads `story_shared` conversion; never throws. */
 async function enqueueStoryShared(
@@ -249,8 +253,7 @@ export async function GET(request: Request, context: { params: Promise<{ storyId
 
     const { storyId } = await context.params;
 
-    // Validate storyId
-    if (!storyId || storyId === 'undefined') {
+    if (!uuid.safeParse(storyId).success) {
       return NextResponse.json({ error: 'Invalid story ID' }, { status: 400 });
     }
 
@@ -293,7 +296,22 @@ export async function GET(request: Request, context: { params: Promise<{ storyId
       return NextResponse.json({ error: 'Story not found or access denied' }, { status: 404 });
     }
 
-    // Get all active share links for this story
+    // Editors can still retrieve the consent-gated sharing reference. Private
+    // link IDs are bearer tokens and listing them is reserved for the owner.
+    const canManagePrivateLinks = story[0].authorId === currentAuthorId;
+    if (!canManagePrivateLinks) {
+      return NextResponse.json(
+        {
+          success: true,
+          canManagePrivateLinks,
+          shareLinks: [],
+          ...shareAnalyticsReference(request, storyId),
+        },
+        { headers: shareSettingsHeaders },
+      );
+    }
+
+    // Get all active share links for this story.
     const links = await db
       .select()
       .from(shareLinks)
@@ -306,11 +324,15 @@ export async function GET(request: Request, context: { params: Promise<{ storyId
       )
       .orderBy(shareLinks.createdAt);
 
-    return NextResponse.json({
-      success: true,
-      shareLinks: links,
-      ...shareAnalyticsReference(request, storyId),
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        canManagePrivateLinks,
+        shareLinks: links,
+        ...shareAnalyticsReference(request, storyId),
+      },
+      { headers: shareSettingsHeaders },
+    );
   } catch (error) {
     console.error('Error fetching share links:', error);
     return NextResponse.json({ error: 'Failed to fetch share links' }, { status: 500 });
@@ -326,13 +348,15 @@ export async function DELETE(request: Request, context: { params: Promise<{ stor
 
     const { storyId } = await context.params;
 
-    // Validate storyId
-    if (!storyId || storyId === 'undefined') {
+    if (!uuid.safeParse(storyId).success) {
       return NextResponse.json({ error: 'Invalid story ID' }, { status: 400 });
     }
 
     const { searchParams } = new URL(request.url);
-    const linkId = searchParams.get('linkId');
+    const body = await request.json().catch(() => undefined);
+    // The modal keeps the private token out of the management request URL.
+    // Retain the query form for existing API callers.
+    const linkId = body?.linkId ?? searchParams.get('linkId');
     const revokeAll = searchParams.get('revokeAll') === 'true';
 
     // First get the current user's authorId
@@ -348,29 +372,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ stor
 
     const currentAuthorId = currentUser[0].authorId;
 
-    // Check if user owns the story or is a collaborator with edit permissions
     const story = await db
-      .select({ storyId: stories.storyId, authorId: stories.authorId, features: stories.features })
+      .select({ storyId: stories.storyId })
       .from(stories)
-      .leftJoin(storyCollaborators, eq(storyCollaborators.storyId, stories.storyId))
-      .where(
-        and(
-          eq(stories.storyId, storyId),
-          or(
-            eq(stories.authorId, currentAuthorId),
-            and(
-              eq(storyCollaborators.userId, currentAuthorId),
-              eq(storyCollaborators.role, 'editor'),
-            ),
-          ),
-        ),
-      )
+      .where(and(eq(stories.storyId, storyId), eq(stories.authorId, currentAuthorId)))
       .limit(1);
 
-    if (
-      !story.length ||
-      (hasPremiumBookMarker(story[0].features) && story[0].authorId !== currentAuthorId)
-    ) {
+    if (!story.length) {
       return NextResponse.json({ error: 'Story not found or access denied' }, { status: 404 });
     }
 
@@ -390,25 +398,32 @@ export async function DELETE(request: Request, context: { params: Promise<{ stor
       });
     }
 
-    if (linkId) {
-      // Revoke specific share link
-      await db
-        .update(shareLinks)
-        .set({
-          revoked: true,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(shareLinks.id, linkId), eq(shareLinks.storyId, storyId)));
-
-      return NextResponse.json({
-        success: true,
-        message: 'Share link revoked',
-      });
+    const link = uuid.safeParse(linkId);
+    if (!link.success) {
+      return NextResponse.json(
+        { error: 'A valid linkId or revokeAll is required' },
+        { status: 400 },
+      );
     }
 
-    return NextResponse.json({ error: 'Missing linkId or revokeAll parameter' }, { status: 400 });
+    // Both story and link must match; repeating the request leaves the link revoked.
+    await db
+      .update(shareLinks)
+      .set({
+        revoked: true,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(shareLinks.id, link.data), eq(shareLinks.storyId, storyId)));
+
+    return NextResponse.json({
+      success: true,
+      message: 'Share link revoked',
+    });
   } catch (error) {
-    console.error('Error revoking share link:', error);
+    // Database errors can include the private token in their query parameters.
+    console.error('Error revoking share link', {
+      errorType: error instanceof Error ? error.name : 'UnknownError',
+    });
     return NextResponse.json({ error: 'Failed to revoke share link' }, { status: 500 });
   }
 }

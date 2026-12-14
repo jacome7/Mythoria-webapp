@@ -61,7 +61,7 @@ export default function FaqAccordion({ entries, sectionTitle }: FaqAccordionProp
               <div className="overflow-hidden bg-base-100">
                 <div id={`faq-panel-${entry.id}`} className="px-5 py-5 border-t border-base-300">
                   <div
-                    className="prose prose-sm max-w-none text-base-content/80"
+                    className="prose prose-sm max-w-none text-base-content/80 [&_p+p]:mt-3"
                     dangerouslySetInnerHTML={{ __html: entry.contentHtml }}
                   />
                 </div>

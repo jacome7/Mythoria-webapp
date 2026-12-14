@@ -216,7 +216,15 @@ export const proxy = clerkMiddleware(
     ) {
       // Only public story routes are excluded
 
-      const response = NextResponse.next();
+      const publicLocale = pathname.match(/^\/([a-z]{2}-[A-Z]{2})\/p\//)?.[1];
+      const forwarded = new Headers(req.headers);
+      if (publicLocale && SUPPORTED_LOCALES.includes(publicLocale)) {
+        forwarded.set('x-next-intl-locale', publicLocale);
+        forwarded.set('x-pathname', pathname);
+      }
+      const response = publicLocale
+        ? NextResponse.next({ request: { headers: forwarded } })
+        : NextResponse.next();
       response.headers.set('x-clerk-clock-skew-seconds', '600');
       return response;
     }

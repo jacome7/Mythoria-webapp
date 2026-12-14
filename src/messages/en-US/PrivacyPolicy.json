@@ -115,7 +115,7 @@
       },
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
-        "description": "Measurement partner for ChatGPT ads. When you have accepted advertising cookies, we share conversion events (e.g. sign-up, story creation, credit purchases) and, with that consent, hashed (SHA-256) identifiers such as your e-mail, plus your IP address and browser user agent, to measure ad performance. Without advertising consent we send only anonymous conversion counts, with no identifiers."
+        "description": "Measurement partner for ChatGPT ads. When you have accepted advertising cookies, we share conversion events (e.g. sign-up, story creation, purchases) and, with that consent, hashed (SHA-256) identifiers such as your e-mail, plus your IP address and browser user agent, to measure ad performance. Without advertising consent we send only anonymous conversion counts, with no identifiers."
       },
       "lulu": {
         "title": "Lulu printing and delivery",
@@ -187,7 +187,7 @@
           },
           "emailCampaign": {
             "cookie": "Email image pixel / mythoria_email_campaign_attribution",
-            "purpose": "Measure unique email opens and clicks, and attribute account creation or credit purchases for 30 days. We do not retain IP, device or location data for this purpose.",
+            "purpose": "Measure unique email opens and clicks, and attribute account creation or purchases for 30 days. We do not retain IP, device or location data for this purpose.",
             "expiry": "Request / 30 days",
             "consent": "Covered by authorised email-marketing consent"
           }

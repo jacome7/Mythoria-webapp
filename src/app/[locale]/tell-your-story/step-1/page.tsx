@@ -13,17 +13,6 @@ import { setStep1Data, getStep1Data, hasValidStorySession } from '@/lib/story-se
 import { buildStoryAuthReturnSearch } from '@/lib/campaign-context';
 import { buildAuthEntryPath } from '@/lib/auth-return';
 
-interface AuthorData {
-  authorId: string;
-  clerkUserId: string;
-  displayName: string;
-  email: string;
-  mobilePhone: string | null;
-  lastLoginAt: string | null;
-  createdAt: string;
-  preferredLocale: string;
-}
-
 export default function Step1Page() {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const locale = useLocale();
@@ -31,8 +20,9 @@ export default function Step1Page() {
   const searchParams = useSearchParams();
   const returnToReview = searchParams?.get('returnTo') === 'review';
   const hasTrackedStart = useRef(false);
-  const [, setAuthorData] = useState<AuthorData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const loading = loadingProfile || userId !== loadedFor;
   const [error, setError] = useState<string | null>(null);
   // Form data
   const [customAuthor, setCustomAuthor] = useState('');
@@ -45,14 +35,21 @@ export default function Step1Page() {
     customAuthor: '',
     dedicationMessage: '',
   });
-  // Flag to track if any field has been edited
-  const [hasChanges, setHasChanges] = useState(false);
+  const hasChanges =
+    customAuthor !== originalValues.customAuthor ||
+    dedicationMessage !== originalValues.dedicationMessage;
 
   const fetchAuthorData = useCallback(
-    async (signal: AbortSignal) => {
+    async (accountId: string, signal: AbortSignal) => {
+      const step1Data = getStep1Data(accountId);
+      const savedAuthor = step1Data?.customAuthor ?? '';
+      const savedDedication = step1Data?.dedicationMessage ?? '';
       try {
-        setLoading(true);
+        setLoadingProfile(true);
         setError(null);
+        setCustomAuthor(savedAuthor);
+        setDedicationMessage(savedDedication);
+        setOriginalValues({ customAuthor: savedAuthor, dedicationMessage: savedDedication });
 
         const response = await fetch('/api/auth/me', { signal });
 
@@ -60,57 +57,50 @@ export default function Step1Page() {
           throw new Error(tStoryStepsStep1('messages.fetchFailed'));
         }
 
-        const data: AuthorData = await response.json();
+        const data: { displayName: string } = await response.json();
         if (signal.aborted) return;
-        setAuthorData(data);
         if (!hasTrackedStart.current) {
           hasTrackedStart.current = true;
           trackStoryCreation.started({ step_number: 1, user_profile_exists: true });
           trackStoryCreation.stepViewed({ step: 1 });
         }
 
-        // Load existing step 1 data from session storage
-        const step1Data = getStep1Data();
-        const initialCustomAuthor = step1Data?.customAuthor || data.displayName || '';
-        const initialDedicationMessage = step1Data?.dedicationMessage || '';
-
-        setCustomAuthor(initialCustomAuthor);
-        setDedicationMessage(initialDedicationMessage);
-
-        // Store original values for change tracking
-        setOriginalValues({
-          customAuthor: initialCustomAuthor,
-          dedicationMessage: initialDedicationMessage,
-        });
-
-        // Reset changes flag
-        setHasChanges(false);
+        if (!step1Data) {
+          const defaultAuthor = data.displayName ?? '';
+          setCustomAuthor(defaultAuthor);
+          setOriginalValues({ customAuthor: defaultAuthor, dedicationMessage: '' });
+        }
       } catch (error) {
         if (signal.aborted) return;
         console.error('Error fetching author data:', error);
         setError(tStoryStepsStep1('messages.loadFailed'));
       } finally {
-        if (!signal.aborted) setLoading(false);
+        if (!signal.aborted) {
+          setLoadedFor(accountId);
+          setLoadingProfile(false);
+        }
       }
     },
     [tStoryStepsStep1],
   );
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (!isLoaded || !isSignedIn || !userId) return;
     const controller = new AbortController();
-    void fetchAuthorData(controller.signal);
+    void fetchAuthorData(userId, controller.signal);
     return () => controller.abort();
   }, [isLoaded, isSignedIn, userId, fetchAuthorData]);
 
   const safeQuery = buildStoryAuthReturnSearch(searchParams);
   const redirectPath = `/${locale}/tell-your-story/step-1${safeQuery.size ? `?${safeQuery}` : ''}`;
-  // Function to check if current values differ from original values
-  const checkForChanges = (currentCustomAuthor: string, currentDedicationMessage: string) => {
-    const hasChanged =
-      currentCustomAuthor !== originalValues.customAuthor ||
-      currentDedicationMessage !== originalValues.dedicationMessage;
+  const saveDraft = (currentCustomAuthor: string, currentDedicationMessage: string) => {
+    if (!userId || userId !== loadedFor) return false;
 
-    setHasChanges(hasChanged);
+    const saved = setStep1Data(
+      { customAuthor: currentCustomAuthor, dedicationMessage: currentDedicationMessage },
+      userId,
+    );
+    setError(saved ? null : tStoryStepsStep1('messages.saveFailed'));
+    return saved;
   };
   const handleNext = async (): Promise<boolean> => {
     if (!customAuthor) {
@@ -118,42 +108,17 @@ export default function Step1Page() {
       return false; // Prevent navigation
     }
 
-    try {
-      setLoading(true);
-      setError(null);
+    if (hasChanges && !saveDraft(customAuthor, dedicationMessage)) return false;
 
-      // Only update step data if there are changes
-      if (hasChanges) {
-        // Update original values after successful save
-        setOriginalValues({
-          customAuthor,
-          dedicationMessage,
-        });
-        setHasChanges(false);
+    trackStoryCreation.stepCompleted({
+      step: 1,
+      profile_updated: hasChanges,
+      custom_author_provided: !!customAuthor,
+      dedication_provided: !!dedicationMessage,
+    });
+    setOriginalValues({ customAuthor, dedicationMessage });
 
-        // Save step 1 data to session storage
-        setStep1Data({
-          customAuthor,
-          dedicationMessage,
-        });
-      }
-
-      // Track step 1 completion
-      trackStoryCreation.stepCompleted({
-        step: 1,
-        profile_updated: hasChanges,
-        custom_author_provided: !!customAuthor,
-        dedication_provided: !!dedicationMessage,
-      });
-
-      return true; // Allow navigation
-    } catch (err) {
-      console.error('Failed to save author data:', err);
-      setError(tStoryStepsStep1('messages.saveFailed'));
-      return false; // Prevent navigation
-    } finally {
-      setLoading(false);
-    }
+    return true;
   };
   return (
     <div className="container mx-auto px-2 sm:px-4 py-8">
@@ -203,7 +168,7 @@ export default function Step1Page() {
                   </div>
 
                   {error && (
-                    <div className="alert alert-error">
+                    <div className="alert alert-error" role="alert">
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         className="stroke-current shrink-0 h-6 w-6"
@@ -224,33 +189,38 @@ export default function Step1Page() {
                   <div className="grid grid-cols-1 gap-6">
                     {/* Author Name Field */}
                     <div className="form-control">
-                      <label className="label">
+                      <label className="label" htmlFor="book-author-name">
                         <span className="label-text font-semibold">
-                          {tStoryStepsStep1('fields.authorName')}
+                          {tStoryStepsStep1('fields.authorName')} <span aria-hidden="true">*</span>
                         </span>
                       </label>
                       <input
+                        id="book-author-name"
                         type="text"
                         value={customAuthor}
                         maxLength={255}
                         onChange={(e) => {
                           setCustomAuthor(e.target.value);
-                          checkForChanges(e.target.value, dedicationMessage);
+                          saveDraft(e.target.value, dedicationMessage);
                         }}
                         placeholder={tStoryStepsStep1('fields.authorNamePlaceholder')}
+                        aria-describedby="book-author-help"
                         className="input input-bordered w-full"
                         required
                       />
-                      <label className="label">
-                        <span className="label-text-alt break-words max-w-full whitespace-normal">
+                      <div className="label">
+                        <span
+                          className="label-text-alt break-words max-w-full whitespace-normal"
+                          id="book-author-help"
+                        >
                           {tStoryStepsStep1('fields.authorNameHelp')}
                         </span>
-                      </label>
+                      </div>
                     </div>
 
                     {/* Dedication Message Field */}
                     <div className="form-control">
-                      <label className="label">
+                      <label className="label" htmlFor="book-dedication">
                         <span className="label-text font-semibold">
                           {tStoryStepsStep1('fields.dedication')}
                         </span>
@@ -259,11 +229,12 @@ export default function Step1Page() {
                         </span>
                       </label>
                       <textarea
+                        id="book-dedication"
                         value={dedicationMessage}
                         maxLength={2000}
                         onChange={(e) => {
                           setDedicationMessage(e.target.value);
-                          checkForChanges(customAuthor, e.target.value);
+                          saveDraft(customAuthor, e.target.value);
                         }}
                         placeholder={tStoryStepsStep1('fields.dedicationPlaceholder')}
                         className="textarea textarea-bordered h-40 min-[769px]:h-24 w-full"

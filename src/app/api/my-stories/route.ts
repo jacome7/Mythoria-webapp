@@ -30,7 +30,8 @@ export async function GET() {
     const filtered = stories
       .filter((s) => s.status !== 'temporary')
       .map((story) => {
-        if (!hasPremiumBookMarker(story.features)) return story;
+        const isCopy = storyFeatureRecord(story.features).isCopy === true;
+        if (!hasPremiumBookMarker(story.features)) return isCopy ? { ...story, isCopy } : story;
         const published = story.status === 'published';
         const canNarrate = published && Boolean(getPublishedPremiumRevision(story.features));
         return {
@@ -40,6 +41,7 @@ export async function GET() {
           storyGenerationStatus: story.storyGenerationStatus,
           storyGenerationCompletedPercentage: story.storyGenerationCompletedPercentage,
           isPublic: story.isPublic,
+          ...(isCopy && { isCopy }),
           slug: story.slug,
           createdAt: story.createdAt,
           updatedAt: story.updatedAt,

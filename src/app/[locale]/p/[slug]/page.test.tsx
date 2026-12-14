@@ -53,72 +53,53 @@ describe('public story page', () => {
     ).rejects.toThrow('NOT_FOUND');
   });
 
-  it('redirects non-native locales to the canonical public story locale', async () => {
-    getPublicStorySeoDataMock.mockResolvedValue({
-      storyId: 'story-id',
-      storyLanguage: 'pt-PT',
-      title: 'Native Story',
-      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-      isPublic: true,
-      isFeatured: false,
-      status: 'published',
-      slug: 'native-story',
-      synopsis: 'Synopsis',
-      coverUri: '/cover.webp',
-      hasMeaningfulContent: true,
-    });
+  it.each(['en-US', 'pt-PT'])(
+    'keeps the %s interface when displaying an English book',
+    async (locale) => {
+      getPublicStorySeoDataMock.mockResolvedValue({
+        storyId: 'story-id',
+        storyLanguage: 'en-US',
+        title: 'Native Story',
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        isPublic: true,
+        isFeatured: false,
+        status: 'published',
+        slug: 'native-story',
+        synopsis: 'Synopsis',
+        coverUri: '/cover.webp',
+        hasMeaningfulContent: true,
+      });
+      getStoryBySlugMock.mockResolvedValue({
+        storyId: 'story-id',
+        authorId: 'author-id',
+        title: 'Native Story',
+        storyLanguage: 'en-US',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        isPublic: true,
+        isFeatured: true,
+        slug: 'native-story',
+        coverPdfUri:
+          'https://storage.googleapis.com/mythoria-generated-stories/story/print/cover.pdf',
+        interiorPdfUri:
+          'https://storage.googleapis.com/mythoria-generated-stories/story/print/interior.pdf',
+      });
 
-    await expect(
-      PublicStoryPage({
-        params: Promise.resolve({ locale: 'en-US', slug: 'native-story' }),
-      }),
-    ).rejects.toThrow('REDIRECT:/pt-PT/p/native-story');
-  });
+      const page = (await PublicStoryPage({
+        params: Promise.resolve({ locale, slug: 'native-story' }),
+      })) as ReactElement<{ children: ReactNode }>;
+      const clientElement = Children.toArray(page.props.children).find(
+        (
+          child,
+        ): child is ReactElement<{ initialData: { story: { hasFreePdfDownloads: boolean } } }> =>
+          isValidElement(child) &&
+          typeof child.props === 'object' &&
+          child.props !== null &&
+          'initialData' in child.props,
+      );
 
-  it('renders the page when the request already uses the canonical locale', async () => {
-    getPublicStorySeoDataMock.mockResolvedValue({
-      storyId: 'story-id',
-      storyLanguage: 'en-US',
-      title: 'Native Story',
-      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-      isPublic: true,
-      isFeatured: false,
-      status: 'published',
-      slug: 'native-story',
-      synopsis: 'Synopsis',
-      coverUri: '/cover.webp',
-      hasMeaningfulContent: true,
-    });
-    getStoryBySlugMock.mockResolvedValue({
-      storyId: 'story-id',
-      authorId: 'author-id',
-      title: 'Native Story',
-      storyLanguage: 'en-US',
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      isPublic: true,
-      isFeatured: true,
-      slug: 'native-story',
-      coverPdfUri:
-        'https://storage.googleapis.com/mythoria-generated-stories/story/print/cover.pdf',
-      interiorPdfUri:
-        'https://storage.googleapis.com/mythoria-generated-stories/story/print/interior.pdf',
-    });
-
-    const page = (await PublicStoryPage({
-      params: Promise.resolve({ locale: 'en-US', slug: 'native-story' }),
-    })) as ReactElement<{ children: ReactNode }>;
-    const clientElement = Children.toArray(page.props.children).find(
-      (
-        child,
-      ): child is ReactElement<{ initialData: { story: { hasFreePdfDownloads: boolean } } }> =>
-        isValidElement(child) &&
-        typeof child.props === 'object' &&
-        child.props !== null &&
-        'initialData' in child.props,
-    );
-
-    expect(clientElement?.props.initialData.story.hasFreePdfDownloads).toBe(true);
-  });
+      expect(clientElement?.props.initialData.story.hasFreePdfDownloads).toBe(true);
+    },
+  );
 
   it('indexes an unfeatured complete public story with its stored canonical slug', async () => {
     getPublicStorySeoDataMock.mockResolvedValue({

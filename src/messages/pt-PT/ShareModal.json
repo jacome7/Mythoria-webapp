@@ -27,6 +27,21 @@
     "publicUrl": "URL Público",
     "makePrivate": "Tornar história privada",
     "makePrivateDesc": "Remover acesso público e tornar a história privada",
+    "management": {
+      "title": "Gerir ligações",
+      "linkEnding": "Ligação que termina em {ending}",
+      "view": "Só leitura",
+      "edit": "Leitura e edição",
+      "expires": "Válida até {date}",
+      "deactivate": "Desativar",
+      "deactivateLink": "Desativar ligação que termina em {ending}",
+      "confirmDeactivate": "Quer desativar esta ligação? A ligação deixará de funcionar. Quem já se juntou como colaborador mantém o acesso.",
+      "empty": "Não há ligações privadas ativas.",
+      "deactivated": "Ligação desativada.",
+      "loadError": "Não foi possível carregar as suas ligações privadas.",
+      "retry": "Tentar novamente",
+      "revokeError": "Não foi possível desativar a ligação. Tente novamente."
+    },
     "errors": {
       "createLinkFailed": "Erro ao criar link de partilha: Tente novamente mais tarde.",
       "shareLinkCreationFailed": "Falha ao criar ligação de partilha. Por favor tente novamente."

@@ -115,7 +115,7 @@
       },
       "openaiAds": {
         "title": "OpenAI (ChatGPT Ads)",
-        "description": "Mess-Partner für ChatGPT-Werbung. Wenn du Werbe-Cookies akzeptiert hast, teilen wir Conversion-Ereignisse (z. B. Registrierung, Story-Erstellung, Credit-Käufe) und – mit dieser Einwilligung – gehashte (SHA-256) Kennungen wie deine E-Mail-Adresse sowie IP-Adresse und Browser-User-Agent, um die Werbeleistung zu messen. Ohne Werbe-Einwilligung senden wir nur anonyme Conversion-Zahlen ohne Kennungen."
+        "description": "Mess-Partner für ChatGPT-Werbung. Wenn du Werbe-Cookies akzeptiert hast, teilen wir Conversion-Ereignisse (z. B. Registrierung, Story-Erstellung, Käufe) und – mit dieser Einwilligung – gehashte (SHA-256) Kennungen wie deine E-Mail-Adresse sowie IP-Adresse und Browser-User-Agent, um die Werbeleistung zu messen. Ohne Werbe-Einwilligung senden wir nur anonyme Conversion-Zahlen ohne Kennungen."
       },
       "lulu": {
         "title": "Druck und Versand über Lulu",
@@ -187,7 +187,7 @@
           },
           "emailCampaign": {
             "cookie": "E-Mail-Bildpixel / mythoria_email_campaign_attribution",
-            "purpose": "Misst eindeutige Öffnungen und Klicks und ordnet Kontoerstellungen oder Guthabenkäufe 30 Tage lang zu. IP-, Geräte- oder Standortdaten werden dafür nicht gespeichert.",
+            "purpose": "Misst eindeutige Öffnungen und Klicks und ordnet Kontoerstellungen oder Käufe 30 Tage lang zu. IP-, Geräte- oder Standortdaten werden dafür nicht gespeichert.",
             "expiry": "Anfrage / 30 Tage",
             "consent": "Durch die erteilte Einwilligung zum E-Mail-Marketing abgedeckt"
           }

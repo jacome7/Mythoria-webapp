@@ -1,13 +1,13 @@
 {
   "title": "Portal de parceiros",
-  "activeCode": "O teu código de referência",
+  "activeCode": "O seu código de referência",
   "none": "Sem código ativo",
   "change": "Alterar código",
-  "customerTitle": "A tua referência",
+  "customerTitle": "A sua referência",
   "code": "Código de referência",
   "confirmChange": "Confirmo que esta alteração se aplica apenas à atividade futura.",
   "saved": "Referência atualizada.",
-  "error": "Não foi possível concluir o pedido. Confirma os dados e tenta novamente.",
+  "error": "Não foi possível concluir o pedido. Confirme os dados e tente novamente.",
   "candidate": "Ligação de referência: {code}",
   "consentExplanation": "Permite a atribuição de referências durante {days} dias. Esta preferência é independente da análise e da publicidade.",
   "allowReferral": "Permitir referências",
@@ -25,7 +25,7 @@
   "createAccount": "Criar conta convidada",
   "continue": "Continuar",
   "loading": "A carregar…",
-  "inviteRequired": "O teu email precisa de um convite ativo para aceder a este portal.",
+  "inviteRequired": "O seu email precisa de um convite ativo para aceder a este portal.",
   "summary": "Resumo",
   "transactions": "Transações",
   "settlements": "Liquidações",
@@ -62,13 +62,13 @@
   "registration": "Referências registadas",
   "started": "Clientes que iniciaram uma história",
   "revenue": "Faturação",
-  "yourRate": "A tua taxa",
+  "yourRate": "A sua taxa",
   "empty": "Sem registos neste período.",
   "refresh": "Atualizar",
   "faq": {
     "share": {
       "q": "Como partilho a ligação e o código?",
-      "a": "Copia a ligação nesta página e partilha-a nos teus conteúdos, mensagens ou perfil. Os clientes também podem introduzir o código em Perfil e Preferências."
+      "a": "Copie a ligação nesta página e partilhe-a nos seus conteúdos, mensagens ou perfil. Os clientes também podem introduzir o código em Perfil e Preferências."
     },
     "attribution": {
       "q": "Quando fica um cliente associado a mim?",
@@ -84,7 +84,7 @@
     },
     "rate": {
       "q": "Qual é a minha taxa e como se calcula a comissão?",
-      "a": "A tua taxa atual é {rate}. A comissão incide sobre o valor final efetivamente pago, incluindo IVA e eventuais portes, sem deduzir taxas de pagamento. Cada Checkout mantém a taxa registada quando foi criado."
+      "a": "A sua taxa atual é {rate}. A comissão incide sobre o valor final efetivamente pago, incluindo IVA e eventuais portes, sem deduzir taxas de pagamento. Cada Checkout mantém a taxa registada quando foi criado."
     },
     "discount": {
       "q": "O código dá um desconto ao cliente?",
@@ -120,7 +120,7 @@
     },
     "support": {
       "q": "Como comunico uma comissão em falta?",
-      "a": "Confirma o intervalo de datas, o estado da transação e se o cliente aplicou o código antes do Checkout. Contacta a Mythoria com a data e a referência de cliente apresentada. Nunca envies palavras-passe, OTP ou dados de pagamento de clientes."
+      "a": "Confirme o intervalo de datas, o estado da transação e se o cliente aplicou o código antes do Checkout. Contacte a Mythoria com a data e a referência de cliente apresentada. Nunca envie palavras-passe, OTP ou dados de pagamento de clientes."
     }
   }
 }

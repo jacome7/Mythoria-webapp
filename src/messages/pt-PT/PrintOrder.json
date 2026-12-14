@@ -101,6 +101,7 @@
       "unavailable": "A entrega mais rápida não está disponível para esta encomenda."
     },
     "timing": {
+      "cancellationRequested": "A sua encomenda está em pausa enquanto analisamos o pedido de cancelamento.",
       "title": "O que acontece a seguir",
       "review": "Antes da impressão",
       "reviewPending": "Enviamos-lhe por e-mail uma pré-visualização da capa e das páginas interiores assim que estiver pronta.",
@@ -127,6 +128,29 @@
       }
     },
     "orders": {
+      "payment": {
+        "total": "Total pago",
+        "credits": "{count, plural, one {# crédito} other {# créditos}}",
+        "refund": "Reembolso",
+        "creditsReturned": "{count, plural, one {# crédito devolvido ao seu saldo.} other {# créditos devolvidos ao seu saldo.}}",
+        "walletReturned": "Foram devolvidos {amount} ao seu saldo Mythoria.",
+        "externalReturned": "Foram reembolsados {amount} através do meio de pagamento original.",
+        "pending": "O seu reembolso está pendente.",
+        "review": "A nossa equipa está a verificar o reembolso em falta."
+      },
+      "support": {
+        "title": "Apoio à encomenda",
+        "contact": "Contactar o apoio",
+        "address": "Pedir alteração de morada",
+        "requestCancellation": "Pedir cancelamento",
+        "confirmMessage": "Vamos colocar a encomenda em pausa e analisar o seu pedido. Enviaremos um email quando a encomenda for cancelada.",
+        "sendRequest": "Enviar pedido de cancelamento",
+        "goBack": "Voltar",
+        "requestSent": "O seu pedido de cancelamento foi enviado.",
+        "requestFailed": "Não foi possível enviar o pedido. Tente novamente ou contacte o apoio.",
+        "subject": "Encomenda de impressão #{reference}",
+        "addressSubject": "Alteração de morada da encomenda #{reference}"
+      },
       "review": {
         "approve": "Aprovar já",
         "report": "Pedir uma correção",
@@ -184,6 +208,7 @@
         "hardcover": "Capa dura"
       },
       "status": {
+        "cancellation_requested": "Cancelamento solicitado",
         "received": "Encomenda recebida",
         "preparing": "A preparar o seu livro",
         "proof_ready": "Pré-visualização pronta",

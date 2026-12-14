@@ -6,6 +6,7 @@
       "graphicalStyle": "Zeichenstil",
       "storyLanguage": "Sprache",
       "clearAll": "Filter zurücksetzen",
+      "remove": "Filter {label} entfernen",
       "showingAll": "Alle Geschichten werden angezeigt"
     },
     "targetAudience": {

@@ -3,12 +3,15 @@ import { z } from 'zod';
 import { db } from '@/db';
 import {
   creditLedger,
+  directOrders,
+  directOrderRefunds,
   printFulfillmentSettings,
   printFulfillments,
   printRequests,
 } from '@/db/schema';
 import { APP_BASE_URL } from '@/lib/mcp/app-links';
 import { normalizeLocale } from '@/utils/locale-utils';
+import { canCancelBeforeDispatch, readPrintCancellation } from './cancellation-state';
 import {
   bindingSchema,
   printReceiptPolicySchema,
@@ -23,6 +26,17 @@ import { assetFile, signedProofLink } from './proof';
 import { getPrintProofReview, proofReviewIdentity, readProofReview } from './proof-review';
 import { isReadyLuluProof, readCompletedProof } from './proof-validation';
 
+const directPrintOrderMatch = sql`${directOrders.id}::text = ${printRequests.printingOptions}->>'directOrderId'
+    and ${directOrders.authorId} = ${printFulfillments.authorId}
+    and ${directOrders.targetId} = ${printRequests.storyId}
+    and ${directOrders.actionId} = ${printRequests.id}
+    and ${directOrders.product} = 'print'`;
+const openPrintRefund = sql`exists (
+  select 1 from ${directOrderRefunds}
+  where ${directOrderRefunds.orderId} = ${directOrders.id}
+    and ${directOrderRefunds.status} in ('pending','requires_action')
+)`;
+
 const orderFields = {
   id: printRequests.id,
   storyId: printRequests.storyId,
@@ -34,6 +48,10 @@ const orderFields = {
   fulfillmentUpdatedAt: printFulfillments.updatedAt,
   binding: printFulfillments.binding,
   copies: printFulfillments.copies,
+  creditsSpent: printFulfillments.creditsSpent,
+  paidCents: sql<number | null>`(
+    select ${directOrders.priceCents} from ${directOrders} where ${directPrintOrderMatch}
+  )`,
   title: sql<string | null>`${printFulfillments.emailVariables}->>'storyTitle'`,
   printingOptions: printRequests.printingOptions,
   proofVersion: printFulfillments.proofVersion,
@@ -47,6 +65,14 @@ const detailFields = {
   ...orderFields,
   shippingSnapshot: printFulfillments.shippingSnapshot,
   vendor: printFulfillments.vendor,
+  luluExternalId: printFulfillments.luluExternalId,
+  externalRefund: sql<{ paid: number; refunded: number; pending: boolean } | null>`(
+    select jsonb_build_object(
+      'paid', ${directOrders.stripeCents},
+      'refunded', ${directOrders.refundedCents},
+      'pending', ${openPrintRefund}
+    ) from ${directOrders} where ${directPrintOrderMatch}
+  )`,
   proofReviews: printFulfillments.proofReviews,
   holdReason: printFulfillments.holdReason,
   leaseId: printFulfillments.leaseId,
@@ -66,19 +92,31 @@ const paymentJoin = and(
   eq(creditLedger.creditEventType, 'printOrder'),
   eq(creditLedger.amount, sql`-${printFulfillments.creditsSpent}`),
 );
+const directPrintPayment = (forFulfillment: boolean) => sql<boolean>`exists (
+  select 1 from ${directOrders}
+  where ${directPrintOrderMatch}
+    and ${
+      forFulfillment
+        ? sql`${directOrders.status} = 'consumed' and not ${openPrintRefund}`
+        : sql`${directOrders.status} in ('consumed','refunded')`
+    }
+)`;
 
-function purchaserFilter(authorId: string, printRequestId?: string) {
+function purchaserFilter(authorId: string, printRequestId?: string, forFulfillment = false) {
   return and(
     eq(printFulfillments.authorId, authorId),
     eq(printRequests.authorId, authorId),
-    customerOrderFilter(),
+    customerOrderFilter(forFulfillment),
     printRequestId ? eq(printRequests.id, printRequestId) : undefined,
   );
 }
 
-function customerOrderFilter() {
+function customerOrderFilter(forFulfillment = false) {
   return and(
-    gt(printFulfillments.creditsSpent, 0),
+    or(
+      and(gt(printFulfillments.creditsSpent, 0), isNotNull(creditLedger.idempotencyKey)),
+      directPrintPayment(forFulfillment),
+    ),
     isNotNull(printFulfillments.ticketId),
     ne(printFulfillments.status, 'awaiting_ticket'),
     inArray(printFulfillments.binding, bindingSchema.options),
@@ -90,20 +128,24 @@ function customerOrderFilter() {
 }
 
 export function hasPurchaserPrintPayment(authorId: string, printRequestId: string) {
+  return purchaserPrintOrderExists(authorId, printRequestId, true);
+}
+
+export function hasPurchaserPrintOrders(authorId: string, printRequestId?: string) {
   return purchaserPrintOrderExists(authorId, printRequestId);
 }
 
-export function hasPurchaserPrintOrders(authorId: string) {
-  return purchaserPrintOrderExists(authorId);
-}
-
-async function purchaserPrintOrderExists(authorId: string, printRequestId?: string) {
+async function purchaserPrintOrderExists(
+  authorId: string,
+  printRequestId?: string,
+  forFulfillment = false,
+) {
   const [row] = await db
     .select({ id: printRequests.id })
     .from(printFulfillments)
     .innerJoin(printRequests, requestJoin)
-    .innerJoin(creditLedger, paymentJoin)
-    .where(purchaserFilter(authorId, printRequestId))
+    .leftJoin(creditLedger, paymentJoin)
+    .where(purchaserFilter(authorId, printRequestId, forFulfillment))
     .limit(1);
   return Boolean(row);
 }
@@ -114,7 +156,7 @@ async function findPurchaserOrder(authorId: string, id: string) {
     .select(detailFields)
     .from(printFulfillments)
     .innerJoin(printRequests, requestJoin)
-    .innerJoin(creditLedger, paymentJoin)
+    .leftJoin(creditLedger, paymentJoin)
     .where(purchaserFilter(authorId, id))
     .limit(1);
   return row ?? null;
@@ -127,6 +169,7 @@ export type PurchaserPrintStatus =
   | 'preparing'
   | 'proof_ready'
   | 'on_hold'
+  | 'cancellation_requested'
   | 'sent_to_printer'
   | 'in_printing'
   | 'packing'
@@ -145,6 +188,8 @@ function customerStatus(row: OrderSummaryRow, hasCurrentProof: boolean): Purchas
     case 'error':
       return 'on_hold';
   }
+  if (readPrintCancellation(row.printingOptions).cancellationRequestedAt)
+    return 'cancellation_requested';
   switch (row.fulfillmentStatus) {
     case 'proof_ready':
       return hasCurrentProof ? 'proof_ready' : 'on_hold';
@@ -165,7 +210,15 @@ function customerStatus(row: OrderSummaryRow, hasCurrentProof: boolean): Purchas
   }
 }
 
+type PrintPayment = { cents: number } | { credits: number };
+
 function orderSummary(row: OrderSummaryRow, hasCurrentProof: boolean) {
+  const payment: PrintPayment | null =
+    typeof row.paidCents === 'number'
+      ? { cents: row.paidCents }
+      : row.creditsSpent > 0
+        ? { credits: row.creditsSpent }
+        : null;
   return {
     id: row.id,
     ...readPrintDeliveryPriority(row.printingOptions),
@@ -177,6 +230,7 @@ function orderSummary(row: OrderSummaryRow, hasCurrentProof: boolean) {
     product: row.isSquare ? ('square' as const) : ('a5' as const),
     binding: bindingSchema.parse(row.binding),
     copies: row.copies,
+    payment,
     status: customerStatus(row, hasCurrentProof),
   };
 }
@@ -308,7 +362,7 @@ export async function listPurchaserPrintOrders(authorId: string) {
     .select(orderFields)
     .from(printFulfillments)
     .innerJoin(printRequests, requestJoin)
-    .innerJoin(creditLedger, paymentJoin)
+    .leftJoin(creditLedger, paymentJoin)
     .where(purchaserFilter(authorId))
     .orderBy(desc(printRequests.requestedAt), desc(printRequests.id));
   return rows.map((row) =>
@@ -353,6 +407,8 @@ export async function getPurchaserPrintOrder(authorId: string, printRequestId: s
     ['sent_to_printer', 'in_printing', 'packing', 'shipped'].includes(summary.status)
       ? quoteSchema.safeParse(row.quote).data?.estimatedArrival
       : undefined;
+  const { cancellation, cancellationRequestedAt } = readPrintCancellation(row.printingOptions);
+  const external = row.externalRefund;
   return {
     ...summary,
     delivery: deliveryView(row.shippingSnapshot),
@@ -370,6 +426,17 @@ export async function getPurchaserPrintOrder(authorId: string, printRequestId: s
       (review.status === 'awaiting_response' || review.status === 'window_ended'),
     estimatedArrival: deliveryEstimate ?? null,
     usesLulu: row.provider === 'lulu',
+    canRequestCancellation: !cancellationRequestedAt && canCancelBeforeDispatch(row),
+    refund: {
+      creditsReturned: cancellation?.creditsReturned ?? 0,
+      walletCentsReturned: cancellation?.walletCentsReturned ?? 0,
+      externalCentsReturned: external?.refunded ?? 0,
+      externalStatus: external?.pending
+        ? ('pending' as const)
+        : cancellation && external && external.refunded < external.paid
+          ? ('review' as const)
+          : null,
+    },
     proof: current && {
       version: current.version,
       sourcePageCount: current.sourcePageCount,
@@ -417,7 +484,7 @@ export async function getSupportPrintOrder({
     })
     .from(printFulfillments)
     .innerJoin(printRequests, requestJoin)
-    .innerJoin(creditLedger, paymentJoin)
+    .leftJoin(creditLedger, paymentJoin)
     .where(
       and(
         customerOrderFilter(),

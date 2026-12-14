@@ -11,13 +11,18 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Use COUNT(*) for author's stories (excluding maybe soft-deleted if implemented later)
-    const result = await db
-      .select({ count: sql<number>`count(*)` })
+    // Retain the total for existing clients. Count only finished books as completed.
+    const [result] = await db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        completed: sql<number>`count(*) filter (where ${stories.status} = 'published')`.mapWith(
+          Number,
+        ),
+        drafts: sql<number>`count(*) filter (where ${stories.status} = 'draft')`.mapWith(Number),
+      })
       .from(stories)
       .where(eq(stories.authorId, author.authorId));
-    const count = result[0]?.count || 0;
-    return NextResponse.json({ count });
+    return NextResponse.json(result ?? { count: 0, completed: 0, drafts: 0 });
   } catch (e) {
     console.error('Error counting stories', e);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

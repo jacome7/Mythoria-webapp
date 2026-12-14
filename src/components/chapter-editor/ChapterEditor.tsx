@@ -38,6 +38,7 @@ interface ChapterEditorProps {
     chapterNumber?: number;
   }) => void;
   isLoading?: boolean;
+  readOnly?: boolean;
 }
 
 export default function ChapterEditor({
@@ -54,6 +55,7 @@ export default function ChapterEditor({
   onImageInsert,
   onImageEdit,
   isLoading = false,
+  readOnly = false,
 }: ChapterEditorProps) {
   const router = useRouter();
   const [currentTitle, setCurrentTitle] = useState(chapterTitle);
@@ -88,14 +90,19 @@ export default function ChapterEditor({
   return (
     <div className="h-full flex flex-col space-y-6">
       <div className="space-y-2 px-4 md:px-0">
-        <input
-          id="chapter-title"
-          type="text"
-          value={currentTitle}
-          onChange={(e) => handleTitleChange(e.target.value)}
-          className="input input-bordered w-full text-lg font-semibold"
-          placeholder={t('titlePlaceholder')}
-        />
+        {readOnly ? (
+          <h2 className="text-lg font-semibold">{chapterTitle}</h2>
+        ) : (
+          <input
+            id="chapter-title"
+            aria-label={t('titlePlaceholder')}
+            type="text"
+            value={currentTitle}
+            onChange={(e) => handleTitleChange(e.target.value)}
+            className="input input-bordered w-full text-lg font-semibold"
+            placeholder={t('titlePlaceholder')}
+          />
+        )}
       </div>
 
       {chapterImageUri && (
@@ -108,13 +115,13 @@ export default function ChapterEditor({
               <div className="relative mx-auto max-h-120 w-fit">
                 <Image
                   src={toAbsoluteImageUrl(chapterImageUri) || ''}
-                  alt={`Chapter ${chapterNumber}`}
+                  alt={t('imagePlaceholder', { number: chapterNumber })}
                   width={600}
                   height={800}
                   className="max-h-120 rounded-lg object-contain"
                 />
               </div>
-              {onImageEdit && (
+              {!readOnly && onImageEdit && (
                 <button
                   onClick={() =>
                     onImageEdit({
@@ -139,71 +146,75 @@ export default function ChapterEditor({
           initialConfig={{
             ...initialConfig,
             editorState: createInitialEditorState(),
+            editable: !readOnly,
           }}
         >
-          <Toolbar onImageInsert={onImageInsert} onAIEdit={onAIEdit} />
+          {!readOnly && <Toolbar onImageInsert={onImageInsert} onAIEdit={onAIEdit} />}
           <div className="flex-1 flex flex-col border-0 md:border border-base-300 md:rounded-lg overflow-hidden relative">
             <RichTextPlugin
               contentEditable={
                 <ContentEditable
+                  aria-label={readOnly ? undefined : t('contentPlaceholder')}
                   className="flex-1 p-4 md:p-4 prose prose-lg max-w-none focus:outline-none"
                   style={{ minHeight: '400px' }}
                 />
               }
               placeholder={
-                <div className="absolute top-4 left-4 md:left-4 text-base-content/50 pointer-events-none">
-                  {t('contentPlaceholder')}
-                </div>
+                readOnly ? null : (
+                  <div className="absolute top-4 left-4 md:left-4 text-base-content/50 pointer-events-none">
+                    {t('contentPlaceholder')}
+                  </div>
+                )
               }
               ErrorBoundary={LexicalErrorBoundary}
             />
-            <HistoryPlugin />
+            {!readOnly && <HistoryPlugin />}
             <ContentInitializationPlugin
               initialContent={initialContent}
               chapterNumber={chapterNumber}
             />
-            <ContentChangePlugin
-              onContentChange={handleContentChange}
-              onHasChanges={setHasChanges}
-              initialContent={initialContent}
-              currentTitle={currentTitle}
-              chapterTitle={chapterTitle}
-            />
+            {!readOnly && (
+              <ContentChangePlugin
+                onContentChange={handleContentChange}
+                onHasChanges={setHasChanges}
+                initialContent={initialContent}
+                currentTitle={currentTitle}
+                chapterTitle={chapterTitle}
+              />
+            )}
           </div>
-          <div className="px-4 py-4 md:p-4 border-t border-base-300 bg-base-200">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {chapterNumber && (
-                  <button
-                    onClick={handleCancel}
-                    className="btn btn-ghost btn-sm"
-                    title={
-                      storyId
-                        ? `Go to reading page for Chapter ${chapterNumber}`
-                        : t('goBackButton')
-                    }
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    {t('backButton')}
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleSave}
-                  disabled={isLoading || !hasChanges}
-                  className="btn btn-primary"
-                >
-                  {isLoading ? (
-                    <span className="loading loading-spinner loading-sm"></span>
-                  ) : (
-                    <Save className="w-4 h-4" />
+          {!readOnly && (
+            <div className="px-4 py-4 md:p-4 border-t border-base-300 bg-base-200">
+              <div className="flex flex-wrap gap-y-2 items-center justify-between">
+                <div className="flex items-center gap-2">
+                  {chapterNumber && (
+                    <button
+                      onClick={handleCancel}
+                      className="btn btn-ghost btn-sm"
+                      title={t('goBackButton')}
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      {t('backButton')}
+                    </button>
                   )}
-                  {isLoading ? t('saving') : t('saveButton')}
-                </button>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={handleSave}
+                    disabled={isLoading || !onSave || !hasChanges}
+                    className="btn btn-primary"
+                  >
+                    {isLoading ? (
+                      <span className="loading loading-spinner loading-sm"></span>
+                    ) : (
+                      <Save className="w-4 h-4" />
+                    )}
+                    {isLoading ? t('saving') : t('saveButton')}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </LexicalComposer>
       </div>
     </div>

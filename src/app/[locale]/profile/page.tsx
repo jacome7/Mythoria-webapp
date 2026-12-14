@@ -14,7 +14,8 @@ import {
   User,
   VenusAndMars,
 } from 'lucide-react';
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
+import { useProfileSave } from '@/components/profile/useProfileSave';
 import { SUPPORTED_LOCALES } from '@/config/locales';
 import { useUser } from '@clerk/nextjs';
 import CreditsDisplay from '@/components/CreditsDisplay';
@@ -22,8 +23,11 @@ import Link from 'next/link';
 import { getCountryOptions } from '@/utils/countries';
 import StoryCounter from '@/components/StoryCounter';
 import ExperimentalFeaturesSettings from '@/components/profile/ExperimentalFeaturesSettings';
+import { AccountBalance } from '@/components/direct-payments/AccountBalance';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 
 interface ProfileDetails {
+  authorId: string;
   displayName: string;
   gender: string | null;
   literaryAge: string | null;
@@ -36,48 +40,40 @@ interface ProfileDetails {
 }
 
 export default function AccountProfilePage() {
+  const { user } = useUser();
+  return <AccountProfile key={user?.id} />;
+}
+
+function AccountProfile() {
   const locale = useLocale();
   const t = useTranslations('ProfilePage');
+  const directPayments = useDirectPayments();
   const { isLoaded, isSignedIn, user } = useUser();
   const [loading, setLoading] = useState(true);
-  // Track if any save is in-flight (aggregated)
-  // Removed unused aggregate savingAny state to satisfy lint; per-field statuses already tracked
   const [credits, setCredits] = useState(0);
-  const [storyCount, setStoryCount] = useState<number | null>(null);
+  const [storyCounts, setStoryCounts] = useState<{ completed: number; drafts: number } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  type EditableField = Exclude<keyof ProfileDetails, 'authorId' | 'email'>;
+  const { status: fieldStatus, save, flush: flushFieldSave } = useProfileSave<EditableField>();
   const [experimentalFeaturesEnabled, setExperimentalFeaturesEnabled] = useState<boolean | null>(
     null,
   );
   const [profile, setProfile] = useState<ProfileDetails | null>(null);
-  // Field level status map: idle | pending (debounce) | saving | saved | error
-  const [fieldStatus, setFieldStatus] = useState<Record<keyof ProfileDetails, string>>({
-    displayName: 'idle',
-    gender: 'idle',
-    literaryAge: 'idle',
-    preferredLocale: 'idle',
-    countryOfOrigin: 'idle',
-    email: 'idle',
-    mobilePhone: 'idle',
-    fiscalNumber: 'idle',
-    notificationPreference: 'idle',
-  });
-  const saveTimeouts = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
-
+  const emailAddr = user?.primaryEmailAddress?.emailAddress || '';
+  const fullName = user?.fullName || '';
   const fetchProfileData = useCallback(async () => {
     if (!isLoaded || !isSignedIn) return;
+    setError(null);
     try {
       setLoading(true);
       setExperimentalFeaturesEnabled(null);
       const [creditsRes, storyCountRes, profileRes] = await Promise.all([
-        fetch('/api/my-credits'),
+        directPayments ? null : fetch('/api/my-credits'),
         fetch('/api/stories/count'),
         fetch('/api/profile'),
       ]);
-
-      // Inline values to avoid linter false positive on prefer-const
-      const emailAddr = user?.primaryEmailAddress?.emailAddress || '';
-      const fullName = user?.fullName || '';
 
       if (profileRes.ok) {
         const pr = await profileRes.json();
@@ -87,6 +83,7 @@ export default function AccountProfilePage() {
             : null,
         );
         setProfile({
+          authorId: pr.author.authorId,
           displayName: pr.author.displayName || fullName,
           gender: pr.author.gender,
           literaryAge: pr.author.literaryAge,
@@ -98,26 +95,18 @@ export default function AccountProfilePage() {
           notificationPreference: pr.author.notificationPreference || 'inspiration',
         });
       } else {
-        setProfile({
-          displayName: fullName,
-          gender: null,
-          literaryAge: null,
-          preferredLocale: locale,
-          countryOfOrigin: null,
-          email: emailAddr,
-          mobilePhone: '',
-          fiscalNumber: '',
-          notificationPreference: 'inspiration',
-        });
+        setProfile(null);
+        setError(t('errors.loadFailed'));
+        return;
       }
 
-      if (creditsRes.ok) {
+      if (creditsRes?.ok) {
         const c = await creditsRes.json();
         setCredits(c.currentBalance || 0);
       }
       if (storyCountRes.ok) {
         const c = await storyCountRes.json();
-        setStoryCount(c.count);
+        if (Number.isInteger(c.completed) && Number.isInteger(c.drafts)) setStoryCounts(c);
       }
     } catch (err) {
       console.error(err);
@@ -125,134 +114,49 @@ export default function AccountProfilePage() {
     } finally {
       setLoading(false);
     }
-  }, [isLoaded, isSignedIn, user, locale, t]);
+  }, [directPayments, isLoaded, isSignedIn, emailAddr, fullName, locale, t]);
 
   useEffect(() => {
     fetchProfileData();
   }, [fetchProfileData]);
 
-  const persistProfile = useCallback(
-    async (updated: ProfileDetails, changedField: keyof ProfileDetails) => {
-      setError(null);
-      setSuccess(null);
-      setFieldStatus((fs) => ({ ...fs, [changedField]: 'saving' }));
-      try {
-        const patchBody = {
-          displayName: updated.displayName,
-          gender: updated.gender,
-          literaryAge: updated.literaryAge,
-          preferredLocale: updated.preferredLocale,
-          countryOfOrigin: updated.countryOfOrigin,
-          mobilePhone: updated.mobilePhone,
-          fiscalNumber: updated.fiscalNumber,
-          notificationPreference: updated.notificationPreference,
-        };
-        await fetch('/api/profile', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patchBody),
-        });
-        if (changedField === 'preferredLocale' && updated.preferredLocale) {
-          // Sync auth locale preference
-          await fetch('/api/auth/update-locale', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ preferredLocale: updated.preferredLocale }),
-          });
-        }
-        setFieldStatus((fs) => ({ ...fs, [changedField]: 'saved' }));
-        setSuccess(t('success.saved'));
-      } catch (e) {
-        console.error(e);
-        setFieldStatus((fs) => ({ ...fs, [changedField]: 'error' }));
-        setError(t('errors.saveFailed'));
-      } finally {
-        setTimeout(() => {
-          setSuccess(null);
-          setError(null);
-          setFieldStatus((fs) => ({ ...fs, [changedField]: 'idle' }));
-        }, 2500);
-      }
-    },
-    [t],
-  );
-
-  const scheduleFieldSave = useCallback(
-    (field: keyof ProfileDetails, nextValue: string | null, debounceMs: number) => {
-      setFieldStatus((fs) => ({ ...fs, [field]: 'pending' }));
-      // Clear existing timeout
-      if (saveTimeouts.current[field]) {
-        clearTimeout(saveTimeouts.current[field]);
-      }
-      saveTimeouts.current[field] = setTimeout(() => {
-        setProfile((p) => {
-          if (!p) return p;
-          const updated: ProfileDetails = { ...p, [field]: nextValue } as ProfileDetails;
-          // persist with updated local state right away
-          persistProfile(updated, field);
-          return updated;
-        });
-      }, debounceMs);
-    },
-    [persistProfile],
-  );
-
-  const flushFieldSave = useCallback(
-    (field: keyof ProfileDetails) => {
-      // Clear any pending debounce
-      if (saveTimeouts.current[field]) {
-        clearTimeout(saveTimeouts.current[field]);
-        saveTimeouts.current[field] = null;
-      }
-      // Persist current snapshot even if there was no pending timeout (supports immediate saves)
-      setProfile((p) => {
-        if (!p) return p;
-        persistProfile(p, field);
-        return p;
-      });
-    },
-    [persistProfile],
-  );
-
   const handleFieldChange = (
-    field: keyof ProfileDetails,
+    field: EditableField,
     value: string | null,
     opts?: { immediate?: boolean },
   ) => {
-    // Update local draft immediately for snappy UI
-    setProfile((p) => (p ? { ...p, [field]: value } : p));
-    if (opts?.immediate) {
-      if (saveTimeouts.current[field]) {
-        clearTimeout(saveTimeouts.current[field]);
-        saveTimeouts.current[field] = null;
-      }
-      // Persist immediately using current draft
-      setProfile((p) => {
-        if (!p) return p;
-        persistProfile(p, field);
-        return p;
-      });
-    } else {
-      // Debounce text-ish inputs
-      const isFreeText = ['displayName', 'mobilePhone', 'fiscalNumber'].includes(field);
-      scheduleFieldSave(field, value, isFreeText ? 700 : 250);
-    }
+    if (!profile) return;
+    setProfile((previous) => (previous ? { ...previous, [field]: value } : previous));
+    save(field, value, profile.authorId, opts?.immediate);
   };
 
-  // Flush any pending saves on unmount to reduce data loss risk
-  useEffect(() => {
-    // Capture snapshot of timeouts at effect registration
-    const snapshot = saveTimeouts.current;
-    return () => {
-      (Object.keys(snapshot) as (keyof ProfileDetails)[]).forEach((f) => {
-        const to = snapshot[f];
-        if (to) {
-          clearTimeout(to);
-          flushFieldSave(f);
-        }
-      });
-    };
-  }, [flushFieldSave]);
+  const feedback = (field: EditableField) => {
+    const status = fieldStatus[field];
+    const failed = status === 'error' || status === 'invalidFiscalNumber';
+    return (
+      <div
+        id={`status-${field}`}
+        role="status"
+        className={`text-sm mt-1 ${failed ? 'text-error' : 'text-base-content/75'}`}
+      >
+        {status === 'saving' && t('actions.saving')}
+        {status === 'saved' && t('actions.saved')}
+        {status === 'invalidFiscalNumber' && t('errors.invalidFiscalNumber')}
+        {status === 'error' && profile && (
+          <>
+            {t('errors.saveFailed')}
+            <button
+              type="button"
+              className="btn btn-link btn-sm"
+              onClick={() => save(field, profile[field], profile.authorId, true)}
+            >
+              {t('actions.retry')}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
 
   if (isLoaded && !isSignedIn) {
     return <div className="p-8 text-center">{t('signInPrompt')}</div>;
@@ -284,7 +188,6 @@ export default function AccountProfilePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 space-y-8">
-            <ReferralCustomer />
             {/* Profile Details */}
             <div className="card bg-base-100 shadow-xl">
               <div className="card-body">
@@ -294,40 +197,41 @@ export default function AccountProfilePage() {
                 <p className="text-sm opacity-80 mb-6">{t('details.description')}</p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-displayName" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <User className="mr-2" />
                         {t('details.displayName')}
-                        {fieldStatus.displayName === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.displayName === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <input
-                      className="input input-bordered"
+                      id="profile-displayName"
+                      aria-describedby="status-displayName"
+                      aria-invalid={
+                        fieldStatus.displayName === 'error' ||
+                        fieldStatus.displayName === 'invalidFiscalNumber'
+                      }
+                      className="input input-bordered w-full"
                       value={profile.displayName}
                       onChange={(e) => handleFieldChange('displayName', e.target.value)}
                       onBlur={() => flushFieldSave('displayName')}
                     />
+                    {feedback('displayName')}
                   </div>
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-gender" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <VenusAndMars className="mr-2" />
                         {t('details.gender')}
-                        {fieldStatus.gender === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.gender === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <select
-                      className="select select-bordered"
+                      id="profile-gender"
+                      aria-describedby="status-gender"
+                      aria-invalid={
+                        fieldStatus.gender === 'error' ||
+                        fieldStatus.gender === 'invalidFiscalNumber'
+                      }
+                      className="select select-bordered w-full"
                       value={profile.gender || ''}
                       onChange={(e) =>
                         handleFieldChange('gender', e.target.value || null, { immediate: true })
@@ -340,22 +244,23 @@ export default function AccountProfilePage() {
                         </option>
                       ))}
                     </select>
+                    {feedback('gender')}
                   </div>
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-literaryAge" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <Cake className="mr-2" />
                         {t('details.ageRange')}
-                        {fieldStatus.literaryAge === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.literaryAge === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <select
-                      className="select select-bordered"
+                      id="profile-literaryAge"
+                      aria-describedby="status-literaryAge"
+                      aria-invalid={
+                        fieldStatus.literaryAge === 'error' ||
+                        fieldStatus.literaryAge === 'invalidFiscalNumber'
+                      }
+                      className="select select-bordered w-full"
                       value={profile.literaryAge || ''}
                       onChange={(e) =>
                         handleFieldChange('literaryAge', e.target.value || null, {
@@ -370,6 +275,7 @@ export default function AccountProfilePage() {
                         </option>
                       ))}
                     </select>
+                    {feedback('literaryAge')}
                   </div>
                 </div>
               </div>
@@ -392,48 +298,49 @@ export default function AccountProfilePage() {
                     </label>
                     <input
                       type="email"
-                      className="input input-bordered"
+                      className="input input-bordered w-full"
                       value={profile.email}
                       disabled
                     />
                   </div>
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-mobilePhone" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <Phone className="mr-2" />
                         {t('contact.mobile')}
-                        {fieldStatus.mobilePhone === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.mobilePhone === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <input
+                      id="profile-mobilePhone"
+                      aria-describedby="status-mobilePhone"
+                      aria-invalid={
+                        fieldStatus.mobilePhone === 'error' ||
+                        fieldStatus.mobilePhone === 'invalidFiscalNumber'
+                      }
                       type="tel"
-                      className="input input-bordered"
+                      className="input input-bordered w-full"
                       value={profile.mobilePhone || ''}
                       onChange={(e) => handleFieldChange('mobilePhone', e.target.value)}
                       onBlur={() => flushFieldSave('mobilePhone')}
                       placeholder={t('contact.mobilePlaceholder')}
                     />
+                    {feedback('mobilePhone')}
                   </div>
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-preferredLocale" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <Globe className="mr-2" />
                         {t('contact.language')}
-                        {fieldStatus.preferredLocale === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.preferredLocale === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <select
-                      className="select select-bordered"
+                      id="profile-preferredLocale"
+                      aria-describedby="status-preferredLocale"
+                      aria-invalid={
+                        fieldStatus.preferredLocale === 'error' ||
+                        fieldStatus.preferredLocale === 'invalidFiscalNumber'
+                      }
+                      className="select select-bordered w-full"
                       value={profile.preferredLocale || ''}
                       onChange={(e) =>
                         handleFieldChange('preferredLocale', e.target.value, { immediate: true })
@@ -445,22 +352,23 @@ export default function AccountProfilePage() {
                         </option>
                       ))}
                     </select>
+                    {feedback('preferredLocale')}
                   </div>
                   <div className="form-control lg:space-y-2">
-                    <label className="label block mb-1">
+                    <label htmlFor="profile-countryOfOrigin" className="label block mb-1">
                       <span className="label-text font-semibold flex items-center">
                         <Flag className="mr-2" />
                         {t('contact.country')}
-                        {fieldStatus.countryOfOrigin === 'saving' && (
-                          <span className="loading loading-spinner loading-xs ml-2" />
-                        )}
-                        {fieldStatus.countryOfOrigin === 'saved' && (
-                          <span className="ml-2 text-success">✓</span>
-                        )}
                       </span>
                     </label>
                     <select
-                      className="select select-bordered"
+                      id="profile-countryOfOrigin"
+                      aria-describedby="status-countryOfOrigin"
+                      aria-invalid={
+                        fieldStatus.countryOfOrigin === 'error' ||
+                        fieldStatus.countryOfOrigin === 'invalidFiscalNumber'
+                      }
+                      className="select select-bordered w-full"
                       value={profile.countryOfOrigin || ''}
                       onChange={(e) =>
                         handleFieldChange('countryOfOrigin', e.target.value || null, {
@@ -475,10 +383,13 @@ export default function AccountProfilePage() {
                         </option>
                       ))}
                     </select>
+                    {feedback('countryOfOrigin')}
                   </div>
                 </div>
               </div>
             </div>
+
+            <ReferralCustomer />
 
             {/* Notification Preferences */}
             <div className="card bg-base-100 shadow-xl">
@@ -488,19 +399,19 @@ export default function AccountProfilePage() {
                 </h2>
                 <p className="text-sm opacity-80 mb-6">{t('notifications.intro')}</p>
                 <div className="form-control lg:space-y-2 max-w-md">
-                  <label className="label block mb-1">
+                  <label htmlFor="profile-notificationPreference" className="label block mb-1">
                     <span className="label-text font-semibold flex items-center">
                       {t('notifications.label')}
-                      {fieldStatus.notificationPreference === 'saving' && (
-                        <span className="loading loading-spinner loading-xs ml-2" />
-                      )}
-                      {fieldStatus.notificationPreference === 'saved' && (
-                        <span className="ml-2 text-success">✓</span>
-                      )}
                     </span>
                   </label>
                   <select
-                    className="select select-bordered"
+                    id="profile-notificationPreference"
+                    aria-describedby="status-notificationPreference"
+                    aria-invalid={
+                      fieldStatus.notificationPreference === 'error' ||
+                      fieldStatus.notificationPreference === 'invalidFiscalNumber'
+                    }
+                    className="select select-bordered w-full"
                     value={profile.notificationPreference || 'inspiration'}
                     onChange={(e) =>
                       handleFieldChange('notificationPreference', e.target.value, {
@@ -514,6 +425,7 @@ export default function AccountProfilePage() {
                     </option>
                     <option value="news">{t('notifications.options.news.label')}</option>
                   </select>
+                  {feedback('notificationPreference')}
                   <p className="text-sm mt-2 italic opacity-90">
                     {t(
                       `notifications.options.${profile.notificationPreference || 'inspiration'}.description`,
@@ -532,32 +444,35 @@ export default function AccountProfilePage() {
                   <CreditCard className="mr-2" /> {t('billing.title')}
                 </h2>
                 <div className="form-control lg:space-y-2 mb-4">
-                  <label className="label block mb-1">
-                    <span className="label-text font-semibold">
-                      {t('billing.vatNumber')}
-                      {fieldStatus.fiscalNumber === 'saving' && (
-                        <span className="loading loading-spinner loading-xs ml-2" />
-                      )}
-                      {fieldStatus.fiscalNumber === 'saved' && (
-                        <span className="ml-2 text-success">✓</span>
-                      )}
-                    </span>
+                  <label htmlFor="profile-fiscalNumber" className="label block mb-1">
+                    <span className="label-text font-semibold">{t('billing.vatNumber')}</span>
                   </label>
                   <input
-                    className="input input-bordered"
+                    id="profile-fiscalNumber"
+                    aria-describedby="status-fiscalNumber"
+                    aria-invalid={
+                      fieldStatus.fiscalNumber === 'error' ||
+                      fieldStatus.fiscalNumber === 'invalidFiscalNumber'
+                    }
+                    className="input input-bordered w-full"
                     value={profile.fiscalNumber || ''}
                     onChange={(e) => handleFieldChange('fiscalNumber', e.target.value)}
                     onBlur={() => flushFieldSave('fiscalNumber')}
                     placeholder={t('billing.vatPlaceholder')}
                   />
+                  {feedback('fiscalNumber')}
                 </div>
-                <div className="text-center">
-                  <CreditsDisplay credits={credits} />
-                  <p className="text-xs opacity-70 mt-2">{t('billing.historyHint')}</p>
-                  <Link href={`/${locale}/pricing#buy-credits`} className="btn btn-primary mt-4">
-                    <CirclePlus className="mr-2" /> {t('billing.addCredits')}
-                  </Link>
-                </div>
+                {directPayments ? (
+                  <AccountBalance />
+                ) : (
+                  <div className="text-center">
+                    <CreditsDisplay credits={credits} />
+                    <p className="text-xs opacity-70 mt-2">{t('billing.historyHint')}</p>
+                    <Link href={`/${locale}/pricing#buy-credits`} className="btn btn-primary mt-4">
+                      <CirclePlus className="mr-2" /> {t('billing.addCredits')}
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -573,13 +488,17 @@ export default function AccountProfilePage() {
                 <Link
                   href={`/${locale}/my-stories`}
                   className="block rounded-2xl transition-transform hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                  aria-label={t('journey.booksCreated')}
                 >
                   <StoryCounter
-                    count={storyCount}
-                    description={t('journey.booksCreated')}
+                    count={storyCounts?.completed ?? null}
+                    description={t('journey.booksCreated', { count: storyCounts?.completed ?? 0 })}
                     className="w-full"
                   />
+                  {storyCounts && (
+                    <p className="mt-2 text-sm text-center">
+                      {t('journey.drafts', { count: storyCounts.drafts })}
+                    </p>
+                  )}
                 </Link>
               </div>
             </div>
@@ -592,15 +511,6 @@ export default function AccountProfilePage() {
             initialValue={experimentalFeaturesEnabled}
           />
         </div>
-
-        {(error || success) && (
-          // High z-index so toast appears above all elements
-          <div className="toast toast-end z-[9999]">
-            <div className={`alert ${error ? 'alert-error' : 'alert-success'}`}>
-              <span>{error || success}</span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

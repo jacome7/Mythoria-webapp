@@ -3,6 +3,12 @@
 const transactionMock = jest.fn();
 const calculateCreditsMock = jest.fn();
 const enqueueAdConversionMock = jest.fn();
+const consumeDirectOrderMock = jest.fn();
+
+jest.mock('@/lib/direct-payments', () => ({
+  ...jest.requireActual('@/lib/direct-payments'),
+  consumeDirectOrder: (...args: unknown[]) => consumeDirectOrderMock(...args),
+}));
 
 jest.mock('@/lib/openai-ads/outbox', () => ({
   enqueueAdConversion: (...args: unknown[]) => enqueueAdConversionMock(...args),
@@ -34,6 +40,7 @@ function createTransaction(selectResults: unknown[][]) {
         where: jest.fn(() =>
           Object.assign(Promise.resolve(result), {
             for: jest.fn().mockResolvedValue(result),
+            orderBy: jest.fn(() => ({ limit: jest.fn().mockResolvedValue(result) })),
           }),
         ),
       };
@@ -127,6 +134,38 @@ describe('startStoryGeneration', () => {
     await expect(startStoryGeneration(input)).rejects.toThrow('Insufficient credits');
     expect(tx.insert).not.toHaveBeenCalled();
     expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('restarts a ready direct order after failure without a legacy credit debit', async () => {
+    const directOrderId = 'c4413882-434e-4782-a098-c10bf1d76774';
+    const { tx, insertValues } = createTransaction([
+      [{ authorId: input.authorId, storyId: input.storyId, status: 'failed' }],
+      [],
+      [{ storyId: input.storyId, status: 'draft' }],
+      [{ totalCredits: 1 }],
+    ]);
+
+    const result = await startStoryGeneration({ ...input, directOrderId });
+
+    expect(consumeDirectOrderMock).toHaveBeenCalledWith(
+      {
+        authorId: input.authorId,
+        orderId: directOrderId,
+        product: 'ebook',
+        targetId: input.storyId,
+        actionId: result.runId,
+      },
+      tx,
+    );
+    expect(result).toMatchObject({ status: 'queued', duplicate: false, remainingCredits: 1 });
+    expect(calculateCreditsMock).not.toHaveBeenCalled();
+    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(insertValues).not.toHaveBeenCalledWith(
+      expect.objectContaining({ amount: expect.anything() }),
+    );
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: result.runId, creditsSpent: 0, directOrderId }),
+    );
   });
 
   describe('premium eligibility and transactional selection', () => {

@@ -24,7 +24,7 @@
     "list": {
       "title": "Personas guardadas",
       "count": "{count}/{max} guardadas",
-      "summary": "POV {pov} · Tom {tone}/5 · Ritmo {rhythm}/5 · Vocabulário {vocabulary}/5"
+      "summary": "Ponto de vista {pov} · Tom {tone}/5 · Ritmo {rhythm}/5 · Vocabulário {vocabulary}/5"
     },
     "empty": {
       "title": "Ainda não tem personas guardadas",

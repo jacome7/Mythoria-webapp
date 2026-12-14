@@ -9,6 +9,9 @@
       "character": "👤 Einzigartige Charaktergestaltung",
       "quality": "📖 Qualität wie im gedruckten Buch",
       "creativity": "🚀 Grenzenlose Kreativität"
-    }
+    },
+    "requiredChoice": "Bitte aktivieren Sie dieses Kästchen, um fortzufahren.",
+    "editEmail": "E-Mail-Adresse bearbeiten",
+    "verificationCode": "Geben Sie den per E-Mail erhaltenen Bestätigungscode ein."
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   DEFAULT_WRITING_PERSONA_SETTINGS,
@@ -56,6 +56,7 @@ export default function WritingPersonaForm({
   onSubmit,
 }: WritingPersonaFormProps) {
   const t = useTranslations('WritingPersonas.form');
+  const formId = useId();
   const [name, setName] = useState(initialName);
   const [settings, setSettings] = useState<WritingPersonaSettings>(() =>
     mergeSettings(initialSettings),
@@ -107,27 +108,31 @@ export default function WritingPersonaForm({
     <div className="space-y-6">
       {includeName && (
         <div className="form-control">
-          <label className="label">
+          <label htmlFor={`${formId}-name`} className="label whitespace-normal">
             <span className="label-text font-semibold">{t('name.label')}</span>
           </label>
           <input
+            id={`${formId}-name`}
+            aria-describedby={`${formId}-name-help`}
             className="input input-bordered w-full"
             value={name}
             maxLength={120}
             onChange={(event) => setName(event.target.value)}
             placeholder={t('name.placeholder')}
           />
-          <label className="label">
-            <span className="label-text-alt text-base-content/70">{t('name.help')}</span>
-          </label>
+          <p id={`${formId}-name-help`} className="mt-1 text-sm text-base-content/70">
+            {t('name.help')}
+          </p>
         </div>
       )}
 
       <div className="form-control">
-        <label className="label">
+        <label htmlFor={`${formId}-pov`} className="label whitespace-normal">
           <span className="label-text font-semibold">{t('pov.label')}</span>
         </label>
         <select
+          id={`${formId}-pov`}
+          aria-describedby={`${formId}-pov-help`}
           className="select select-bordered w-full"
           value={settings.pov}
           onChange={(event) =>
@@ -143,9 +148,9 @@ export default function WritingPersonaForm({
             </option>
           ))}
         </select>
-        <label className="label">
-          <span className="label-text-alt text-base-content/70">{t('pov.help')}</span>
-        </label>
+        <p id={`${formId}-pov-help`} className="mt-1 text-sm text-base-content/70">
+          {t('pov.help')}
+        </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -178,10 +183,10 @@ export default function WritingPersonaForm({
         ))}
       </div>
 
-      <div className="form-control">
-        <label className="label">
+      <fieldset className="form-control min-w-0" aria-describedby={`${formId}-techniques-help`}>
+        <legend className="label whitespace-normal">
           <span className="label-text font-semibold">{t('techniques.label')}</span>
-        </label>
+        </legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {WRITING_PERSONA_TECHNIQUE_VALUES.map((technique) => (
             <label
@@ -203,19 +208,21 @@ export default function WritingPersonaForm({
             </label>
           ))}
         </div>
-        <label className="label">
-          <span className="label-text-alt text-base-content/70">{t('techniques.help')}</span>
-        </label>
-      </div>
+        <p id={`${formId}-techniques-help`} className="mt-1 text-sm text-base-content/70">
+          {t('techniques.help')}
+        </p>
+      </fieldset>
 
       <div className="form-control">
-        <label className="label">
+        <label htmlFor={`${formId}-requirements`} className="label flex-wrap whitespace-normal">
           <span className="label-text font-semibold">{t('specialRequirements.label')}</span>
           <span className="label-text-alt">
             {settings.specialRequirements.length}/{WRITING_PERSONA_SPECIAL_REQUIREMENTS_MAX_LENGTH}
           </span>
         </label>
         <textarea
+          id={`${formId}-requirements`}
+          aria-describedby={`${formId}-requirements-help`}
           className="textarea textarea-bordered min-h-28 w-full"
           maxLength={WRITING_PERSONA_SPECIAL_REQUIREMENTS_MAX_LENGTH}
           value={settings.specialRequirements}
@@ -227,11 +234,9 @@ export default function WritingPersonaForm({
           }
           placeholder={t('specialRequirements.placeholder')}
         />
-        <label className="label">
-          <span className="label-text-alt text-base-content/70">
-            {t('specialRequirements.help')}
-          </span>
-        </label>
+        <p id={`${formId}-requirements-help`} className="mt-1 text-sm text-base-content/70">
+          {t('specialRequirements.help')}
+        </p>
       </div>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

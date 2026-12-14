@@ -126,6 +126,7 @@ export const storyGenerationRequests = pgTable(
   'story_generation_requests',
   {
     runId: uuid('run_id').primaryKey(),
+    directOrderId: uuid('direct_order_id'),
     storyId: uuid('story_id')
       .notNull()
       .references(() => stories.storyId, { onDelete: 'cascade' }),
@@ -161,7 +162,7 @@ export const storyGenerationRequests = pgTable(
 );
 
 export type ProductGenerationAction = 'audiobook_generation' | 'self_print';
-export type ProductGenerationFundingSource = 'credits' | 'survey_reward';
+export type ProductGenerationFundingSource = 'credits' | 'survey_reward' | 'direct_payment';
 export type ProductGenerationStatus = 'pending' | 'queued' | 'running' | 'completed' | 'failed';
 
 /**

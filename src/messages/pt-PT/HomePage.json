@@ -11,7 +11,7 @@
       },
       "kids_fantasy": {
         "hero": {
-          "headline": "Cada história começa contigo",
+          "headline": "Cada história começa consigo",
           "subtitle": "Transforme qualquer pessoa no herói de um livro lindamente ilustrado — para crianças, adultos ou equipas inteiras.",
           "subtitleEmphasized": "qualquer pessoa",
           "cta": "Conte a sua própria história",
@@ -149,7 +149,8 @@
       },
       "adults": {
         "title": "Adultos",
-        "description": "Reviva a sua história de amor ou uma viagem única como uma memória ilustrada deslumbrante."
+        "description": "Reviva a sua história de amor ou uma viagem única como uma memória ilustrada deslumbrante.",
+        "language": "Livro em inglês"
       },
       "companies": {
         "title": "Empresas",
@@ -326,6 +327,19 @@
       "audioAvailable": "Ouça o excerto em áudio disponível.",
       "sampleChapter": "Capítulo de exemplo",
       "fictionalContext": "Sobre este exemplo ficcional"
+    },
+    "literaryQuotes": {
+      "translation": "Tradução do inglês",
+      "dahl": "Quem não acredita em magia nunca a encontrará.",
+      "dicamillo": "As histórias são luz. A luz é preciosa num mundo tão escuro.",
+      "rukeyser": "O universo é feito de histórias, não de átomos.",
+      "martin": "Um leitor vive mil vidas antes de morrer.",
+      "rowling": "Nenhuma história ganha vida sem alguém que a queira ouvir.",
+      "alexander": "A fantasia dificilmente é uma fuga à realidade. É uma forma de a compreender.",
+      "lewis": "Um dia terá idade suficiente para voltar a ler contos de fadas.",
+      "didion": "Contamos histórias a nós próprios para viver.",
+      "leguin": "Houve grandes sociedades que não usaram a roda, mas nunca houve sociedades que não contassem histórias.",
+      "sanderson": "O objetivo de quem conta histórias não é dizer-lhe como pensar, mas dar-lhe perguntas em que pensar."
     }
   }
 }

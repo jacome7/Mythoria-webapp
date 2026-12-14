@@ -18,6 +18,7 @@ const ALLOWED_INTERESTS = [
 ] as const;
 
 type ProfilePatchPayload = Partial<{
+  expectedAuthorId: string;
   displayName: string;
   gender: Author['gender'];
   literaryAge: Author['literaryAge'];
@@ -47,26 +48,29 @@ export async function GET() {
   if (!author) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
-  return NextResponse.json({
-    author: {
-      authorId: author.authorId,
-      displayName: author.displayName,
-      gender: author.gender,
-      literaryAge: author.literaryAge,
-      fiscalNumber: author.fiscalNumber,
-      mobilePhone: author.mobilePhone,
-      preferredLocale: author.preferredLocale,
-      countryOfOrigin: author.countryOfOrigin,
-      primaryGoals: author.primaryGoals || [],
-      primaryGoalOther: author.primaryGoalOther,
-      audiences: author.audiences || [],
-      interests: author.interests || [],
-      notificationPreference: author.notificationPreference,
-      email: author.email,
-      welcomeEmailSentAt: author.welcomeEmailSentAt,
-      experimentalFeaturesEnabled: author.experimentalFeaturesEnabled,
+  return NextResponse.json(
+    {
+      author: {
+        authorId: author.authorId,
+        displayName: author.displayName,
+        gender: author.gender,
+        literaryAge: author.literaryAge,
+        fiscalNumber: author.fiscalNumber,
+        mobilePhone: author.mobilePhone,
+        preferredLocale: author.preferredLocale,
+        countryOfOrigin: author.countryOfOrigin,
+        primaryGoals: author.primaryGoals || [],
+        primaryGoalOther: author.primaryGoalOther,
+        audiences: author.audiences || [],
+        interests: author.interests || [],
+        notificationPreference: author.notificationPreference,
+        email: author.email,
+        welcomeEmailSentAt: author.welcomeEmailSentAt,
+        experimentalFeaturesEnabled: author.experimentalFeaturesEnabled,
+      },
     },
-  });
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  );
 }
 
 export async function PATCH(req: NextRequest) {
@@ -77,6 +81,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     const body: ProfilePatchPayload = await req.json();
+    if (body.expectedAuthorId !== undefined && body.expectedAuthorId !== author.authorId) {
+      return NextResponse.json({ error: 'profile_changed' }, { status: 409 });
+    }
 
     // Validation
     const updates: Partial<
@@ -176,7 +183,15 @@ export async function PATCH(req: NextRequest) {
 
     // Optional contact / billing fields
     if (body.fiscalNumber !== undefined) {
-      const fn = body.fiscalNumber?.trim();
+      if (body.fiscalNumber !== null && typeof body.fiscalNumber !== 'string') {
+        return NextResponse.json({ error: 'invalid_fiscal_number' }, { status: 400 });
+      }
+      const raw = body.fiscalNumber?.trim();
+      // Format check for an explicitly Portuguese prefix. Other countries retain their own formats.
+      const fn = raw && /^pt/i.test(raw) ? raw.toUpperCase().replace(/\s/g, '') : raw;
+      if (fn && /^PT/.test(fn) && !/^PT[0-9]{9}$/.test(fn)) {
+        return NextResponse.json({ error: 'invalid_pt_fiscal_number' }, { status: 400 });
+      }
       if (fn && fn.length > 40) {
         return NextResponse.json({ error: 'fiscalNumber too long' }, { status: 400 });
       }

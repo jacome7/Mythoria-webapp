@@ -23,7 +23,7 @@
   "status": {
     "draft": "Rascunho",
     "writing": "A Escrever",
-    "published": "Publicada"
+    "published": "Livro pronto"
   },
   "actions": {
     "read": "Ler",
@@ -32,11 +32,12 @@
     "share": "Partilhar",
     "duplicate": "Duplicar",
     "print": "Imprimir",
-    "downloadPdf": "Descarregar PDF",
+    "downloadPdf": "PDFs para impressão",
     "delete": "Eliminar",
     "printNotAvailable": "Impressão Não Disponível",
     "downloadNotAvailable": "Download não disponível",
-    "listenNotAvailable": "Audição Não Disponível"
+    "listenNotAvailable": "Audição Não Disponível",
+    "forStory": "Ações de {title}"
   },
   "sharing": {
     "publicAccessible": "A história está agora publicamente acessível",
@@ -64,5 +65,7 @@
   "tabs": {
     "myStories": "Histórias",
     "myCharacters": "Personagens"
-  }
+  },
+  "copyBadge": "Cópia",
+  "publicBadge": "Público"
 }

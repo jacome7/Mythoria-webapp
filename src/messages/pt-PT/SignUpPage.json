@@ -9,6 +9,9 @@
       "character": "👤 Criação única de personagens",
       "quality": "📖 Qualidade de livro publicado",
       "creativity": "🚀 Criatividade ilimitada"
-    }
+    },
+    "requiredChoice": "Selecione esta opção para continuar.",
+    "editEmail": "Alterar endereço de e-mail",
+    "verificationCode": "Introduza o código de verificação que enviámos para o seu e-mail."
   }
 }

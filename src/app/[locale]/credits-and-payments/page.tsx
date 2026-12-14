@@ -21,6 +21,10 @@ export default async function CreditsAndPaymentsPage({
     redirect(`/${locale}/sign-in`);
   }
 
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+    const { default: EuroHistory } = await import('@/components/EuroHistory');
+    return <EuroHistory locale={locale} authorId={author.authorId} />;
+  }
   // Fetch data
   // Fetching a reasonable amount of history.
   const creditHistoryRaw = await creditService.getCreditHistory(author.authorId, 100);

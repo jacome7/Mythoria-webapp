@@ -43,6 +43,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Do not return a localized success message here; clients handle localization via next-intl.
+    if ('amountCents' in result)
+      return Response.json({ ...result, ...(adEventId ? { adEventId } : {}) });
     return Response.json({
       code: result.code,
       creditsGranted: result.creditsGranted,

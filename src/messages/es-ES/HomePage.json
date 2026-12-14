@@ -148,7 +148,8 @@
       },
       "adults": {
         "title": "Adultos",
-        "description": "Revive tu historia de amor o un viaje irrepetible como un magnífico recuerdo ilustrado."
+        "description": "Revive tu historia de amor o un viaje irrepetible como un magnífico recuerdo ilustrado.",
+        "language": "Libro en inglés"
       },
       "companies": {
         "title": "Empresas",
@@ -325,6 +326,19 @@
       "audioAvailable": "Escucha el avance de audio disponible.",
       "sampleChapter": "Capítulo de ejemplo",
       "fictionalContext": "Sobre este ejemplo ficticio"
+    },
+    "literaryQuotes": {
+      "translation": "Traducción del inglés",
+      "dahl": "Quien no cree en la magia nunca la encontrará.",
+      "dicamillo": "Las historias son luz. La luz es preciosa en un mundo tan oscuro.",
+      "rukeyser": "El universo está hecho de historias, no de átomos.",
+      "martin": "Un lector vive mil vidas antes de morir.",
+      "rowling": "Ninguna historia cobra vida si nadie quiere escucharla.",
+      "alexander": "La fantasía apenas es una vía de escape de la realidad. Es una forma de entenderla.",
+      "lewis": "Algún día tendrás edad suficiente para volver a leer cuentos de hadas.",
+      "didion": "Nos contamos historias para vivir.",
+      "leguin": "Ha habido grandes sociedades que no usaron la rueda, pero nunca ha habido sociedades que no contaran historias.",
+      "sanderson": "El propósito de quien cuenta historias no es decirte cómo pensar, sino darte preguntas sobre las que reflexionar."
     }
   }
 }

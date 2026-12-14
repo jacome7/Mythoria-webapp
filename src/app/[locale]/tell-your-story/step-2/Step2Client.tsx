@@ -63,7 +63,7 @@ import {
   confirmedCharacterReferences,
 } from '@/lib/story-templates/journey';
 import { isValidIntent } from '@/constants/intents';
-import { clearStorySession } from '@/lib/story-session';
+import { clearStorySession, setCurrentStoryId } from '@/lib/story-session';
 import {
   originalAudioPath,
   readStep2Submission,
@@ -92,8 +92,6 @@ function trackStoryCreationStarted(storyId: string, adEventId: unknown) {
 
 const modalSurfaceClass =
   'modal-box !bg-[#fff7e6] !bg-gradient-to-br !from-[#fff8e8] !to-[#f7deb8] border border-[#5e401a]/20 shadow-[0_18px_30px_rgba(74,48,14,0.13)]';
-
-const stripMagicIcon = (value: string) => value.replace(/^\s*✨\s*/u, '').replace(/\s*✨\s*$/u, '');
 
 interface StoryModeCardProps {
   title: string;
@@ -628,6 +626,7 @@ function Step2Content({
       startedWithSavedDraft.current = false;
       resetInputs();
       templateState.save(null);
+      sessionStorage.removeItem('currentStoryId');
       sessionStorage.removeItem('experimentalStep2Submission');
       for (const key of [
         'currentStoryId',
@@ -990,7 +989,7 @@ function Step2Content({
       setIsCreatingStory(true);
       setShowLoadingModal(true);
       if (saved?.completed && saved.fingerprint === fingerprint) {
-        localStorage.setItem('currentStoryId', saved.storyId);
+        setCurrentStoryId(saved.storyId);
         router.push('/tell-your-story/step-3');
         return;
       }
@@ -1005,7 +1004,7 @@ function Step2Content({
         whisperer,
       );
       const storyId = saved.storyId;
-      localStorage.setItem('currentStoryId', storyId);
+      setCurrentStoryId(storyId);
       const submission: Step2Submission =
         saved.fingerprint === fingerprint
           ? saved
@@ -1704,7 +1703,7 @@ function Step2Content({
                 aria-label={
                   waitingForMedia
                     ? tStoryStepsStep2('mediaPrep.dialogLabel')
-                    : stripMagicIcon(tStoryStepsStep2('loadingModal.title'))
+                    : tStoryStepsStep2('loadingModal.title')
                 }
                 tabIndex={-1}
                 className={`${modalSurfaceClass} max-w-md`}
@@ -1759,43 +1758,17 @@ function Step2Content({
                   </div>
                 ) : (
                   <div className="text-center space-y-6">
-                    <h3 className="font-bold text-xl flex items-center justify-center gap-2">
-                      <Image
-                        src="/Papercut_icons/fa-magic-papercut.webp"
-                        alt=""
-                        width={28}
-                        height={28}
-                        aria-hidden="true"
-                      />
-                      {stripMagicIcon(tStoryStepsStep2('loadingModal.title'))}
-                    </h3>
-
-                    <div className="flex justify-center">
-                      <span className="loading loading-spinner loading-lg text-primary"></span>
-                    </div>
-
-                    <div className="space-y-3">
-                      <p className="text-base">{tStoryStepsStep2('loadingModal.message')}</p>
-                      <p className="text-sm font-medium text-primary flex items-center justify-center gap-1">
-                        {stripMagicIcon(tStoryStepsStep2('loadingModal.pleaseWait'))}
-                        <Image
-                          src="/Papercut_icons/fa-magic-papercut.webp"
-                          alt=""
-                          width={18}
-                          height={18}
-                          aria-hidden="true"
-                        />
-                      </p>
-                    </div>
-
-                    <Image
-                      src="/Papercut_icons/gi-chocolate-bar-papercut.webp"
-                      alt=""
-                      width={96}
-                      height={96}
-                      className="mx-auto animate-bounce"
+                    <h3 className="font-bold text-xl">{tStoryStepsStep2('loadingModal.title')}</h3>
+                    <span
+                      className="loading loading-spinner loading-lg text-primary"
                       aria-hidden="true"
                     />
+                    <div className="space-y-3" role="status">
+                      <p className="text-base">{tStoryStepsStep2('loadingModal.message')}</p>
+                      <p className="text-sm font-medium text-primary">
+                        {tStoryStepsStep2('loadingModal.cost')}
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>

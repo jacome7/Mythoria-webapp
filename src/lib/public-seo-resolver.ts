@@ -44,7 +44,10 @@ export async function resolveDynamicPublicSeoPath(pathname: string): Promise<Dyn
     const story = await storyService.getPublicStorySeoData(storyMatch[1]!);
     if (!story) return { type: 'notFound' };
 
-    const canonical = buildLocalizedPath(normalizeLocale(story.storyLanguage), `/p/${story.slug}`);
+    const canonical = buildLocalizedPath(
+      locale ?? normalizeLocale(story.storyLanguage),
+      `/p/${story.slug}`,
+    );
     return pathname === canonical
       ? { type: 'canonical', pathname: canonical }
       : { type: 'redirect', pathname: canonical };

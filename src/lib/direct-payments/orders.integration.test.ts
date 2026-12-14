@@ -1,0 +1,1228 @@
+/** @jest-environment node */
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Client, Pool } from 'pg';
+import type Stripe from 'stripe';
+import {
+  authors,
+  authorCreditBalances,
+  analyticsOutbox,
+  creditLedger,
+  directEditJobs,
+  directEntitlementLedger,
+  directOrderRefunds,
+  directOrders,
+  directWalletLedger,
+  paymentEvents,
+  paymentOrders,
+  printFulfillments,
+  printProviders,
+  printRequests,
+  stories,
+  storyGenerationRequests,
+  referralAssignments,
+  referralCodes,
+  referralCommissions,
+  referralOutbox,
+  referralOwners,
+  referralSnapshots,
+  referralTerms,
+} from '@/db/schema';
+import { lineItemsFromOrder } from '@/db/services/fiscal-documents';
+import { finishDirectEditJob } from '@/lib/direct-edit-jobs';
+import { buildKeyInvoiceDocumentPayload } from '@/lib/keyinvoice/document-builder';
+import { cancelPrintBeforeDispatch, requestPrintCancellation } from '@/lib/print/cancellation';
+import { recoverPrintCheckout } from '@/lib/print/checkout';
+import { withPrintTicket } from '@/lib/print/fulfillment';
+import { getPurchaserPrintOrder, listPurchaserPrintOrders } from '@/lib/print/purchaser-orders';
+import {
+  applyEntitlementEntry,
+  applyWalletEntry,
+  getDirectBalance,
+  grantDirectRegistrationAllowances,
+  lockDirectAuthor,
+  restoreDirectEntitlement,
+  spendDirectEntitlement,
+} from './entitlements';
+import {
+  consumeDirectOrder,
+  directReconciliationCandidates,
+  getOwnedDirectOrder,
+  quoteDirectOrder,
+  reserveDirectOrder,
+  restoreDirectOrder,
+  restoreDirectOrderToBalance,
+  type DirectOrder,
+} from './orders';
+import {
+  cancelDirectOrder,
+  handleDirectStripeEvent,
+  refundExternalDirectOrder,
+  syncDirectStripeOrder,
+} from './stripe';
+
+let mockDatabase: NodePgDatabase;
+const mockStripe = {
+  checkout: { sessions: { create: jest.fn(), retrieve: jest.fn() } },
+  charges: { retrieve: jest.fn() },
+  refunds: { create: jest.fn(), retrieve: jest.fn() },
+};
+jest.mock('@/db', () => ({
+  get db() {
+    return mockDatabase;
+  },
+}));
+jest.mock('@/db/services/payment', () => ({
+  ...jest.requireActual('@/db/services/payment'),
+  getStripeClient: () => mockStripe,
+}));
+jest.mock('@/lib/auth', () => ({ getCurrentAuthor: jest.fn() }));
+jest.mock('@/config/environment', () => ({
+  getEnvironmentConfig: () => ({
+    admin: { apiUrl: 'https://admin.example.test', apiKey: 'fixture' },
+  }),
+}));
+
+const target = process.env.DIRECT_PAYMENTS_TEST_DATABASE_URL;
+const checkout = {
+  email: 'direct-test@example.invalid',
+  returnUrl: 'https://app.example.test/en-US/payment-return',
+};
+
+(target ? describe : describe.skip)('direct orders in isolated PostgreSQL', () => {
+  let pool: Pool;
+  const flags = {
+    DIRECT_PAYMENTS_ENABLED: 'true',
+    DIRECT_STRIPE_TAX_CODES_JSON: JSON.stringify({
+      ebook: 'txcd_00000001',
+      audiobook: 'txcd_00000002',
+      text_edits: 'txcd_00000003',
+      print: 'txcd_00000004',
+    }),
+    REFERRAL_PROGRAM_ENABLED: 'true',
+    REFERRAL_COMMISSION_ENABLED: 'true',
+    REFERRAL_MODE: 'shadow',
+  };
+  const previousFlags = Object.fromEntries(
+    Object.keys(flags).map((key) => [key, process.env[key]]),
+  );
+
+  beforeAll(async () => {
+    const url = new URL(target!);
+    if (
+      !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
+      url.pathname !== '/direct_payments_test' ||
+      !url.port ||
+      url.port === '5432'
+    ) {
+      throw new Error(
+        'Use an isolated loopback direct_payments_test database on a non-default port.',
+      );
+    }
+    pool = new Pool({ connectionString: url.href });
+    mockDatabase = drizzle(pool);
+    Object.assign(process.env, flags);
+    const migratedAuthor = await fixture();
+    await pool.query(
+      "insert into direct_entitlement_ledger (author_id, action_id, kind, product) values ($1, 'registration', 'grant', 'legacy_migration')",
+      [migratedAuthor],
+    );
+    await expect(
+      pool.query('insert into author_credit_balances (author_id, total_credits) values ($1, 0)', [
+        migratedAuthor,
+      ]),
+    ).rejects.toMatchObject({ code: '55000' });
+  });
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+  afterAll(async () => {
+    for (const [key, value] of Object.entries(previousFlags)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await pool?.end();
+  });
+
+  async function fixture(wallet = 0, allowFree = false) {
+    const authorId = randomUUID();
+    await mockDatabase.insert(authors).values({
+      authorId,
+      clerkUserId: `test_${authorId}`,
+      email: `${authorId}@example.invalid`,
+      displayName: 'Test',
+    });
+    if (allowFree) {
+      await Promise.all([
+        grantDirectRegistrationAllowances(authorId),
+        grantDirectRegistrationAllowances(authorId),
+      ]);
+    }
+    if (wallet) {
+      await mockDatabase.transaction(async (tx) => {
+        await lockDirectAuthor(tx, authorId);
+        await applyWalletEntry(tx, {
+          authorId,
+          amountCents: wallet,
+          kind: 'grant',
+          idempotencyKey: 'fixture',
+        });
+      });
+    }
+    return authorId;
+  }
+
+  async function story(authorId: string, status: 'draft' | 'published' = 'draft') {
+    const [row] = await mockDatabase
+      .insert(stories)
+      .values({ authorId, title: 'Test story', status })
+      .returning();
+    return row.storyId;
+  }
+
+  function checkoutRequest(product: 'ebook' | 'audiobook' | 'text_edits', targetId?: string) {
+    return { product, targetId, requestKey: randomUUID(), useWallet: true };
+  }
+
+  function stripeSession(order: DirectOrder, paid: boolean): Stripe.Checkout.Session {
+    return {
+      id: `cs_${order.id}`,
+      url: 'https://checkout.stripe.example/sandbox',
+      status: paid ? 'complete' : 'open',
+      mode: 'payment',
+      currency: 'eur',
+      amount_total: order.stripeCents,
+      client_reference_id: order.id,
+      metadata: {
+        mythoriaDirectOrderId: order.id,
+        mythoriaAuthorId: order.authorId,
+        mythoriaOrderId: order.id,
+      },
+      payment_status: paid ? 'paid' : 'unpaid',
+      payment_intent: paid
+        ? {
+            id: `pi_${order.id}`,
+            payment_method: { type: 'card' },
+            latest_charge: {
+              amount: order.stripeCents,
+              amount_refunded: 0,
+              currency: 'eur',
+              balance_transaction: { fee: 27, currency: 'eur' },
+            },
+          }
+        : null,
+      total_details: { amount_tax: paid ? 10 : 0, amount_shipping: 0, amount_discount: 0 },
+    } as unknown as Stripe.Checkout.Session;
+  }
+
+  async function confirmExternal(order: DirectOrder) {
+    const open = stripeSession(order, false);
+    mockStripe.checkout.sessions.create.mockResolvedValue(open);
+    const pending = await syncDirectStripeOrder(order, true);
+    expect(pending.checkoutUrl).toBe(open.url);
+    expect(mockStripe.checkout.sessions.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ client_reference_id: order.id }),
+      { idempotencyKey: `direct-order:${order.id}` },
+    );
+    const settled = stripeSession(order, true);
+    mockStripe.checkout.sessions.retrieve.mockResolvedValue({
+      ...settled,
+      amount_total: settled.amount_total! + 1,
+    });
+    await expect(syncDirectStripeOrder(order)).rejects.toMatchObject({
+      code: 'direct_session_mismatch',
+    });
+    expect((await getOwnedDirectOrder(order.authorId, order.id)).status).toBe('pending_payment');
+    mockStripe.checkout.sessions.retrieve.mockResolvedValue(settled);
+    const event = { type: 'checkout.session.completed', data: { object: settled } } as Stripe.Event;
+    await Promise.all([handleDirectStripeEvent(event), handleDirectStripeEvent(event)]);
+    expect(
+      await mockDatabase
+        .select()
+        .from(paymentEvents)
+        .where(
+          and(
+            eq(paymentEvents.orderId, order.id),
+            eq(paymentEvents.eventType, 'payment_completed'),
+          ),
+        ),
+    ).toHaveLength(1);
+    const [payment] = await mockDatabase
+      .select()
+      .from(paymentOrders)
+      .where(eq(paymentOrders.orderId, order.id));
+    expect(payment).toMatchObject({
+      amount: order.stripeCents,
+      status: 'completed',
+      metadata: { stripe: { feeCents: 27, feeCurrency: 'eur' } },
+    });
+    expect(
+      await mockDatabase
+        .select()
+        .from(referralOutbox)
+        .where(eq(referralOutbox.dedupeKey, `payment-fiscal:${order.id}`)),
+    ).toMatchObject([{ kind: 'payment-fiscal-document', payload: { orderId: order.id } }]);
+    const expectedStatus =
+      order.product === 'image_edits' || order.product === 'text_edits' ? 'consumed' : 'ready';
+    expect((await getOwnedDirectOrder(order.authorId, order.id)).status).toBe(expectedStatus);
+    return payment;
+  }
+
+  it('records only the Stripe portion for a referred three-pack purchase and skips wallet-only settlement', async () => {
+    const authorId = await fixture(623);
+    const [owner] = await mockDatabase
+      .insert(referralOwners)
+      .values({
+        displayName: 'Test referrer',
+        contactEmailNormalized: 'referrer@example.invalid',
+        preferredLocale: 'en-US',
+        createdByActorType: 'system',
+        createdByActorId: 'test',
+      })
+      .returning();
+    const [code] = await mockDatabase
+      .insert(referralCodes)
+      .values({
+        referralOwnerId: owner.referralOwnerId,
+        code: `TEST-${owner.referralOwnerId.slice(0, 8).toUpperCase()}`,
+      })
+      .returning();
+    await mockDatabase.insert(referralTerms).values({
+      referralOwnerId: owner.referralOwnerId,
+      commissionRateBps: 1000,
+      effectiveFrom: new Date(Date.now() - 86400000),
+      programPolicyVersion: 'test',
+      createdByActorType: 'system',
+      createdByActorId: 'test',
+    });
+    await mockDatabase.insert(referralAssignments).values({
+      authorId,
+      referralCodeId: code.referralCodeId,
+      source: 'manual',
+      changedByActorType: 'system',
+      changedByActorId: 'test',
+    });
+    const checkoutWithConsent = {
+      ...checkout,
+      metadata: {
+        analytics: { client_id: '100.200', session_id: 123, analytics_storage: 'granted' },
+      },
+    };
+    const cash = await reserveDirectOrder(
+      authorId,
+      {
+        ...checkoutRequest('text_edits'),
+        options: { packs: 3 },
+      },
+      checkoutWithConsent,
+    );
+    expect(cash).toMatchObject({ priceCents: 750, walletCents: 623, stripeCents: 127 });
+    const payment = await confirmExternal(cash);
+    expect(mockStripe.checkout.sessions.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        line_items: [
+          expect.objectContaining({
+            price_data: expect.objectContaining({
+              unit_amount: 127,
+              tax_behavior: 'inclusive',
+              product_data: expect.objectContaining({ tax_code: 'txcd_00000003' }),
+            }),
+          }),
+        ],
+      }),
+      { idempotencyKey: `direct-order:${cash.id}` },
+    );
+    expect(payment.creditBundle).toMatchObject({
+      directProduct: 'text_edits',
+      directWalletCents: 623,
+      packCount: 3,
+      unitsAdded: 60,
+    });
+    expect(
+      await mockDatabase
+        .select()
+        .from(referralSnapshots)
+        .where(eq(referralSnapshots.paymentOrderId, cash.id)),
+    ).toMatchObject([{ referralOwnerId: owner.referralOwnerId, purchaseKind: 'first' }]);
+    expect(
+      await mockDatabase
+        .select()
+        .from(referralCommissions)
+        .where(eq(referralCommissions.paymentOrderId, cash.id)),
+    ).toMatchObject([{ netCommissionCents: 13, grossAmountCents: 127, commissionBasisCents: 127 }]);
+    expect(
+      await mockDatabase
+        .select()
+        .from(analyticsOutbox)
+        .where(eq(analyticsOutbox.dedupeKey, `purchase:${cash.id}`)),
+    ).toMatchObject([
+      { params: { value: 1.17, tax: 0.1, items: [{ item_id: 'direct_text_edits', price: 1.17 }] } },
+    ]);
+    const fiscal = buildKeyInvoiceDocumentPayload({
+      orderId: cash.id,
+      docType: '34',
+      paymentMethodId: 'STRIPE',
+      taxId: 'VAT',
+      customer: { mode: 'final_consumer', source: {} },
+      docDate: new Date(),
+      lines: lineItemsFromOrder(payment),
+      productIdsByPackageKey: { direct_text_edits: 'KI-TEXT' },
+    });
+    expect(fiscal.DocLines).toEqual([
+      {
+        IdProduct: 'KI-TEXT',
+        ProductName: '60 edições de texto com IA (parcela paga via Stripe)',
+        Qty: '1',
+        Price: '1.27',
+        IdTax: 'VAT',
+      },
+    ]);
+    expect((await getDirectBalance(authorId)).purchasedTextEdits).toBe(60);
+
+    await mockDatabase.transaction(async (tx) => {
+      await lockDirectAuthor(tx, authorId);
+      await applyWalletEntry(tx, {
+        authorId,
+        amountCents: 250,
+        kind: 'grant',
+        idempotencyKey: 'cash-free',
+      });
+    });
+    const wallet = await reserveDirectOrder(
+      authorId,
+      checkoutRequest('text_edits'),
+      checkoutWithConsent,
+    );
+    expect(wallet).toMatchObject({ stripeCents: 0, status: 'consumed', paymentOrderId: null });
+    expect(
+      await mockDatabase.select().from(paymentOrders).where(eq(paymentOrders.orderId, wallet.id)),
+    ).toHaveLength(0);
+    expect(
+      await mockDatabase
+        .select()
+        .from(referralCommissions)
+        .where(eq(referralCommissions.paymentOrderId, wallet.id)),
+    ).toHaveLength(0);
+    expect(
+      await mockDatabase
+        .select()
+        .from(referralOutbox)
+        .where(eq(referralOutbox.dedupeKey, `payment-fiscal:${wallet.id}`)),
+    ).toHaveLength(0);
+    expect(
+      await mockDatabase
+        .select()
+        .from(analyticsOutbox)
+        .where(eq(analyticsOutbox.dedupeKey, `purchase:${wallet.id}`)),
+    ).toHaveLength(0);
+    expect((await getDirectBalance(authorId)).purchasedTextEdits).toBe(80);
+  });
+
+  it('reserves one free eBook across simultaneous drafts and reuses a stable checkout attempt', async () => {
+    const authorId = await fixture(0, true);
+    const a = checkoutRequest('ebook', await story(authorId));
+    const b = checkoutRequest('ebook', await story(authorId));
+    expect((await quoteDirectOrder(authorId, a)).priceCents).toBe(0);
+    const orders = await Promise.all([
+      reserveDirectOrder(authorId, a, checkout),
+      reserveDirectOrder(authorId, b, checkout),
+    ]);
+    expect(orders.map((order) => order.priceCents).sort()).toEqual([0, 500]);
+    expect((await reserveDirectOrder(authorId, a, checkout)).id).toBe(orders[0].id);
+    const gift = orders.find((order) => order.isFree)!;
+    expect((await getDirectBalance(authorId)).freeEbooks).toBe(0);
+    await cancelDirectOrder(authorId, gift.id);
+    expect((await getDirectBalance(authorId)).freeEbooks).toBe(1);
+    await expect(getOwnedDirectOrder(await fixture(), gift.id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('uses free edit units first and restores the original split once after a failed translation', async () => {
+    const authorId = await fixture(250, true);
+    const input = checkoutRequest('text_edits');
+    const order = await reserveDirectOrder(authorId, input, checkout);
+    expect(order.status).toBe('consumed');
+    expect((await reserveDirectOrder(authorId, input, checkout)).id).toBe(order.id);
+    const actionId = `${randomUUID()}:1`;
+    const spend = { authorId, actionId, product: 'translation' as const, units: 8 };
+    await Promise.all([spendDirectEntitlement(spend), spendDirectEntitlement(spend)]);
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 0,
+      freeTextEdits: 0,
+      purchasedTextEdits: 17,
+    });
+    await Promise.all([restoreDirectEntitlement(spend), restoreDirectEntitlement(spend)]);
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      freeTextEdits: 5,
+      purchasedTextEdits: 20,
+    });
+  });
+
+  async function mixedTextPack(authorId: string) {
+    const order = await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    expect(order).toMatchObject({ walletCents: 100, stripeCents: 150 });
+    await confirmExternal(order);
+    return order;
+  }
+
+  function mockPackRefund(order: DirectOrder, status: 'pending' | 'succeeded' = 'succeeded') {
+    mockStripe.refunds.create.mockImplementation(async (request) => ({
+      id: `re_${order.id}`,
+      status,
+      amount: request.amount,
+      currency: 'eur',
+      charge: `ch_${order.id}`,
+      metadata: request.metadata,
+    }));
+    const charge = {
+      amount: order.stripeCents,
+      amount_refunded: order.stripeCents,
+      currency: 'eur',
+      payment_intent: `pi_${order.id}`,
+      metadata: { mythoriaDirectOrderId: order.id },
+    };
+    mockStripe.charges.retrieve.mockResolvedValue(charge);
+    return { type: 'charge.refunded', data: { object: charge } } as unknown as Stripe.Event;
+  }
+
+  async function reserveTranslation(authorId: string, storyId: string, chapterNumbers: number[]) {
+    const jobId = randomUUID();
+    await mockDatabase.transaction(async (tx) => {
+      for (const chapter of chapterNumbers) {
+        await spendDirectEntitlement(
+          { authorId, actionId: `${jobId}:${chapter}`, product: 'translation' },
+          tx,
+        );
+      }
+      await tx.insert(directEditJobs).values({
+        jobId,
+        authorId,
+        storyId,
+        product: 'translation',
+        requestFingerprint: 'refund-test',
+        chapterNumbers,
+      });
+    });
+    return jobId;
+  }
+
+  it('refunds the original wallet contribution once after a failed paid translation', async () => {
+    const authorId = await fixture(100);
+    const order = await mixedTextPack(authorId);
+    const jobId = await reserveTranslation(authorId, await story(authorId), [1]);
+    const request = { orderId: order.id, requestKey: randomUUID() };
+    const event = mockPackRefund(order);
+    await expect(refundExternalDirectOrder(request)).rejects.toMatchObject({
+      code: 'direct_pack_edit_in_progress',
+    });
+    expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+
+    await finishDirectEditJob({ jobId, status: 'failed' });
+    await finishDirectEditJob({ jobId, status: 'failed' });
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 0,
+      purchasedTextEdits: 20,
+    });
+
+    await expect(refundExternalDirectOrder(request)).resolves.toMatchObject({
+      amountCents: 150,
+      status: 'succeeded',
+    });
+    await refundExternalDirectOrder(request);
+    await handleDirectStripeEvent(event);
+    expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 100,
+      purchasedTextEdits: 0,
+    });
+    expect(
+      await mockDatabase
+        .select()
+        .from(directWalletLedger)
+        .where(eq(directWalletLedger.idempotencyKey, `release:${order.id}`)),
+    ).toMatchObject([{ authorId, orderId: order.id, amountCents: 100 }]);
+  });
+
+  it('keeps the original wallet contribution after partial translation success and a second purchase', async () => {
+    const authorId = await fixture(100);
+    const order = await mixedTextPack(authorId);
+    const storyId = await story(authorId);
+    const jobId = await reserveTranslation(authorId, storyId, [1, 2]);
+    await finishDirectEditJob({
+      jobId,
+      status: 'completed',
+      result: { storyId, updatedChapters: [{ chapterNumber: 1 }] },
+    });
+    const replenishment = await reserveDirectOrder(
+      authorId,
+      checkoutRequest('text_edits'),
+      checkout,
+    );
+    await confirmExternal(replenishment);
+    expect((await getDirectBalance(authorId)).purchasedTextEdits).toBe(39);
+
+    mockPackRefund(order);
+    await refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() });
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 0,
+      purchasedTextEdits: 19,
+    });
+  });
+
+  it('ignores a successful paid spend recorded before the pack capture', async () => {
+    const authorId = await fixture(0);
+    const earlier = await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    await confirmExternal(earlier);
+    await spendDirectEntitlement({ authorId, actionId: randomUUID(), product: 'text_edit' });
+    await mockDatabase.transaction(async (tx) => {
+      await lockDirectAuthor(tx, authorId);
+      await applyWalletEntry(tx, {
+        authorId,
+        amountCents: 100,
+        kind: 'grant',
+        idempotencyKey: 'fixture',
+      });
+    });
+    const order = await mixedTextPack(authorId);
+    mockPackRefund(order);
+    await refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() });
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 100,
+      purchasedTextEdits: 19,
+    });
+  });
+
+  it('does not treat partial or unrelated releases as a full reversal of a spend', async () => {
+    const authorId = await fixture(100);
+    const otherAuthorId = await fixture();
+    const order = await mixedTextPack(authorId);
+    const actionId = randomUUID();
+    await spendDirectEntitlement({ authorId, actionId, product: 'text_edit', units: 2 });
+    // Populate unmatched releases so aggregate inventory looks completely restored.
+    await mockDatabase.transaction(async (tx) => {
+      for (const [author, action, units] of [
+        [authorId, actionId, 1],
+        [authorId, randomUUID(), 1],
+        [otherAuthorId, actionId, 2],
+      ] as const) {
+        await lockDirectAuthor(tx, author);
+        await applyEntitlementEntry(tx, {
+          authorId: author,
+          actionId: action,
+          kind: 'release',
+          product: 'text_edit',
+          purchasedTextEdits: units,
+        });
+      }
+    });
+    expect((await getDirectBalance(authorId)).purchasedTextEdits).toBe(20);
+    mockPackRefund(order);
+    await refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() });
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 0,
+      purchasedTextEdits: 0,
+    });
+    expect((await getDirectBalance(otherAuthorId)).purchasedTextEdits).toBe(2);
+  });
+
+  it('holds paid edits while a full pack refund is pending and leaves free edits available', async () => {
+    const authorId = await fixture(100, true);
+    const order = await mixedTextPack(authorId);
+    mockPackRefund(order, 'pending');
+    const request = { orderId: order.id, requestKey: randomUUID() };
+    await expect(refundExternalDirectOrder(request)).resolves.toMatchObject({ status: 'pending' });
+    await spendDirectEntitlement({
+      authorId,
+      actionId: randomUUID(),
+      product: 'text_edit',
+      units: 5,
+    });
+    const paid = { authorId, actionId: randomUUID(), product: 'text_edit' as const };
+    await expect(spendDirectEntitlement(paid)).rejects.toMatchObject({
+      code: 'direct_pack_refund_in_progress',
+    });
+    mockStripe.refunds.retrieve.mockResolvedValue({
+      ...(await mockStripe.refunds.create.mock.results[0].value),
+      status: 'failed',
+    });
+    await expect(refundExternalDirectOrder(request)).resolves.toMatchObject({ status: 'failed' });
+    await spendDirectEntitlement(paid);
+    expect((await getDirectBalance(authorId)).purchasedTextEdits).toBe(19);
+  });
+
+  it('reopens the same paid or free story after its latest generation terminates', async () => {
+    const authorId = await fixture(0, true);
+    const targetId = await story(authorId);
+    const input = checkoutRequest('ebook', targetId);
+    const order = await reserveDirectOrder(authorId, input, checkout);
+    const actionId = randomUUID();
+    await mockDatabase.transaction(async (tx) => {
+      await consumeDirectOrder(
+        { authorId, orderId: order.id, targetId, actionId, product: 'ebook' },
+        tx,
+      );
+      await tx.insert(storyGenerationRequests).values({
+        runId: actionId,
+        authorId,
+        storyId: targetId,
+        directOrderId: order.id,
+        creditsSpent: 0,
+        idempotencyKey: actionId,
+        status: 'failed',
+        terminalAt: new Date(),
+      });
+      await tx
+        .update(stories)
+        .set({ status: 'writing', storyGenerationStatus: 'failed' })
+        .where(eq(stories.storyId, targetId));
+    });
+    expect(await quoteDirectOrder(authorId, input)).toMatchObject({ priceCents: 0, isFree: true });
+    expect((await getOwnedDirectOrder(authorId, order.id)).status).toBe('ready');
+    expect(
+      (await mockDatabase.select().from(stories).where(eq(stories.storyId, targetId)))[0]?.status,
+    ).toBe('draft');
+    expect(
+      (await reserveDirectOrder(authorId, { ...input, requestKey: randomUUID() }, checkout)).id,
+    ).toBe(order.id);
+  });
+
+  it('verifies a hybrid charge once and converts only a failed unused order with fresh consent', async () => {
+    const authorId = await fixture(280);
+    const targetId = await story(authorId, 'published');
+    const checkoutInput = checkoutRequest('audiobook', targetId);
+    await expect(
+      reserveDirectOrder(
+        authorId,
+        {
+          ...checkoutInput,
+          expected: { priceCents: 300, walletCents: 280, stripeCents: 20 },
+        },
+        checkout,
+      ),
+    ).rejects.toMatchObject({ code: 'quote_changed' });
+    const order = await reserveDirectOrder(authorId, checkoutInput, checkout);
+    expect(order).toMatchObject({ walletCents: 250, stripeCents: 50, status: 'pending_payment' });
+    const action = {
+      authorId,
+      orderId: order.id,
+      actionId: randomUUID(),
+      targetId,
+      product: 'audiobook' as const,
+    };
+    await expect(consumeDirectOrder(action)).rejects.toMatchObject({ status: 402 });
+    await confirmExternal(order);
+    expect((await consumeDirectOrder(action)).status).toBe('consumed');
+    expect((await consumeDirectOrder(action)).status).toBe('consumed');
+    await expect(consumeDirectOrder({ ...action, actionId: randomUUID() })).rejects.toMatchObject({
+      status: 402,
+    });
+    const [refund] = await mockDatabase
+      .insert(directOrderRefunds)
+      .values({ orderId: order.id, requestKey: randomUUID(), amountCents: 50 })
+      .returning();
+    await expect(consumeDirectOrder(action)).rejects.toMatchObject({ status: 402 });
+    await mockDatabase
+      .update(directOrderRefunds)
+      .set({ status: 'failed' })
+      .where(eq(directOrderRefunds.id, refund.id));
+    expect((await consumeDirectOrder(action)).status).toBe('consumed');
+    await restoreDirectOrder(action);
+    const restored = await getOwnedDirectOrder(authorId, order.id);
+    const consent = {
+      consent: true as const,
+      restoredAt: restored.restoredAt!.toISOString(),
+      expectedCents: 50,
+    };
+    await expect(
+      restoreDirectOrderToBalance(authorId, order.id, { ...consent, expectedCents: 51 }),
+    ).rejects.toMatchObject({ code: 'direct_balance_restore_changed' });
+    const results = await Promise.all([
+      restoreDirectOrderToBalance(authorId, order.id, consent),
+      restoreDirectOrderToBalance(authorId, order.id, consent),
+    ]);
+    expect(results.map((row) => row.balanceConvertedCents)).toEqual([50, 50]);
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(330);
+    await expect(
+      refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'direct_order_not_refundable' });
+    await directReconciliationCandidates();
+  });
+
+  it('reserves an original-method refund before touching Stripe and never releases wallet twice', async () => {
+    const authorId = await fixture(150);
+    const targetId = await story(authorId, 'published');
+    const order = await reserveDirectOrder(
+      authorId,
+      checkoutRequest('audiobook', targetId),
+      checkout,
+    );
+    await confirmExternal(order);
+    let resolveProvider!: (value: Stripe.Refund) => void;
+    let providerInput!: Stripe.RefundCreateParams;
+    let providerCalled!: () => void;
+    const began = new Promise<void>((resolve) => {
+      providerCalled = resolve;
+    });
+    const provider = new Promise<Stripe.Refund>((resolve) => {
+      resolveProvider = resolve;
+    });
+    mockStripe.refunds.create.mockImplementation((input) => {
+      providerInput = input;
+      providerCalled();
+      return provider;
+    });
+    const request = { orderId: order.id, requestKey: randomUUID() };
+    const refunded = refundExternalDirectOrder(request);
+    await began;
+    await expect(
+      consumeDirectOrder({
+        authorId,
+        orderId: order.id,
+        targetId,
+        product: 'audiobook',
+        actionId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 402 });
+    mockStripe.charges.retrieve.mockResolvedValue({
+      amount: 150,
+      amount_refunded: 150,
+      currency: 'eur',
+      payment_intent: `pi_${order.id}`,
+    });
+    resolveProvider({
+      id: `re_${order.id}`,
+      amount: 150,
+      currency: 'eur',
+      status: 'succeeded',
+      charge: 'ch_sandbox',
+      metadata: providerInput.metadata,
+    } as Stripe.Refund);
+    expect(await refunded).toMatchObject({
+      status: 'succeeded',
+      amountCents: 150,
+      providerRefundId: `re_${order.id}`,
+    });
+    expect(await refundExternalDirectOrder(request)).toMatchObject({ status: 'succeeded' });
+    expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(150);
+    expect((await getOwnedDirectOrder(authorId, order.id)).status).toBe('refunded');
+    expect(
+      (await mockDatabase.select().from(directOrders).where(eq(directOrders.id, order.id)))[0]
+        ?.refundedCents,
+    ).toBe(150);
+  });
+
+  it('refunds the reserved print wallet funds only before supplier dispatch is committed', async () => {
+    const authorId = await fixture(500);
+    const targetId = await story(authorId, 'published');
+    const input = {
+      product: 'print' as const,
+      targetId,
+      requestKey: randomUUID(),
+      useWallet: true,
+      options: { copies: 1, format: 'softcover' as const, delivery: 'mail' as const },
+    };
+    const order = await reserveDirectOrder(authorId, input, checkout);
+    await confirmExternal(order);
+    const actionId = randomUUID();
+    const [printer] = await mockDatabase
+      .insert(printProviders)
+      .values({
+        name: 'Test printer',
+        companyName: 'Test printer',
+        vatNumber: 'test',
+        emailAddress: checkout.email,
+        phoneNumber: '0',
+        address: 'test',
+        postalCode: 'test',
+        city: 'test',
+        country: 'PT',
+        prices: {},
+        availableCountries: ['PT'],
+      })
+      .returning();
+    await mockDatabase.transaction(async (tx) => {
+      await consumeDirectOrder({ authorId, orderId: order.id, actionId, ...input }, tx);
+      await tx.insert(printRequests).values({
+        id: actionId,
+        storyId: targetId,
+        authorId,
+        pdfUrl: '',
+        printProviderId: printer.id,
+        printingOptions: { directOrderId: order.id },
+      });
+      await tx.insert(printFulfillments).values({
+        printRequestId: actionId,
+        authorId,
+        intentId: randomUUID(),
+        provider: 'manual',
+        binding: 'paperback',
+        runId: randomUUID(),
+        status: 'manual_dispatching',
+        copies: 1,
+        creditsSpent: 0,
+        shippingSnapshot: {},
+        emailVariables: {},
+        vendor: { reservationId: randomUUID() },
+      });
+    });
+    await expect(
+      refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: 'direct_print_refund_after_supplier_reservation' });
+    expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+    await mockDatabase
+      .update(printFulfillments)
+      .set({ status: 'proof_ready', vendor: null })
+      .where(eq(printFulfillments.printRequestId, actionId));
+    mockStripe.refunds.create.mockImplementation(async (request) => ({
+      id: `re_${order.id}`,
+      status: 'succeeded',
+      amount: request.amount,
+      currency: 'eur',
+      charge: 'ch_sandbox',
+      metadata: request.metadata,
+    }));
+    mockStripe.charges.retrieve.mockResolvedValue({
+      amount: order.stripeCents,
+      amount_refunded: order.stripeCents,
+      currency: 'eur',
+      payment_intent: `pi_${order.id}`,
+    });
+    await refundExternalDirectOrder({ orderId: order.id, requestKey: randomUUID() });
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(500);
+    expect((await getOwnedDirectOrder(authorId, order.id)).status).toBe('refunded');
+  });
+
+  async function printFixture(
+    authorId: string,
+    storyId: string,
+    directOrderId?: string,
+    status: 'pending' | 'awaiting_ticket' = 'pending',
+  ) {
+    const [printer] = await mockDatabase
+      .insert(printProviders)
+      .values({
+        name: 'Test printer',
+        companyName: 'Test printer',
+        vatNumber: 'test',
+        emailAddress: checkout.email,
+        phoneNumber: '0',
+        address: 'test',
+        postalCode: 'test',
+        city: 'test',
+        country: 'PT',
+        prices: {},
+        availableCountries: ['PT'],
+      })
+      .returning();
+    const [request] = await mockDatabase
+      .insert(printRequests)
+      .values({
+        storyId,
+        authorId,
+        pdfUrl: '',
+        printProviderId: printer.id,
+        printingOptions: directOrderId ? { directOrderId } : {},
+      })
+      .returning();
+    const ticketId = status === 'pending' ? randomUUID() : null;
+    const [fulfillment] = await mockDatabase
+      .insert(printFulfillments)
+      .values({
+        printRequestId: request.id,
+        ticketId,
+        authorId,
+        intentId: randomUUID(),
+        provider: 'manual',
+        binding: 'paperback',
+        runId: randomUUID(),
+        status,
+        copies: 1,
+        creditsSpent: directOrderId ? 0 : 27,
+        shippingSnapshot: {},
+        emailVariables: {},
+      })
+      .returning();
+    return { request, fulfillment };
+  }
+
+  it('lets only the purchaser recover an awaiting direct print ticket without paying or ordering again', async () => {
+    const authorId = await fixture(2700);
+    const targetId = await story(authorId, 'published');
+    await mockDatabase
+      .update(stories)
+      .set({ chapterCount: 4 })
+      .where(eq(stories.storyId, targetId));
+    const input = {
+      product: 'print' as const,
+      targetId,
+      requestKey: randomUUID(),
+      useWallet: true,
+      options: { copies: 1, format: 'softcover' as const, delivery: 'mail' as const },
+    };
+    const payment = await reserveDirectOrder(authorId, input, checkout);
+    expect(payment).toMatchObject({ stripeCents: 0, walletCents: 2700 });
+    const order = await printFixture(authorId, targetId, payment.id, 'awaiting_ticket');
+    await consumeDirectOrder({
+      authorId,
+      orderId: payment.id,
+      actionId: order.request.id,
+      ...input,
+    });
+    const recover = { directOrderId: payment.id };
+    const ticketId = randomUUID();
+    const ticketService = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValueOnce(new Error('Admin ticket service unavailable'))
+      .mockResolvedValueOnce(
+        Response.json({ id: ticketId, metadata: { printRequestId: order.request.id } }),
+      );
+    try {
+      await expect(recoverPrintCheckout(recover, await fixture())).rejects.toMatchObject({
+        code: 'print_intent_not_found',
+      });
+      expect(ticketService).not.toHaveBeenCalled();
+      await expect(recoverPrintCheckout(recover, authorId)).rejects.toMatchObject({
+        code: 'print_ticket_pending',
+      });
+      expect(await getPurchaserPrintOrder(authorId, order.request.id)).toBeNull();
+
+      await expect(recoverPrintCheckout(recover, authorId)).resolves.toMatchObject({
+        request: { id: order.request.id },
+        fulfillment: { status: 'pending', ticketId, intentId: order.fulfillment.intentId },
+      });
+      await expect(recoverPrintCheckout(recover, authorId)).resolves.toMatchObject({
+        request: { id: order.request.id },
+        fulfillment: { ticketId },
+        duplicate: true,
+      });
+      expect(ticketService).toHaveBeenCalledTimes(2);
+      for (const [url, options] of ticketService.mock.calls) {
+        expect(new URL(String(url)).pathname).toBe('/api/tickets/paid-print');
+        expect(JSON.parse(String(options?.body))).toMatchObject({
+          storyId: targetId,
+          userId: authorId,
+          orderDetails: { printRequestId: order.request.id },
+        });
+      }
+      expect(await getPurchaserPrintOrder(authorId, order.request.id)).not.toBeNull();
+      expect(await getDirectBalance(authorId)).toMatchObject({ balanceCents: 0 });
+      expect(
+        await mockDatabase.select().from(printRequests).where(eq(printRequests.authorId, authorId)),
+      ).toHaveLength(1);
+      expect(
+        await mockDatabase
+          .select()
+          .from(directWalletLedger)
+          .where(eq(directWalletLedger.orderId, payment.id)),
+      ).toMatchObject([{ kind: 'reserve', amountCents: -2700 }]);
+    } finally {
+      ticketService.mockRestore();
+    }
+  });
+
+  it.each([0, 500, 5000])(
+    'cancels the full order exactly once with %i cents in the wallet',
+    async (wallet) => {
+      const authorId = await fixture(wallet);
+      const targetId = await story(authorId, 'published');
+      const input = {
+        product: 'print' as const,
+        targetId,
+        requestKey: randomUUID(),
+        useWallet: true,
+        options: { copies: 1, format: 'softcover' as const, delivery: 'mail' as const },
+      };
+      const payment = await reserveDirectOrder(authorId, input, checkout);
+      if (payment.stripeCents) await confirmExternal(payment);
+      const order = await printFixture(authorId, targetId, payment.id);
+      await consumeDirectOrder({
+        authorId,
+        orderId: payment.id,
+        actionId: order.request.id,
+        ...input,
+      });
+      await expect(requestPrintCancellation(randomUUID(), order.request.id)).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(requestPrintCancellation(authorId, order.request.id)).resolves.toEqual({
+        status: 'cancellation_requested',
+      });
+      await expect(requestPrintCancellation(authorId, order.request.id)).resolves.toEqual({
+        status: 'cancellation_requested',
+      });
+      const reason = 'Purchaser requested cancellation';
+      const actor = 'operator@example.invalid';
+      const results = await Promise.all([
+        cancelPrintBeforeDispatch(order, reason, actor),
+        cancelPrintBeforeDispatch(order, 'Late duplicate', actor),
+      ]);
+      const recorded = results[0].request.printingOptions as { cancellation: { reason: string } };
+      expect([reason, 'Late duplicate']).toContain(recorded.cancellation.reason);
+      for (const result of results) {
+        expect(result.request.status).toBe('cancelled');
+        expect(result.fulfillment.status).toBe('cancelled');
+        expect(result.fulfillment.nextAutomaticReleaseAt).toBeNull();
+        expect(result.fulfillment.receiptNextAttemptAt).toBeInstanceOf(Date);
+        expect(result.request.printingOptions).toMatchObject({
+          cancellation: {
+            reason: recorded.cancellation.reason,
+            actor,
+            walletCentsReturned: payment.walletCents,
+          },
+        });
+      }
+      expect(await getDirectBalance(authorId)).toMatchObject({ balanceCents: wallet });
+      const refunds = await mockDatabase
+        .select()
+        .from(directOrderRefunds)
+        .where(eq(directOrderRefunds.orderId, payment.id));
+      expect(refunds).toHaveLength(payment.stripeCents ? 1 : 0);
+      expect(await listPurchaserPrintOrders(authorId)).toEqual([
+        expect.objectContaining({ status: 'cancelled', payment: { cents: payment.priceCents } }),
+      ]);
+      expect(await getPurchaserPrintOrder(authorId, order.request.id)).toMatchObject({
+        status: 'cancelled',
+        refund: {
+          creditsReturned: 0,
+          walletCentsReturned: payment.walletCents,
+          externalCentsReturned: 0,
+          externalStatus: payment.stripeCents ? 'pending' : null,
+        },
+      });
+      expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+      if (payment.stripeCents) {
+        expect(refunds[0]).toMatchObject({ status: 'pending', amountCents: payment.stripeCents });
+        mockStripe.refunds.create.mockImplementation(async (request) => ({
+          id: `re_${payment.id}`,
+          status: 'succeeded',
+          amount: request.amount,
+          currency: 'eur',
+          charge: 'ch_sandbox',
+          metadata: request.metadata,
+        }));
+        mockStripe.charges.retrieve.mockResolvedValue({
+          amount: payment.stripeCents,
+          amount_refunded: payment.stripeCents,
+          currency: 'eur',
+          payment_intent: `pi_${payment.id}`,
+        });
+        await refundExternalDirectOrder({ orderId: payment.id, requestKey: order.request.id });
+        await refundExternalDirectOrder({ orderId: payment.id, requestKey: order.request.id });
+        expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
+        expect(await getDirectBalance(authorId)).toMatchObject({ balanceCents: wallet });
+        expect(await getPurchaserPrintOrder(authorId, order.request.id)).toMatchObject({
+          status: 'cancelled',
+          refund: { externalCentsReturned: payment.stripeCents, externalStatus: null },
+        });
+      }
+      expect((await getOwnedDirectOrder(authorId, payment.id)).status).toBe('refunded');
+    },
+  );
+
+  it('refuses to cancel or restore funds once a competing supplier reservation commits', async () => {
+    const authorId = await fixture(5000);
+    const targetId = await story(authorId, 'published');
+    const input = {
+      product: 'print' as const,
+      targetId,
+      requestKey: randomUUID(),
+      useWallet: true,
+      options: { copies: 1, format: 'softcover' as const, delivery: 'mail' as const },
+    };
+    const payment = await reserveDirectOrder(authorId, input, checkout);
+    const order = await printFixture(authorId, targetId, payment.id);
+    await consumeDirectOrder({
+      authorId,
+      orderId: payment.id,
+      actionId: order.request.id,
+      ...input,
+    });
+    const ready = Promise.withResolvers<void>();
+    const commit = Promise.withResolvers<void>();
+    const dispatch = mockDatabase.transaction(async (tx) => {
+      await lockDirectAuthor(tx, authorId);
+      await tx
+        .update(printFulfillments)
+        .set({ status: 'manual_dispatching', vendor: { reservationId: randomUUID() } })
+        .where(eq(printFulfillments.printRequestId, order.request.id));
+      ready.resolve();
+      await commit.promise;
+    });
+    await ready.promise;
+    const cancellation = cancelPrintBeforeDispatch(order, 'Too late', 'operator@example.invalid');
+    commit.resolve();
+    await dispatch;
+    await expect(cancellation).rejects.toMatchObject({ code: 'print_cancellation_unavailable' });
+    expect(await getDirectBalance(authorId)).toMatchObject({
+      balanceCents: 5000 - payment.priceCents,
+    });
+    expect(
+      (await withPrintTicket(order.request.id, order.fulfillment.ticketId!)).request.status,
+    ).toBe('requested');
+  });
+
+  it.each([false, true])(
+    'returns an original legacy print debit once (converted: %s)',
+    async (converted) => {
+      // Session-local copies preserve the suite database and its cutover checkpoint.
+      const client = new Client({ connectionString: target });
+      await client.connect();
+      const previousDatabase = mockDatabase;
+      try {
+        await client.query(`
+        create temp table print_providers (like public.print_providers including all);
+        create temp table print_requests (like public.print_requests including all);
+        create temp table print_fulfillments (like public.print_fulfillments including all);
+        create temp table credit_ledger (like public.credit_ledger including all);
+        create temp table author_credit_balances (like public.author_credit_balances including all);
+        create temp table direct_entitlement_ledger (like public.direct_entitlement_ledger including all);
+        create temp table direct_wallets (like public.direct_wallets including all);
+        create temp table direct_wallet_ledger (like public.direct_wallet_ledger including all);
+      `);
+        mockDatabase = drizzle(client);
+        const authorId = randomUUID();
+        const storyId = randomUUID();
+        const order = await printFixture(authorId, storyId);
+        await mockDatabase.insert(authorCreditBalances).values({ authorId, totalCredits: 6 });
+        await mockDatabase.insert(creditLedger).values({
+          authorId,
+          storyId,
+          amount: -27,
+          creditEventType: 'printOrder',
+          idempotencyKey: `print_order:${order.request.id}`,
+        });
+        if (converted) {
+          await mockDatabase.insert(directEntitlementLedger).values({
+            authorId,
+            actionId: 'registration',
+            kind: 'grant',
+            product: 'legacy_migration',
+          });
+        }
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await cancelPrintBeforeDispatch(order, 'Test', 'operator@example.invalid');
+          expect(result.request.printingOptions).toMatchObject({
+            cancellation: {
+              creditsReturned: converted ? 0 : 27,
+              walletCentsReturned: converted ? 2700 : 0,
+            },
+          });
+        }
+        const [legacy] = await mockDatabase.select().from(authorCreditBalances);
+        const ledger = await mockDatabase.select().from(creditLedger);
+        expect(legacy?.totalCredits).toBe(converted ? 6 : 33);
+        expect(ledger).toHaveLength(converted ? 1 : 2);
+        expect(await getDirectBalance(authorId)).toMatchObject({
+          balanceCents: converted ? 2700 : 0,
+        });
+      } finally {
+        mockDatabase = previousDatabase;
+        await client.end();
+      }
+    },
+  );
+});

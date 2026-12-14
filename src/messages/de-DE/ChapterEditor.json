@@ -13,15 +13,14 @@
       "italic": "Kursiv",
       "underline": "Unterstreichen",
       "textSize": "Schriftgröße",
-      "aiEdit": "KI-Bearbeitung",
-      "edit": "Bearbeiten",
+      "aiEdit": "Mit KI bearbeiten",
       "image": "Bild"
     },
     "textSizes": {
-      "small": "S",
-      "medium": "M",
-      "large": "L",
-      "xlarge": "XL"
+      "small": "Klein",
+      "medium": "Mittel",
+      "large": "Groß",
+      "xlarge": "Sehr groß"
     },
     "errors": {
       "failedToLoadStoryData": "Storydaten konnten nicht geladen werden"

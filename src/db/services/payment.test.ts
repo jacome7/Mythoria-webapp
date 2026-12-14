@@ -166,6 +166,20 @@ describe('mapToStripeCheckoutLocale', () => {
 });
 
 describe('buildPaymentOrderPurchasePayload', () => {
+  it('respects a confirmed zero tax on direct Stripe payments', () => {
+    const order = {
+      orderId: 'direct-1',
+      amount: 250,
+      creditBundle: { directProduct: 'image_edits' },
+      metadata: { stripe: { totalDetails: { amount_tax: 0 } } },
+    } as unknown as Parameters<typeof buildPaymentOrderPurchasePayload>[0];
+    expect(buildPaymentOrderPurchasePayload(order)).toMatchObject({
+      transaction_id: 'direct-1',
+      tax: 0,
+      value: 2.5,
+    });
+  });
+
   it('uses stored package lines and final Stripe totals as the shared purchase payload', () => {
     const order = {
       orderId: 'order-123',

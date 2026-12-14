@@ -1,6 +1,6 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { PremiumBookContractError } from '@/lib/premium-children-book/contract';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   analyticsOutbox,
@@ -14,6 +14,12 @@ import {
   type NewAnalyticsOutboxEntry,
 } from '@/db/schema';
 import type { ClientAnalyticsContext } from '@/lib/analytics/ecommerce';
+import {
+  consumeDirectOrder,
+  DirectPaymentError,
+  isDirectPaymentsEnabled,
+  restoreDirectOrderByAction,
+} from '@/lib/direct-payments';
 import { analyticsReference } from '@/lib/analytics/reference';
 import { conversions, type OpenAiConversion } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
@@ -61,6 +67,8 @@ export interface StartProductGenerationInput {
   userId?: string;
   storyId: string;
   idempotencyKey: string;
+  directOrderId?: string;
+  directOptions?: Record<string, unknown>;
   creditsSpent: number;
   creditEventType: ProductCreditEvent;
   premiumSelfPrint?: PremiumSelfPrintPin;
@@ -147,6 +155,14 @@ const requestedEventName = (actionType: ProductGenerationAction) =>
 const failedEventName = (actionType: ProductGenerationAction) =>
   actionType === 'self_print' ? 'self_print_failed' : 'audiobook_generation_failed';
 
+const directProduct = (actionType: ProductGenerationAction) =>
+  actionType === 'self_print' ? 'self_print' : 'audiobook';
+
+function directRequestPrefix(input: StartProductGenerationInput) {
+  const revision = input.idempotencyKey.match(/^premium-audiobook:[a-f\d-]{36}:/i)?.[0] ?? '';
+  return `${revision}direct:${input.directOrderId?.toLowerCase()}:`;
+}
+
 const referenceParams = (request: ProductGenerationRequest) =>
   request.actionType === 'self_print'
     ? { workflow_ref: analyticsReference(request.runId) }
@@ -165,6 +181,7 @@ const eventParams = (request: ProductGenerationRequest): Record<string, unknown>
 export async function startProductGeneration(
   input: StartProductGenerationInput,
 ): Promise<StartProductGenerationResult> {
+  const direct = !input.funding && (isDirectPaymentsEnabled() || Boolean(input.directOrderId));
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 255) {
     throw new Error('Invalid idempotency key');
   }
@@ -174,9 +191,10 @@ export async function startProductGeneration(
   if (input.premiumSelfPrint && input.actionType !== 'self_print') {
     throw new Error('Invalid premium self-print product');
   }
+  if (direct && !input.directOrderId) throw new DirectPaymentError('payment_required', 402);
   if (input.funding) {
     if (input.creditsSpent !== 0) throw new Error('Reward-funded requests cannot spend credits');
-  } else if (!Number.isInteger(input.creditsSpent) || input.creditsSpent <= 0) {
+  } else if (!direct && (!Number.isInteger(input.creditsSpent) || input.creditsSpent <= 0)) {
     throw new Error('Invalid product generation credit cost');
   }
 
@@ -185,10 +203,23 @@ export async function startProductGeneration(
 
     if (input.funding) return startRewardFundedGeneration(tx, input, input.funding);
 
-    const [existingByKey] = await tx
-      .select()
-      .from(productGenerationRequests)
-      .where(eq(productGenerationRequests.idempotencyKey, input.idempotencyKey));
+    const directPrefix = input.directOrderId ? directRequestPrefix(input) : null;
+    const directFingerprint = directPrefix
+      ? createHash('sha256')
+          .update(JSON.stringify(input.directOptions ?? {}))
+          .digest('hex')
+      : null;
+    const [existingByKey] = directPrefix
+      ? await tx
+          .select()
+          .from(productGenerationRequests)
+          .where(like(productGenerationRequests.idempotencyKey, `${directPrefix}%`))
+          .orderBy(desc(productGenerationRequests.createdAt))
+          .limit(1)
+      : await tx
+          .select()
+          .from(productGenerationRequests)
+          .where(eq(productGenerationRequests.idempotencyKey, input.idempotencyKey));
     if (existingByKey) {
       if (
         existingByKey.authorId !== input.authorId ||
@@ -197,15 +228,26 @@ export async function startProductGeneration(
       ) {
         throw new Error('Idempotency key is already in use');
       }
-      const [balance] = await tx
-        .select({ totalCredits: authorCreditBalances.totalCredits })
-        .from(authorCreditBalances)
-        .where(eq(authorCreditBalances.authorId, input.authorId));
-      return {
-        request: existingByKey,
-        remainingCredits: balance?.totalCredits ?? 0,
-        duplicate: true,
-      };
+      if (!directPrefix || existingByKey.status !== 'failed') {
+        assertProductFundingMatch(existingByKey, directPrefix, directFingerprint);
+        if (input.directOrderId && existingByKey.status === 'pending') {
+          await consumeDirectOrder(
+            {
+              authorId: input.authorId,
+              orderId: input.directOrderId,
+              product: directProduct(input.actionType),
+              targetId: input.storyId,
+              actionId: existingByKey.runId,
+            },
+            tx,
+          );
+        }
+        return {
+          request: existingByKey,
+          remainingCredits: await readCreditBalance(tx, input.authorId),
+          duplicate: true,
+        };
+      }
     }
 
     const [activeRequest] = await tx
@@ -220,6 +262,12 @@ export async function startProductGeneration(
         ),
       );
     if (activeRequest) {
+      assertProductFundingMatch(activeRequest, directPrefix, directFingerprint);
+      if (directPrefix) {
+        // Existing launches for this exact order were resolved above. A route may not
+        // launch an unrelated pending request when the current paid order is ready.
+        throw new DirectPaymentError('product_generation_in_progress', 409);
+      }
       const [balance] = await tx
         .select({ totalCredits: authorCreditBalances.totalCredits })
         .from(authorCreditBalances)
@@ -241,25 +289,37 @@ export async function startProductGeneration(
       );
     }
     const currentBalance = balance?.totalCredits ?? 0;
-    if (currentBalance < input.creditsSpent) {
-      throw new InsufficientProductCreditsError(currentBalance);
-    }
-
+    const creditsSpent = direct ? 0 : input.creditsSpent;
     const runId = randomUUID();
-    await tx.insert(creditLedger).values({
-      authorId: input.authorId,
-      amount: -input.creditsSpent,
-      creditEventType: input.creditEventType,
-      storyId: input.storyId,
-      idempotencyKey: `product_generation:${runId}`,
-    });
-    await tx
-      .update(authorCreditBalances)
-      .set({
-        totalCredits: sql`${authorCreditBalances.totalCredits} - ${input.creditsSpent}`,
-        lastUpdated: new Date(),
-      })
-      .where(eq(authorCreditBalances.authorId, input.authorId));
+    if (direct) {
+      if (!input.directOrderId) throw new DirectPaymentError('payment_required', 402);
+      await consumeDirectOrder(
+        {
+          authorId: input.authorId,
+          orderId: input.directOrderId,
+          product: directProduct(input.actionType),
+          targetId: input.storyId,
+          actionId: runId,
+        },
+        tx,
+      );
+    } else {
+      if (currentBalance < creditsSpent) throw new InsufficientProductCreditsError(currentBalance);
+      await tx.insert(creditLedger).values({
+        authorId: input.authorId,
+        amount: -creditsSpent,
+        creditEventType: input.creditEventType,
+        storyId: input.storyId,
+        idempotencyKey: `product_generation:${runId}`,
+      });
+      await tx
+        .update(authorCreditBalances)
+        .set({
+          totalCredits: sql`${authorCreditBalances.totalCredits} - ${creditsSpent}`,
+          lastUpdated: new Date(),
+        })
+        .where(eq(authorCreditBalances.authorId, input.authorId));
+    }
 
     const analyticsConsent = input.analyticsContext?.consent || input.analyticsConsent;
     const [created] = await tx
@@ -270,8 +330,11 @@ export async function startProductGeneration(
         storyId: input.storyId,
         authorId: input.authorId,
         userId: input.userId,
-        idempotencyKey: input.idempotencyKey,
-        creditsSpent: input.creditsSpent,
+        idempotencyKey: directPrefix
+          ? `${directPrefix}${runId}:${directFingerprint}`
+          : input.idempotencyKey,
+        creditsSpent,
+        ...(direct && { fundingSource: 'direct_payment' as const }),
         ...(input.premiumSelfPrint && {
           queueReference: encodePremiumSelfPrintPin(input.storyId, input.premiumSelfPrint),
         }),
@@ -291,10 +354,29 @@ export async function startProductGeneration(
 
     return {
       request: created,
-      remainingCredits: currentBalance - input.creditsSpent,
+      remainingCredits: currentBalance - creditsSpent,
       duplicate: false,
     };
   });
+}
+
+function assertProductFundingMatch(
+  existing: ProductGenerationRequest,
+  orderPrefix: string | null,
+  fingerprint: string | null,
+) {
+  if (orderPrefix || existing.fundingSource === 'direct_payment') {
+    if (
+      !orderPrefix ||
+      existing.fundingSource !== 'direct_payment' ||
+      !existing.idempotencyKey.startsWith(orderPrefix)
+    ) {
+      throw new DirectPaymentError('product_generation_in_progress', 409);
+    }
+    if (!existing.idempotencyKey.endsWith(`:${fingerprint}`)) {
+      throw new DirectPaymentError('product_launch_options_changed', 409);
+    }
+  }
 }
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -514,10 +596,10 @@ export async function markProductGenerationQueued(
         .onConflictDoNothing({ target: analyticsOutbox.dedupeKey });
     }
 
-    // OpenAI Ads: credit-funded requests only (survey rewards are excluded); requests without a
+    // OpenAI Ads: funded customer requests only (survey rewards are excluded); requests without a
     // captured ad context (MCP, rows created before the column existed) are not reported.
     const adContext = sanitizeAdContext(request.adContext);
-    if (effective.fundingSource === 'credits' && adContext) {
+    if (effective.fundingSource !== 'survey_reward' && adContext) {
       await enqueueAdConversion(tx, {
         conversion: productAdConversion(effective.actionType, effective.runId),
         authorId: effective.authorId,
@@ -580,6 +662,11 @@ export async function compensateProductGeneration(
             ),
           );
       }
+    } else if (request.fundingSource === 'direct_payment') {
+      await restoreDirectOrderByAction(
+        { authorId: request.authorId, actionId: runId, product: directProduct(request.actionType) },
+        tx,
+      );
     } else {
       const [refund] = await tx
         .insert(creditLedger)

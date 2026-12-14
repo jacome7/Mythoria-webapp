@@ -1,44 +1,133 @@
 /** @jest-environment node */
+import { launchAudiobookWorkflow, launchSelfPrintWorkflow } from './product-launch';
 
-const updateStoryMock = jest.fn();
-const publishAudiobookRequestMock = jest.fn();
-const compensateMock = jest.fn();
-const markQueuedMock = jest.fn();
+const mockSgwFetch = jest.fn();
+const mockPublish = jest.fn();
+const mockCompensate = jest.fn();
+const mockMarkQueued = jest.fn();
+const mockUpdateStory = jest.fn();
 
 jest.mock('@/db/services', () => ({
-  storyService: { updateStory: (...args: unknown[]) => updateStoryMock(...args) },
+  storyService: { updateStory: (...args: unknown[]) => mockUpdateStory(...args) },
 }));
+jest.mock('@/lib/sgw-client', () => ({ sgwFetch: (...args: unknown[]) => mockSgwFetch(...args) }));
 jest.mock('@/lib/pubsub', () => ({
-  publishAudiobookRequest: (...args: unknown[]) => publishAudiobookRequestMock(...args),
+  publishAudiobookRequest: (...args: unknown[]) => mockPublish(...args),
 }));
-jest.mock('@/lib/sgw-client', () => ({ sgwFetch: jest.fn() }));
 jest.mock('@/lib/product-generation', () => ({
-  compensateProductGeneration: (...args: unknown[]) => compensateMock(...args),
-  markProductGenerationQueued: (...args: unknown[]) => markQueuedMock(...args),
+  compensateProductGeneration: (...args: unknown[]) => mockCompensate(...args),
+  markProductGenerationQueued: (...args: unknown[]) => mockMarkQueued(...args),
 }));
 
-import { launchAudiobookWorkflow } from './product-launch';
+const storyId = 'story-1';
+const runId = 'run-1';
 
-const params = { storyId: 'story-1', runId: 'run-1', voice: 'nova', includeBackgroundMusic: true };
-
-describe('launchAudiobookWorkflow failure path', () => {
+describe('protected product launches', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    publishAudiobookRequestMock.mockRejectedValue(new Error('pubsub down'));
+    jest.resetAllMocks();
   });
 
-  it('compensates and reverts the story status when the request is still pending', async () => {
-    compensateMock.mockResolvedValue(true);
-    await expect(launchAudiobookWorkflow(params)).resolves.toEqual({ ok: false });
-    expect(compensateMock).toHaveBeenCalledWith('run-1', 'queue', 'pubsub_publish_failed');
-    expect(updateStoryMock).toHaveBeenLastCalledWith('story-1', { audiobookStatus: null });
+  const audiobook = { storyId, runId, voice: 'Sulafat', includeBackgroundMusic: true };
+  const selfPrint = {
+    storyId,
+    workflowId: runId,
+    locale: 'en-US',
+    recipients: [{ email: 'buyer@example.com' }],
+    generateCMYK: true,
+    requestedByAuthorId: 'owner',
+    requestedByEmail: 'buyer@example.com',
+  };
+
+  it('reconciles an accepted audiobook by run ID after a publish timeout', async () => {
+    mockPublish.mockRejectedValue(new Error('deadline exceeded'));
+    mockSgwFetch.mockResolvedValue(Response.json({ run: { runId, storyId, status: 'running' } }));
+
+    await expect(
+      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true }),
+    ).resolves.toEqual({ ok: true, messageId: runId });
+    expect(mockSgwFetch).toHaveBeenCalledWith('/internal/runs/run-1', expect.anything());
+    expect(mockCompensate).not.toHaveBeenCalled();
+    expect(mockUpdateStory).not.toHaveBeenCalledWith(storyId, { audiobookStatus: null });
   });
 
-  it('does not revert the story status when a concurrent launcher already queued the run', async () => {
-    compensateMock.mockResolvedValue(false);
-    await expect(launchAudiobookWorkflow(params)).resolves.toEqual({ ok: false });
-    expect(updateStoryMock).toHaveBeenCalledTimes(1);
-    expect(updateStoryMock).not.toHaveBeenCalledWith('story-1', { audiobookStatus: null });
+  it('keeps an unconfirmed publish retryable and skips another publish after recovery', async () => {
+    mockPublish.mockRejectedValue(new Error('deadline exceeded'));
+    mockSgwFetch.mockResolvedValueOnce(Response.json({}, { status: 404 }));
+    await expect(
+      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true }),
+    ).resolves.toEqual({ ok: false, retryable: true });
+
+    mockSgwFetch.mockResolvedValueOnce(
+      Response.json({ run: { runId, storyId, status: 'completed' } }),
+    );
+    await expect(
+      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true, retry: true }),
+    ).resolves.toEqual({ ok: true, messageId: runId });
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockCompensate).not.toHaveBeenCalled();
+  });
+
+  it('recovers the stored execution and delivery after an ambiguous standard PDF response', async () => {
+    mockSgwFetch
+      .mockResolvedValueOnce(Response.json({ success: false }, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          run: {
+            runId,
+            storyId,
+            status: 'queued',
+            gcpWorkflowExecution: 'execution-1',
+            metadata: {
+              selfPrintDispatch: { delivery: { recipients: [{ email: 'stored@example.com' }] } },
+            },
+          },
+        }),
+      );
+
+    await expect(
+      launchSelfPrintWorkflow({ ...selfPrint, preserveAmbiguous: true }),
+    ).resolves.toMatchObject({
+      ok: true,
+      result: { executionId: 'execution-1', recipients: ['stored@example.com'] },
+    });
+    expect(mockMarkQueued).toHaveBeenCalledWith(runId, 'execution-1');
+    expect(mockCompensate).not.toHaveBeenCalled();
+  });
+
+  it('sends a public story PDF to the buyer rather than the story author', async () => {
+    mockSgwFetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        executionId: 'execution-1',
+        recipients: ['buyer@example.com', 'friend@example.com'],
+      }),
+    );
+    await launchSelfPrintWorkflow({
+      ...selfPrint,
+      includeStoryAuthorEmail: false,
+      recipients: [{ email: 'friend@example.com' }],
+    });
+    const request = JSON.parse(mockSgwFetch.mock.calls[0][1].body);
+    expect(request.includeAuthorEmail).toBe(false);
+    expect(request.recipients).toEqual([
+      { email: 'buyer@example.com' },
+      { email: 'friend@example.com' },
+    ]);
+  });
+
+  it('keeps legacy-origin PDF funding when the transport is uncertain after cutover', async () => {
+    process.env.DIRECT_PAYMENTS_ENABLED = 'true';
+    try {
+      mockSgwFetch
+        .mockRejectedValueOnce(new Error('connection reset'))
+        .mockResolvedValueOnce(Response.json({}, { status: 404 }));
+      await expect(launchSelfPrintWorkflow(selfPrint)).resolves.toEqual({
+        ok: false,
+        retryable: true,
+      });
+      expect(mockCompensate).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.DIRECT_PAYMENTS_ENABLED;
+    }
   });
 });

@@ -9,6 +9,10 @@ import { fetchSelfPrintPricing } from '@/lib/pricing/fetch-self-print-pricing';
 import { getGoogleAnalyticsContext, trackPaidAction } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
+import { CheckoutPrice } from '@/components/direct-payments/DirectPrice';
+import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
+import { useDirectCheckout } from '@/components/direct-payments/useDirectCheckout';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,6 +40,7 @@ interface SelfPrintModalProps {
   storyTitle?: string;
   onClose: () => void;
   onSuccess?: (payload: SelfPrintSuccessPayload) => void;
+  recoveringPaidOrder?: boolean;
 }
 
 interface SelfPrintSuccessPayload {
@@ -76,8 +81,14 @@ export function SelfPrintModal({
   storyTitle,
   onClose,
   onSuccess,
+  recoveringPaidOrder = false,
 }: SelfPrintModalProps) {
   const t = useTranslations('SelfPrintModal');
+  const directPaymentsEnabled = useDirectPayments();
+  const directPayments = directPaymentsEnabled || recoveringPaidOrder;
+  const checkout = useDirectCheckout(
+    directPayments && isOpen && storyId ? { product: 'self_print', targetId: storyId } : null,
+  );
   const [loadState, setLoadState] = useState<LoadState>('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pricingCredits, setPricingCredits] = useState<number | null>(null);
@@ -87,6 +98,11 @@ export function SelfPrintModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<SelfPrintSuccessPayload | null>(null);
+  const [existingPurchase, setExistingPurchase] = useState<{
+    runId: string;
+    status: string;
+  } | null>(null);
+  const [orderAgain, setOrderAgain] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const resetState = useCallback(() => {
@@ -99,28 +115,35 @@ export function SelfPrintModal({
     setSubmitError(null);
     setIsSubmitting(false);
     setResult(null);
+    setExistingPurchase(null);
+    setOrderAgain(false);
     idempotencyKeyRef.current = null;
   }, []);
 
   useEffect(() => {
     if (isOpen && storyId) {
+      const controller = new AbortController();
+      const { signal } = controller;
       const load = async () => {
         setLoadState('loading');
         setLoadError(null);
         try {
-          const [pricing, creditsResp, authorResp] = await Promise.all([
-            fetchSelfPrintPricing(),
-            fetch('/api/my-credits'),
-            fetch('/api/auth/me'),
+          const [pricing, creditsResp, authorResp, purchaseResp] = await Promise.all([
+            directPayments ? null : fetchSelfPrintPricing(),
+            directPayments ? null : fetch('/api/my-credits', { signal }),
+            fetch('/api/auth/me', { signal }),
+            recoveringPaidOrder
+              ? null
+              : fetch(`/api/stories/${storyId}/self-print`, { signal, cache: 'no-store' }),
           ]);
+          if (signal.aborted) return;
 
-          setPricingCredits(pricing.credits);
-
-          if (!creditsResp.ok) {
-            throw new Error('credits_request_failed');
+          if (pricing && creditsResp) {
+            setPricingCredits(pricing.credits);
+            if (!creditsResp.ok) throw new Error('credits_request_failed');
+            const creditsData = (await creditsResp.json()) as { currentBalance?: number };
+            setCurrentCredits(creditsData.currentBalance ?? 0);
           }
-          const creditsData = (await creditsResp.json()) as { currentBalance?: number };
-          setCurrentCredits(creditsData.currentBalance ?? 0);
 
           if (authorResp.ok) {
             const authorData = (await authorResp.json()) as { email?: string };
@@ -131,18 +154,28 @@ export function SelfPrintModal({
             throw new Error('author_request_failed');
           }
 
-          setLoadState('ready');
+          if (purchaseResp?.ok) {
+            const data = (await purchaseResp.json()) as {
+              purchase?: { runId: string; status: string } | null;
+            };
+            if (!signal.aborted) setExistingPurchase(data.purchase ?? null);
+          } else if (purchaseResp && purchaseResp.status !== 401) {
+            throw new Error('purchase_request_failed');
+          }
+          if (!signal.aborted) setLoadState('ready');
         } catch (error) {
+          if (signal.aborted) return;
           console.error('Failed to load self-print prerequisites', error);
           setLoadState('error');
           setLoadError(t('errors.loadFailed'));
         }
       };
       load();
+      return () => controller.abort();
     } else if (!isOpen) {
       resetState();
     }
-  }, [isOpen, storyId, resetState, t]);
+  }, [directPayments, isOpen, storyId, recoveringPaidOrder, resetState, t]);
 
   const creditShortfall = useMemo(() => {
     if (pricingCredits == null || currentCredits == null) return 0;
@@ -155,10 +188,10 @@ export function SelfPrintModal({
     Boolean(storyId) &&
     loadState === 'ready' &&
     !isSubmitting &&
-    pricingCredits != null &&
-    currentCredits != null &&
     hasAuthorEmail &&
-    creditShortfall === 0;
+    (directPayments
+      ? Boolean(checkout.quote) && !checkout.busy
+      : pricingCredits != null && currentCredits != null && creditShortfall === 0);
 
   const showModal = isOpen && storyId;
   if (!showModal) {
@@ -180,6 +213,11 @@ export function SelfPrintModal({
             emails: invalidEmails.join(', '),
           }),
         );
+        return;
+      }
+
+      if (directPayments) {
+        await checkout.purchase({ kind: 'self_print', storyId, body: { emails: parsedEmails } });
         return;
       }
 
@@ -263,40 +301,68 @@ export function SelfPrintModal({
     </div>
   );
 
-  const renderForm = () => (
-    <div className="space-y-6">
-      <div className="bg-base-200 rounded-lg p-4 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="font-medium">{t('costSection.required')}</span>
-          <span className="text-lg font-semibold">
-            {pricingCredits ?? '—'} {t('costSection.credits')}
-          </span>
-        </div>
-        <div className="flex items-center justify-between text-sm">
-          <span>{t('costSection.youHave')}</span>
-          <span className="font-semibold">
-            {currentCredits ?? '—'} {t('costSection.credits')}
-          </span>
-        </div>
-        {creditShortfall > 0 && (
-          <div className="mt-3 alert alert-warning">
-            <div>
-              <AlertTriangle className="w-5 h-5" />
-              <div>
-                <h4 className="font-semibold">{t('costSection.needMore')}</h4>
-                <p className="text-sm">
-                  {t('costSection.needMoreDescription', { shortfall: creditShortfall })}
-                </p>
-              </div>
-            </div>
-            <div>
-              <Link href="/pricing#buy-credits" className="btn btn-sm btn-primary">
-                {t('actions.buyCredits')}
-              </Link>
-            </div>
-          </div>
+  const renderExistingPurchase = () =>
+    existingPurchase && (
+      <div className="space-y-4">
+        <p>
+          {t(
+            existingPurchase.status === 'completed'
+              ? 'recovery.previousPurchase'
+              : 'recovery.preparing',
+          )}
+        </p>
+        <Link
+          href={`/self-print/${storyId}?run=${existingPurchase.runId}`}
+          className="btn btn-primary"
+        >
+          {t('recovery.open')}
+        </Link>
+        {existingPurchase.status === 'completed' && (
+          <button type="button" className="btn btn-ghost" onClick={() => setOrderAgain(true)}>
+            {t('recovery.newOrder')}
+          </button>
         )}
       </div>
+    );
+
+  const renderForm = () => (
+    <div className="space-y-6">
+      {directPayments ? (
+        <CheckoutPrice {...checkout} />
+      ) : (
+        <div className="bg-base-200 rounded-lg p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">{t('costSection.required')}</span>
+            <span className="text-lg font-semibold">
+              {pricingCredits ?? '—'} {t('costSection.credits')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span>{t('costSection.youHave')}</span>
+            <span className="font-semibold">
+              {currentCredits ?? '—'} {t('costSection.credits')}
+            </span>
+          </div>
+          {creditShortfall > 0 && (
+            <div className="mt-3 alert alert-warning">
+              <div>
+                <AlertTriangle className="w-5 h-5" />
+                <div>
+                  <h4 className="font-semibold">{t('costSection.needMore')}</h4>
+                  <p className="text-sm">
+                    {t('costSection.needMoreDescription', { shortfall: creditShortfall })}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <Link href="/pricing#buy-credits" className="btn btn-sm btn-primary">
+                  {t('actions.buyCredits')}
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-4">
         <label className="form-control w-full">
@@ -361,7 +427,13 @@ export function SelfPrintModal({
           ) : (
             <>
               <Mail className="w-4 h-4" />
-              <span>{t('actions.confirm')}</span>
+              <span>
+                {directPayments ? (
+                  <CheckoutActionLabel quote={checkout.quote} fallback={t('actions.confirm')} />
+                ) : (
+                  t('actions.confirm')
+                )}
+              </span>
             </>
           )}
         </button>
@@ -413,8 +485,11 @@ export function SelfPrintModal({
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <Link href="/pricing#buy-credits" className="btn btn-outline flex-1">
-            {t('actions.buyMoreCredits')}
+          <Link
+            href={`/self-print/${result.storyId}?run=${result.workflowId}`}
+            className="btn btn-outline flex-1"
+          >
+            {t('recovery.open')}
           </Link>
           <button className="btn btn-primary flex-1" onClick={handleClose}>
             {t('actions.close')}
@@ -427,12 +502,19 @@ export function SelfPrintModal({
   return (
     <ModalPortal>
       <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-        <div className="bg-base-100 rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="self-print-heading"
+          className="bg-base-100 rounded-xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto"
+        >
           <div className="flex items-start justify-between border-b border-base-200 p-5">
             <div className="flex-1 min-w-0 mr-4">
               <div className="flex items-center gap-2">
                 <Download className="text-primary shrink-0" />
-                <h2 className="text-lg font-semibold">{t('title')}</h2>
+                <h2 id="self-print-heading" className="text-lg font-semibold">
+                  {t('title')}
+                </h2>
               </div>
               {storyTitle && (
                 <p className="text-sm text-base-content/70 mt-1 break-words">
@@ -440,7 +522,11 @@ export function SelfPrintModal({
                 </p>
               )}
             </div>
-            <button className="btn btn-ghost btn-sm shrink-0" onClick={handleClose}>
+            <button
+              className="btn btn-ghost btn-sm shrink-0"
+              onClick={handleClose}
+              aria-label={t('actions.close')}
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -448,7 +534,9 @@ export function SelfPrintModal({
           <div className="p-5">
             {loadState === 'loading' && renderLoading()}
             {loadState === 'error' && renderError()}
-            {loadState === 'ready' && !result && renderForm()}
+            {loadState === 'ready' &&
+              !result &&
+              (existingPurchase && !orderAgain ? renderExistingPurchase() : renderForm())}
             {result && renderSuccess()}
           </div>
         </div>

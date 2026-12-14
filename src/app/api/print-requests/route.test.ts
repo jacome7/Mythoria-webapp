@@ -116,6 +116,36 @@ describe('POST /api/print-requests', () => {
     expect(mockStartPrintCheckout).not.toHaveBeenCalled();
   });
 
+  it('recovers a direct print by its order ID without accepting replacement checkout inputs', async () => {
+    mockRecoverPrintCheckout.mockResolvedValueOnce({
+      request: { id: 'print-1', storyId, status: 'requested', requestedAt: new Date() },
+      fulfillment: { creditsSpent: 0, copies: 1 },
+    });
+    const url = new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt');
+    const response = await POST(
+      new NextRequest(new URL('/api/print-requests/checkout', url), {
+        method: 'POST',
+        headers: { origin: url.origin },
+        body: JSON.stringify({ recover: { directOrderId: intentId } }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mockRecoverPrintCheckout).toHaveBeenCalledWith({ directOrderId: intentId }, 'author-1');
+    expect(mockStartPrintCheckout).not.toHaveBeenCalled();
+  });
+
+  it('rejects a cross-origin direct print retry before reading its intent', async () => {
+    const response = await POST(
+      new NextRequest('https://mythoria.pt/api/print-requests/checkout', {
+        method: 'POST',
+        headers: { origin: 'https://unrelated.test' },
+        body: JSON.stringify({ recover: { directOrderId: intentId } }),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(mockRecoverPrintCheckout).not.toHaveBeenCalled();
+  });
+
   it.each([
     { totalCost: -30 },
     { numberOfCopies: 11 },

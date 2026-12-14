@@ -23,7 +23,7 @@
   "status": {
     "draft": "Entwurf",
     "writing": "Wird geschrieben",
-    "published": "Veröffentlicht"
+    "published": "Buch fertig"
   },
   "actions": {
     "read": "Lesen",
@@ -32,11 +32,12 @@
     "share": "Teilen",
     "duplicate": "Duplizieren",
     "print": "Drucken",
-    "downloadPdf": "PDF herunterladen",
+    "downloadPdf": "Druck-PDFs",
     "delete": "Löschen",
     "printNotAvailable": "Drucken nicht verfügbar",
     "downloadNotAvailable": "Download nicht verfügbar",
-    "listenNotAvailable": "Anhören nicht verfügbar"
+    "listenNotAvailable": "Anhören nicht verfügbar",
+    "forStory": "Aktionen für {title}"
   },
   "duplicate": {
     "success": "Geschichte erfolgreich dupliziert",
@@ -64,5 +65,7 @@
   "tabs": {
     "myStories": "Meine Geschichten",
     "myCharacters": "Meine Figuren"
-  }
+  },
+  "copyBadge": "Kopie",
+  "publicBadge": "Öffentlich"
 }

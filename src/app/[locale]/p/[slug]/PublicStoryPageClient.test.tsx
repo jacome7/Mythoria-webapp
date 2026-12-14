@@ -3,7 +3,8 @@ import PublicStoryPageClient, { type PublicStoryData } from './PublicStoryPageCl
 
 jest.mock('./PublicStoryPageClient.module.css', () => ({}));
 jest.mock('@clerk/nextjs', () => ({
-  Show: ({ children }: { children: React.ReactNode }) => children,
+  Show: ({ children, when }: { children: React.ReactNode; when: string }) =>
+    when === 'signed-out' ? children : null,
 }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ slug: 'historia-de-exemplo' }) }));
 jest.mock('next-intl', () => ({
@@ -86,5 +87,27 @@ describe('PublicStoryPageClient featured PDF downloads', () => {
 
     fireEvent.click(downloadButtons[1]);
     expect(screen.getByRole('dialog')).toHaveTextContent('Free final PDFs');
+  });
+
+  it('announces sign-in before an anonymous visitor opens the paid PDF flow', () => {
+    render(
+      <PublicStoryPageClient
+        initialData={{
+          ...initialData,
+          story: { ...initialData.story, hasFreePdfDownloads: false },
+        }}
+      />,
+    );
+
+    const signInLinks = screen.getAllByRole('link', {
+      name: 'PublicStoryPage.actions.signInToDownloadPdf',
+    });
+    expect(signInLinks).toHaveLength(2);
+    signInLinks.forEach((link) => {
+      expect(link).toHaveAttribute(
+        'href',
+        '/pt-PT/sign-in?redirect=%2Fpt-PT%2Fp%2Fhistoria-de-exemplo',
+      );
+    });
   });
 });

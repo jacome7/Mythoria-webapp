@@ -27,6 +27,10 @@ jest.mock('@/db/services', () => ({
 jest.mock('@/db', () => {
   const query = {
     from: () => query,
+    leftJoin: (...args: unknown[]) => {
+      mockJoin(...args);
+      return query;
+    },
     innerJoin: (...args: unknown[]) => {
       mockJoin(...args);
       return query;
@@ -97,6 +101,7 @@ function order(overrides: object = {}) {
     fulfillmentUpdatedAt: proofSentAt,
     binding: 'paperback',
     copies: 1,
+    creditsSpent: 27,
     title: 'The purchased book',
     printingOptions: { serviceCode: 'printedSoftCover' },
     proofVersion: 3,
@@ -117,6 +122,7 @@ function order(overrides: object = {}) {
       correctedBy: 'internal-account',
     },
     vendor: null,
+    luluExternalId: null,
     ...overrides,
   };
 }
@@ -158,6 +164,7 @@ it('uses the purchaser account and actual captured credit debit for list and det
         product: 'a5',
         binding: 'paperback',
         copies: 1,
+        payment: { credits: 27 },
         deliveryPriority: 'normal',
         fasterDeliveryCredits: 0,
         status: 'proof_ready',
@@ -193,10 +200,51 @@ it('uses the purchaser account and actual captured credit debit for list and det
     expect(filter.sql).toContain('"print_fulfillments"."credits_spent" > $3');
     expect(filter.sql).toContain('"print_fulfillments"."ticket_id" is not null');
     expect(filter.sql).toContain("'adminPrintOrder'");
+    expect(filter.sql).toContain('"direct_orders"."status" in (\'consumed\',\'refunded\')');
     expect(filter.sql).toContain("'staffProofRevision'");
     expect(filter.sql).toContain("not in ('staff_proof', 'admin_order')");
   }
   expect(dialect.sqlToQuery(mockWhere.mock.calls[1][0]).params.at(-1)).toBe(id);
+});
+
+it('keeps cancelled direct print orders visible with the exact refund breakdown', async () => {
+  const at = proofSentAt.toISOString();
+  mockRows.mockResolvedValue([
+    order({
+      requestStatus: 'cancelled',
+      fulfillmentStatus: 'cancelled',
+      paidCents: 3200,
+      creditsSpent: 0,
+      externalRefund: { paid: 2200, refunded: 700, pending: true },
+      printingOptions: {
+        cancellationRequestedAt: at,
+        cancellation: {
+          at,
+          actor: 'private-operator',
+          reason: 'internal reason',
+          creditsReturned: 0,
+          walletCentsReturned: 1000,
+          notifyPurchaser: true,
+        },
+      },
+    }),
+  ]);
+  const response = await openOrder();
+  const body = await response.json();
+  expect(body.order).toMatchObject({
+    payment: { cents: 3200 },
+    status: 'cancelled',
+    proof: null,
+    canRequestCancellation: false,
+    refund: {
+      creditsReturned: 0,
+      walletCentsReturned: 1000,
+      externalCentsReturned: 700,
+      externalStatus: 'pending',
+    },
+  });
+  expect(JSON.stringify(body)).not.toContain('private-operator');
+  expect(JSON.stringify(body)).not.toContain('internal reason');
 });
 
 it('returns false for a purchaser with no print orders', async () => {

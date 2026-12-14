@@ -14,6 +14,8 @@ interface StoryGenerationProgressProps {
   storyTitle?: string;
   onComplete?: () => void;
   premiumBook?: boolean;
+  paymentHistoryUrl?: string;
+  retryUrl?: string;
 }
 
 type StoryProgress = Pick<Story, 'storyId' | 'title' | 'status' | 'storyGenerationStatus'> & {
@@ -39,9 +41,13 @@ export default function StoryGenerationProgress({
   storyTitle,
   onComplete,
   premiumBook = false,
+  paymentHistoryUrl,
+  retryUrl,
 }: StoryGenerationProgressProps) {
   const t = useTranslations('StoryGenerationProgress');
   const tBook = useTranslations('PremiumBook');
+  const tDirect = useTranslations('DirectPayments');
+  const tRecovery = useTranslations('Recovery');
   const router = useRouter();
   const params = useParams() as { locale?: string } | null;
   const locale = params?.locale && typeof params.locale === 'string' ? params.locale : 'en-US';
@@ -67,7 +73,7 @@ export default function StoryGenerationProgress({
         const published = story.status === 'published';
         const stopped =
           story.storyGenerationStatus === 'failed' || story.storyGenerationStatus === 'cancelled';
-        if (published || (premiumBook && stopped)) {
+        if (published || ((premiumBook || paymentHistoryUrl) && stopped)) {
           clearInterval(intervalId);
           controller.abort();
         }
@@ -84,7 +90,7 @@ export default function StoryGenerationProgress({
       controller.abort();
       clearInterval(intervalId);
     };
-  }, [storyId, onComplete, premiumBook]);
+  }, [storyId, onComplete, premiumBook, paymentHistoryUrl]);
 
   const story = progress?.storyId === storyId ? progress : undefined;
   const reportedPercentage = story?.storyGenerationCompletedPercentage ?? 0;
@@ -198,6 +204,16 @@ export default function StoryGenerationProgress({
         <p className={styles.leaveMessage}>
           {premiumBook ? tBook('generationProgress') : t('progress.leaveMessage')}
         </p>
+      )}
+      {isStopped && paymentHistoryUrl && (
+        <Link href={paymentHistoryUrl} className={styles.myStories}>
+          {tDirect('paymentHistory')}
+        </Link>
+      )}
+      {isStopped && retryUrl && (
+        <Link href={retryUrl} className={styles.myStories}>
+          {tRecovery('retryPurchase')}
+        </Link>
       )}
       <Link href={`/${locale}/my-stories`} className={styles.myStories}>
         {t('progress.myStories')}

@@ -1,14 +1,13 @@
 import QualifiedShareOpen from '@/components/QualifiedShareOpen';
 import { Metadata } from 'next';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import PublicStoryPageClient, { type PublicStoryData } from './PublicStoryPageClient';
 import { toAbsoluteImageUrl } from '@/utils/image-url';
 import { authorService, chapterService, storyService } from '@/db/services';
 import { normalizeLocale } from '@/utils/locale-utils';
-import { buildLocalizedPath, buildLocalizedUrl } from '@/lib/seo';
+import { buildLocalizedUrl } from '@/lib/seo';
 import { isSearchIndexableStory } from '@/lib/story-seo';
 import { hasFeaturedStoryPdfDownloads } from '@/lib/public-story-pdf';
-import { buildPublicRedirectSearch } from '@/lib/campaign-context';
 import PublicPremiumBookPage from './PublicPremiumBookPage';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 
@@ -102,15 +101,11 @@ export async function generateMetadata({
 
 export default async function PublicStoryPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ locale: string; slug: string }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ locale, slug }, requestSearchParams] = await Promise.all([
-    params,
-    searchParams ?? Promise.resolve({}),
-  ]);
+  const { slug } = await params;
   const story = await storyService.getPublicStorySeoData(slug);
 
   if (!story || !isSearchIndexableStory(story)) {
@@ -118,11 +113,7 @@ export default async function PublicStoryPage({
   }
 
   const canonicalLocale = normalizeLocale(story.storyLanguage);
-  if (canonicalLocale !== locale) {
-    const redirectSearch = buildPublicRedirectSearch(requestSearchParams);
-    const redirectPath = buildLocalizedPath(canonicalLocale, `/p/${story.slug}`);
-    permanentRedirect(`${redirectPath}${redirectSearch.size ? `?${redirectSearch}` : ''}`);
-  }
+  // The canonical URL follows the story. The controls follow the reader.
 
   const fullStory = await storyService.getStoryBySlug(story.slug);
   if (!fullStory?.isPublic) notFound();

@@ -414,6 +414,27 @@
       "when": 1797094319288,
       "tag": "0058_printed_faster_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797182133630,
+      "tag": "0059_direct_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797182596646,
+      "tag": "0060_direct_payment_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797182845835,
+      "tag": "0061_retire_legacy_spending",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 // Wrapped provider with instrumentation for missing translation detection
+import { directMessages } from '@/i18n/direct-messages';
 import ClientProvider from '@/i18n/ClientProvider';
 import { notFound } from 'next/navigation';
 import { routing } from '../../i18n/routing';
@@ -16,6 +17,8 @@ import { readdir, readFile } from 'fs/promises';
 import path from 'path';
 import { Metadata, Viewport } from 'next';
 import { getManifestUrl } from '@/lib/manifest';
+import { DirectPaymentsProvider } from '@/components/direct-payments/DirectPaymentsProvider';
+import { isDirectPaymentsEnabled } from '@/lib/direct-payments/flags';
 
 interface MetadataMessages {
   title?: string;
@@ -87,7 +90,7 @@ async function getMessages(locale: string): Promise<Messages> {
       throw new Error(`No messages found for locale: ${locale}`);
     }
 
-    return messages;
+    return isDirectPaymentsEnabled() ? directMessages(messages, locale) : messages;
   } catch (error) {
     console.error(`Failed to load messages for locale ${locale}:`, error);
     throw error;
@@ -261,20 +264,22 @@ export default async function LocaleLayout({
 
   return (
     <ClientProvider locale={locale} messages={messages} timeZone={'Europe/Lisbon'}>
-      <LanguageAttribute locale={locale} />
-      <StructuredData data={structuredData} />
-      <LocaleSync />
-      <div className="flex flex-col min-h-screen">
-        <PrintOrderNavigationProvider>
-          <StickyHeader />
-          <main className={mainClassName}>
-            <ReferralCustomer captureOnly />
-            {children}
-          </main>
-        </PrintOrderNavigationProvider>
-        <Footer />
-      </div>
-      <CookieConsentBanner />
+      <DirectPaymentsProvider enabled={isDirectPaymentsEnabled()}>
+        <LanguageAttribute locale={locale} />
+        <StructuredData data={structuredData} />
+        <LocaleSync />
+        <div className="flex flex-col min-h-screen">
+          <PrintOrderNavigationProvider>
+            <StickyHeader />
+            <main className={mainClassName}>
+              <ReferralCustomer captureOnly />
+              {children}
+            </main>
+          </PrintOrderNavigationProvider>
+          <Footer />
+        </div>
+        <CookieConsentBanner />
+      </DirectPaymentsProvider>
     </ClientProvider>
   );
 }

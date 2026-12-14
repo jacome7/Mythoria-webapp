@@ -1,4 +1,4 @@
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import Header from './Header';
 import PrintOrderNavigationProvider from './print-order/PrintOrderNavigationProvider';
@@ -91,4 +91,38 @@ it('does not request membership or print order history for anonymous visitors', 
   expect(screen.queryByRole('link', { name: 'orders.title' })).not.toBeInTheDocument();
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.queryByRole('link', { name: 'navigation.referrals' })).not.toBeInTheDocument();
+});
+
+it('opens and closes the mobile navigation and restores focus on Escape', () => {
+  mockSignedIn = false;
+  render(<Header />);
+
+  const toggle = screen.getByRole('button', { name: 'openMenu' });
+  const panel = document.getElementById(toggle.getAttribute('aria-controls')!);
+  expect(panel).not.toBeVisible();
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName('closeMenu');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(panel).toBeVisible();
+  expect(within(panel!).getByRole('link', { name: 'navigation.partners' })).toHaveAttribute(
+    'href',
+    '/pt-PT/partners',
+  );
+
+  const pricing = within(panel!).getByRole('link', { name: 'navigation.pricing' });
+  act(() => pricing.focus());
+  fireEvent.keyDown(pricing, { key: 'Escape' });
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAccessibleName('openMenu');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(panel).not.toBeVisible();
+
+  fireEvent.click(toggle);
+  fireEvent.pointerDown(document.body);
+  expect(panel).not.toBeVisible();
 });

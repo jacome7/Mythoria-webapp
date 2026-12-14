@@ -101,6 +101,7 @@
       "unavailable": "El envío más rápido no está disponible para este pedido."
     },
     "timing": {
+      "cancellationRequested": "Hemos pausado tu pedido mientras revisamos la solicitud de cancelación.",
       "title": "Qué pasa a continuación",
       "review": "Antes de imprimir",
       "reviewPending": "Te enviaremos por correo una vista previa de la cubierta y las páginas interiores cuando esté lista.",
@@ -127,6 +128,29 @@
       }
     },
     "orders": {
+      "payment": {
+        "total": "Total pagado",
+        "credits": "{count, plural, one {# crédito} other {# créditos}}",
+        "refund": "Reembolso",
+        "creditsReturned": "{count, plural, one {# crédito devuelto a tu saldo.} other {# créditos devueltos a tu saldo.}}",
+        "walletReturned": "Hemos devuelto {amount} a tu saldo de Mythoria.",
+        "externalReturned": "Hemos reembolsado {amount} a través del método de pago original.",
+        "pending": "Tu reembolso está pendiente.",
+        "review": "Nuestro equipo está revisando el reembolso pendiente."
+      },
+      "support": {
+        "title": "Ayuda con el pedido",
+        "contact": "Contactar con el equipo de ayuda",
+        "address": "Solicitar un cambio de dirección",
+        "requestCancellation": "Solicitar la cancelación",
+        "confirmMessage": "Pausaremos tu pedido y revisaremos tu solicitud. Te enviaremos un correo cuando el pedido esté cancelado.",
+        "sendRequest": "Enviar solicitud de cancelación",
+        "goBack": "Volver",
+        "requestSent": "Tu solicitud de cancelación se ha enviado.",
+        "requestFailed": "No hemos podido enviar tu solicitud. Inténtalo de nuevo o contacta con el equipo de ayuda.",
+        "subject": "Pedido de impresión #{reference}",
+        "addressSubject": "Cambio de dirección del pedido #{reference}"
+      },
       "review": {
         "approve": "Aprobar ahora",
         "report": "Pedir una corrección",
@@ -184,6 +208,7 @@
         "hardcover": "Tapa dura"
       },
       "status": {
+        "cancellation_requested": "Cancelación solicitada",
         "received": "Pedido recibido",
         "preparing": "Preparando tu libro",
         "proof_ready": "Vista previa lista",

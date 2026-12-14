@@ -8,6 +8,7 @@ import {
   loadPublishedPremiumBook,
 } from '@/lib/premium-children-book/storage';
 import { getPrintSettings, setPrintSettings } from '@/lib/print/checkout';
+import { cancelPrintBeforeDispatch } from '@/lib/print/cancellation';
 import { bindingSchema, PrintError, providerSchema, shippingSchema } from '@/lib/print/contracts';
 import {
   cancelSubmittedLuluOrder,
@@ -73,6 +74,7 @@ const commandSchema = z.object({
     'submit',
     'reconcile',
     'cancel',
+    'cancelBeforeDispatch',
     'reserveManual',
     'finalizeManual',
     'correctShipping',
@@ -298,6 +300,10 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     case 'cancel': {
       const { reason } = z.object({ reason: z.string().trim().min(1).max(800) }).parse(input);
       return printOrderView(await cancelSubmittedLuluOrder(order, reason, actor.email));
+    }
+    case 'cancelBeforeDispatch': {
+      const { reason } = z.object({ reason: z.string().trim().min(1).max(500) }).parse(input);
+      return printOrderView(await cancelPrintBeforeDispatch(order, reason, actor.email));
     }
     case 'correctShipping': {
       const { shippingAddress, expectedProofVersion } = z

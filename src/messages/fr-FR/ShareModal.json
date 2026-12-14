@@ -27,6 +27,21 @@
     "publicUrl": "URL publique",
     "makePrivate": "Faire une histoire privée",
     "makePrivateDesc": "Supprimer l'accès public et rendre l'histoire privée",
+    "management": {
+      "title": "Gérer les liens",
+      "linkEnding": "Lien se terminant par {ending}",
+      "view": "Lecture seule",
+      "edit": "Lecture et modification",
+      "expires": "Valable jusqu’au {date}",
+      "deactivate": "Désactiver",
+      "deactivateLink": "Désactiver le lien se terminant par {ending}",
+      "confirmDeactivate": "Désactiver ce lien ? Il cessera de fonctionner. Les personnes qui ont déjà rejoint l’histoire comme collaborateurs conservent leur accès.",
+      "empty": "Aucun lien privé actif.",
+      "deactivated": "Lien désactivé.",
+      "loadError": "Impossible de charger vos liens privés.",
+      "retry": "Réessayer",
+      "revokeError": "Impossible de désactiver le lien. Veuillez réessayer."
+    },
     "errors": {
       "createLinkFailed": "Erreur Création du lien de partage: veuillez réessayer plus tard.",
       "shareLinkCreationFailed": "Échec de la création de lien de partage. Veuillez réessayer."

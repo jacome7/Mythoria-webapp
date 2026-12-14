@@ -19,7 +19,7 @@ type FaqSectionWithEntries = Awaited<ReturnType<typeof faqService.getFaqData>>[n
 
 type FaqEntryWithSection = Awaited<ReturnType<typeof faqService.searchFaqs>>[number];
 
-type FaqEntry = FaqSectionWithEntries['entries'][number];
+type FaqEntry = FaqSectionWithEntries['entries'][number] & { keywords?: string[] };
 
 type StoryCoachIntent = 'creative_coaching' | 'product_info' | 'story_creation_request';
 
@@ -398,7 +398,7 @@ export function registerHelpTools(server: McpServer, authContext: McpAuthContext
           section: {
             id: match.section.id,
             key: match.section.sectionKey,
-            title: match.section.title,
+            title: ('title' in match.section && match.section.title) || match.section.defaultLabel,
           },
           locale: match.locale,
           relevanceScore: match.relevanceScore ?? null,
@@ -427,7 +427,8 @@ export function registerHelpTools(server: McpServer, authContext: McpAuthContext
             section: {
               id: result.section.id,
               key: result.section.sectionKey,
-              title: result.section.title,
+              title:
+                ('title' in result.section && result.section.title) || result.section.defaultLabel,
             },
             locale: result.locale,
           })),

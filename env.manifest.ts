@@ -34,6 +34,19 @@ export interface EnvVarDescriptor {
 // function p(name: string): string { return name.startsWith('NEXT_PUBLIC_') ? name : `NEXT_PUBLIC_${name}`; }
 
 export const envManifest: EnvVarDescriptor[] = [
+  {
+    name: 'DIRECT_STRIPE_TAX_CODES_JSON',
+    required: false,
+    scopes: ['dev', 'prod', 'runtime'],
+    note: 'Stripe product tax codes keyed by direct service. Configure the full approved map before cutover.',
+  },
+  {
+    name: 'DIRECT_PAYMENTS_ENABLED',
+    required: false,
+    scopes: ['dev', 'prod', 'runtime'],
+    default: 'false',
+    note: 'Switch the catalogue, registration grants, customer surfaces and checkout together after the reconciled migration.',
+  },
   ...[
     'PRINT_PROOF_BUCKET',
     'PRINT_INTERNAL_AUDIENCE',

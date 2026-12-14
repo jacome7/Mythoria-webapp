@@ -16,13 +16,17 @@ export interface StoryData {
   imageGenerationInstructions: string | null;
   chapterCount?: number | null;
   storyLanguage?: string | null;
+  customAuthor?: string | null;
+  dedicationMessage?: string | null;
   bookType?: BookType;
   bookFormatEditable?: boolean;
   premiumBookPilot?: boolean;
   status?: 'temporary' | 'draft' | 'writing' | 'published';
+  storyGenerationStatus?: Story['storyGenerationStatus'];
 }
 
 export interface Story {
+  isCopy?: boolean;
   storyId: string;
   title: string;
   status: 'draft' | 'writing' | 'published';

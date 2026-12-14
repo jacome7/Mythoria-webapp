@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import portuguese from '@/messages/pt-PT/SharedStoryPage.json';
 import PublicPremiumBookPage from '../../p/[slug]/PublicPremiumBookPage';
 import SharedStoryPageClient from './SharedStoryPageClient';
 
@@ -6,11 +7,15 @@ const storyId = '00000000-0000-4000-8000-000000000001';
 const router = { push: jest.fn() };
 const search = new URLSearchParams('utm_campaign=story_share');
 const translate = (key: string) => key;
+const shareErrors = new Map(
+  Object.entries(portuguese.SharedStoryPage.errors).map(([key, text]) => [`errors.${key}`, text]),
+);
+const translateShare = (key: string) => shareErrors.get(key) ?? key;
 const originalFetch = global.fetch;
 const mockFetch = jest.fn();
 
-function response(body: unknown, ok = true) {
-  return { ok, json: async () => body };
+function response(body: unknown, status = 200) {
+  return { status, ok: status >= 200 && status < 300, json: async () => body };
 }
 
 jest.mock('next/navigation', () => ({
@@ -19,8 +24,9 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => search,
 }));
 jest.mock('next-intl', () => ({
-  useLocale: () => 'en-US',
-  useTranslations: () => translate,
+  useLocale: () => 'pt-PT',
+  useTranslations: (namespace: string) =>
+    namespace === 'SharedStoryPage' ? translateShare : translate,
 }));
 jest.mock('@/i18n/routing', () => ({ Link: () => null }));
 jest.mock(
@@ -97,9 +103,45 @@ it('plays and downloads the complete MP3 from the signed-in share route', async 
   );
 });
 
-it('does not observe when the private link is revoked', async () => {
-  mockFetch.mockResolvedValueOnce(response({ error: 'Revoked' }, false));
+it('explains a revoked or expired link in Portuguese without observing a successful open', async () => {
+  const apiError = 'Share link has expired or been revoked';
+  mockFetch.mockResolvedValueOnce(response({ error: apiError }, 410));
   render(<SharedStoryPageClient />);
-  expect(await screen.findByText('Revoked')).toBeInTheDocument();
+
+  expect(
+    await screen.findByText(portuguese.SharedStoryPage.errors.linkExpiredOrRevoked),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(apiError)).not.toBeInTheDocument();
   expect(screen.queryByText(/^Observe /)).not.toBeInTheDocument();
+});
+
+it('uses the localized fallback for other API errors', async () => {
+  const apiError = 'Share link not found';
+  mockFetch.mockResolvedValueOnce(response({ error: apiError }, 404));
+  render(<SharedStoryPageClient />);
+
+  expect(
+    await screen.findByText(portuguese.SharedStoryPage.errors.failedToAccess),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(apiError)).not.toBeInTheDocument();
+});
+
+it('still shows a preview when the shared story requires a sign-in', async () => {
+  mockFetch.mockResolvedValueOnce(
+    response(
+      {
+        success: false,
+        requiresAuth: true,
+        accessLevel: 'view',
+        storyPreview: { title: 'História de teste', synopsis: '', authorName: 'Ana' },
+      },
+      401,
+    ),
+  );
+  render(<SharedStoryPageClient />);
+
+  expect(await screen.findByRole('heading', { name: 'História de teste' })).toBeVisible();
+  expect(
+    screen.queryByText(portuguese.SharedStoryPage.errors.failedToAccess),
+  ).not.toBeInTheDocument();
 });

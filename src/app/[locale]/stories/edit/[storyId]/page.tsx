@@ -291,7 +291,11 @@ export default function StoryEditPage() {
       {/* Header */}
       <div className="relative z-40 overflow-visible bg-base-200 border-b border-base-300 px-3 py-2.5 sm:px-4 sm:py-3">
         <div className="mx-auto grid max-w-7xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-          <button onClick={handleGoBack} className="btn btn-ghost btn-sm justify-self-start">
+          <button
+            aria-label={tActions('goBack')}
+            onClick={handleGoBack}
+            className="btn btn-ghost btn-sm justify-self-start"
+          >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline ml-2">{tActions('goBack')}</span>
           </button>
@@ -310,7 +314,11 @@ export default function StoryEditPage() {
               currentChapter={0}
               onChapterChange={handleChapterChange}
             />
-            <button onClick={handleDuplicate} className="btn btn-ghost btn-sm">
+            <button
+              aria-label={tActions('duplicate')}
+              onClick={handleDuplicate}
+              className="btn btn-ghost btn-sm"
+            >
               <Copy className="w-4 h-4" />
               <span className="hidden sm:inline ml-2">{tActions('duplicate')}</span>
             </button>

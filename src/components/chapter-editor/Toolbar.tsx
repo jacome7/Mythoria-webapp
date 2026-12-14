@@ -109,12 +109,14 @@ export default function Toolbar({ onImageInsert, onAIEdit }: ToolbarProps) {
   };
 
   return (
-    <div className="bg-base-200 border-b border-base-300 px-4 py-2 md:p-2 sticky top-0 z-50 shadow-md">
-      <div className="flex items-left gap-1 justify-between">
-        <div className="flex items-left gap-1">
+    <div className="bg-base-200 border-b border-base-300 px-2 py-2 sticky top-0 z-50 shadow-md">
+      <div className="flex flex-wrap items-center gap-1 justify-between">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             onClick={() => formatText('bold')}
             className={`btn btn-sm ${isBold ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={isBold}
+            aria-label={t('toolbar.bold')}
             title={t('toolbar.bold')}
           >
             <Bold className="w-4 h-4" />
@@ -122,29 +124,31 @@ export default function Toolbar({ onImageInsert, onAIEdit }: ToolbarProps) {
           <button
             onClick={() => formatText('italic')}
             className={`btn btn-sm ${isItalic ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={isItalic}
+            aria-label={t('toolbar.italic')}
             title={t('toolbar.italic')}
           >
             <Italic className="w-4 h-4" />
           </button>
-          <div className="dropdown">
-            <div
-              tabIndex={0}
-              role="button"
+          <div className="dropdown dropdown-end">
+            <button
+              type="button"
               className="btn btn-sm btn-ghost gap-1"
+              aria-label={t('toolbar.textSize') + ' ' + t(`textSizes.${currentTextSize}`)}
               title={t('toolbar.textSize')}
             >
               <Type className="w-4 h-4" />
               {t(`textSizes.${currentTextSize}`)}
-            </div>
+            </button>
             <ul
               tabIndex={0}
-              className="dropdown-content menu bg-base-100 rounded-box z-[1] w-20 p-2 shadow"
+              className="dropdown-content menu bg-base-100 rounded-box z-[1] w-max max-w-40 p-2 shadow"
             >
               {TEXT_SIZE_OPTIONS.map((option) => (
                 <li key={option.value}>
                   <button
                     onClick={() => handleTextSizeChange(option.value)}
-                    className={`text-center ${currentTextSize === option.value ? 'active' : ''}`}
+                    className={`whitespace-normal [overflow-wrap:anywhere] text-center ${currentTextSize === option.value ? 'active' : ''}`}
                     style={{ fontSize: option.em }}
                   >
                     {t(`textSizes.${option.value}`)}
@@ -154,7 +158,7 @@ export default function Toolbar({ onImageInsert, onAIEdit }: ToolbarProps) {
             </ul>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onAIEdit && (
             <button
               onClick={onAIEdit}
@@ -162,7 +166,7 @@ export default function Toolbar({ onImageInsert, onAIEdit }: ToolbarProps) {
               title={t('toolbar.aiEdit')}
             >
               <Zap className="w-4 h-4" />
-              {t('toolbar.edit')}
+              {t('toolbar.aiEdit')}
             </button>
           )}
           {onImageInsert && (

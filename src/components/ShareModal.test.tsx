@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const trackEventMock = jest.fn();
 const trackOpenAiAdsEventMock = jest.fn();
@@ -27,10 +27,12 @@ describe('ShareModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getStoredConsentMock.mockReturnValue({ state: { analytics_storage: 'granted' } });
-    global.fetch = jest.fn().mockResolvedValue(
-      new Response(JSON.stringify({ success: true, storyRef }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
+    global.fetch = jest.fn(async () =>
+      Response.json({
+        success: true,
+        canManagePrivateLinks: false,
+        shareLinks: [],
+        storyRef,
       }),
     );
     Object.defineProperty(navigator, 'clipboard', {
@@ -110,7 +112,7 @@ describe('ShareModal', () => {
     );
   });
 
-  it('copies an ordinary public link with no analytics consent or reference lookup', async () => {
+  it('copies an ordinary public link with no analytics consent', async () => {
     getStoredConsentMock.mockReturnValue(null);
     renderPublicModal();
     fireEvent.click(screen.getByRole('button', { name: 'copy' }));
@@ -119,7 +121,6 @@ describe('ShareModal', () => {
         expect.stringMatching(/\/p\/safe-public-slug$/),
       ),
     );
-    expect(fetch).not.toHaveBeenCalled();
     expect(trackEventMock).not.toHaveBeenCalled();
   });
 
@@ -182,6 +183,94 @@ describe('ShareModal', () => {
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1));
     expect(trackEventMock).not.toHaveBeenCalled();
   });
+
+  describe('private link management', () => {
+    const storyId = '00000000-0000-4000-8000-000000000001';
+    const viewLink = {
+      id: '00000000-0000-4000-8000-000001234567',
+      accessLevel: 'view',
+      expiresAt: '2027-01-30T12:00:00.000Z',
+    };
+    const editLink = {
+      id: '00000000-0000-4000-8000-000002345678',
+      accessLevel: 'edit',
+      expiresAt: '2027-01-30T12:00:00.000Z',
+    };
+
+    beforeEach(() => {
+      getStoredConsentMock.mockReturnValue(null);
+      jest.spyOn(window, 'confirm').mockReturnValue(true);
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    function renderPrivateModal() {
+      return render(
+        <ShareModal isOpen onClose={jest.fn()} storyId={storyId} storyTitle="A private story" />,
+      );
+    }
+
+    it('does not show private link controls when the API denies management access', async () => {
+      global.fetch = jest.fn(async () => Response.json({ error: 'Forbidden' }, { status: 404 }));
+
+      await act(async () => {
+        renderPrivateModal();
+      });
+
+      expect(screen.queryByRole('button', { name: 'management.title' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'generateLink' })).toBeVisible();
+    });
+
+    it('shows permissions and expiry without displaying full tokens, then deactivates the selected link', async () => {
+      let shareLinks = [viewLink, editLink];
+      global.fetch = jest.fn(async (_url, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+          expect(JSON.parse(String(init.body))).toEqual({ linkId: viewLink.id });
+          shareLinks = [editLink];
+          return Response.json({ success: true });
+        }
+        return Response.json({ canManagePrivateLinks: true, shareLinks });
+      });
+      const { baseElement } = renderPrivateModal();
+
+      fireEvent.click(await screen.findByRole('button', { name: 'management.title' }));
+
+      expect(screen.getByText('management.view')).toBeVisible();
+      expect(screen.getByText('management.edit')).toBeVisible();
+      expect(screen.getAllByText('management.expires')).toHaveLength(2);
+      expect(baseElement.innerHTML).not.toContain(viewLink.id);
+      expect(baseElement.innerHTML).not.toContain(editLink.id);
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'management.deactivateLink' })[0]);
+      await screen.findByRole('status', { name: '' });
+
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/stories/${storyId}/share`,
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+      expect(screen.queryByText('management.view')).not.toBeInTheDocument();
+      expect(screen.getByText('management.edit')).toBeVisible();
+      expect(screen.getByText('management.deactivated')).toBeVisible();
+      expect(trackEventMock).not.toHaveBeenCalled();
+      expect(trackOpenAiAdsEventMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the link visible after a failed deactivation', async () => {
+      global.fetch = jest.fn(async (_url, init?: RequestInit) =>
+        init?.method === 'DELETE'
+          ? Response.json({ success: false }, { status: 500 })
+          : Response.json({ canManagePrivateLinks: true, shareLinks: [viewLink] }),
+      );
+      renderPrivateModal();
+      fireEvent.click(await screen.findByRole('button', { name: 'management.title' }));
+      fireEvent.click(screen.getByRole('button', { name: 'management.deactivateLink' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('management.revokeError');
+      expect(screen.getByText('management.view')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'management.deactivateLink' })).toBeEnabled();
+    });
+  });
+
   describe('OpenAI Ads story_shared', () => {
     const storyId = '00000000-0000-4000-8000-000000000001';
 

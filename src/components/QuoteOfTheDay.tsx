@@ -1,6 +1,7 @@
 'use client';
 
 import ThemedArtwork from '@/components/ThemedArtwork';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, useEffect } from 'react';
 import styles from './QuoteOfTheDay.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
@@ -10,46 +11,46 @@ const QUOTE_FADE_DURATION_MS = 450;
 
 const quotes = [
   {
-    text: "Those who don't believe in magic will never find it.",
+    key: 'dahl',
     author: 'Roald Dahl',
   },
   {
-    text: 'Stories are light. Light is precious in a world so dark.',
+    key: 'dicamillo',
     author: 'Kate DiCamillo',
   },
   {
-    text: 'The universe is made of stories, not of atoms.',
+    key: 'rukeyser',
     author: 'Muriel Rukeyser',
   },
   {
-    text: 'A reader lives a thousand lives before he dies.',
+    key: 'martin',
     author: 'George R.R. Martin',
   },
   {
-    text: 'No story lives unless someone wants to listen.',
+    key: 'rowling',
     author: 'J.K. Rowling',
   },
   {
-    text: "Fantasy is hardly an escape from reality. It's a way of understanding it.",
+    key: 'alexander',
     author: 'Lloyd Alexander',
   },
   {
-    text: 'Some day you will be old enough to start reading fairy tales again.',
+    key: 'lewis',
     author: 'C.S. Lewis',
   },
   {
-    text: 'We tell ourselves stories in order to live.',
+    key: 'didion',
     author: 'Joan Didion',
   },
   {
-    text: 'There have been great societies that did not use the wheel, but there have been no societies that did not tell stories.',
+    key: 'leguin',
     author: 'Ursula K. Le Guin',
   },
   {
-    text: 'The purpose of a storyteller is not to tell you how to think, but to give you questions to think upon.',
+    key: 'sanderson',
     author: 'Brandon Sanderson',
   },
-];
+] as const;
 
 const getRandomQuoteIndex = (currentIndex?: number) => {
   if (quotes.length <= 1) {
@@ -66,6 +67,8 @@ const getRandomQuoteIndex = (currentIndex?: number) => {
 };
 
 export default function QuoteOfTheDay() {
+  const t = useTranslations('HomePage.literaryQuotes');
+  const locale = useLocale();
   const [quoteIndex, setQuoteIndex] = useState(0);
   const [isCardVisible, setIsCardVisible] = useState(false);
   const [isQuoteVisible, setIsQuoteVisible] = useState(false);
@@ -147,10 +150,13 @@ export default function QuoteOfTheDay() {
             className={`${styles.quote} ${isQuoteVisible ? styles.quoteVisible : styles.quoteHidden}`}
           >
             <p className="font-display text-2xl italic leading-relaxed text-[color:var(--pc-navy)] md:text-3xl">
-              &ldquo;{currentQuote.text}&rdquo;
+              &ldquo;{t(currentQuote.key)}&rdquo;
             </p>
             <footer className="mt-6 font-display text-xl font-bold text-[color:var(--pc-navy)]">
               — {currentQuote.author}
+              {locale !== 'en-US' && (
+                <span className="block mt-1 text-sm font-normal">{t('translation')}</span>
+              )}
             </footer>
           </blockquote>
         </div>

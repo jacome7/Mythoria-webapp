@@ -34,7 +34,7 @@ export default async function RootLayout({
 
   // Extract locale from pathname (e.g., /en-US/sign-in -> en-US)
   const localeMatch = pathname.match(/^\/([a-z]{2}-[A-Z]{2})/);
-  let locale = localeMatch ? localeMatch[1] : 'en-US';
+  let locale = headersList.get('x-next-intl-locale') || localeMatch?.[1] || 'en-US';
   if (!SUPPORTED_LOCALES.includes(locale)) {
     locale = SUPPORTED_LOCALES[0] || 'en-US';
   }
@@ -56,11 +56,28 @@ export default async function RootLayout({
     }
   };
 
-  const clerkLocalization = getClerkLocalization(locale);
+  const defaults = getClerkLocalization(locale);
+  const { SignUpPage: authCopy } = (await import(`../messages/${locale}/SignUpPage.json`)).default;
+  const clerkLocalization = {
+    ...defaults,
+    identityPreviewEditButton__emailAddress: authCopy.editEmail,
+    signIn: {
+      ...defaults.signIn,
+      emailCode: { ...defaults.signIn?.emailCode, subtitle: authCopy.verificationCode },
+    },
+    signUp: {
+      ...defaults.signUp,
+      emailCode: {
+        ...defaults.signUp?.emailCode,
+        formSubtitle: authCopy.verificationCode,
+        subtitle: authCopy.verificationCode,
+      },
+    },
+  };
   const pauseAnalytics = analyticsPrivacyPaused();
 
   return (
-    <ClerkProvider localization={clerkLocalization}>
+    <ClerkProvider localization={clerkLocalization} afterSignOutUrl={`/${locale}`}>
       <html
         lang={locale}
         data-theme="autumn"

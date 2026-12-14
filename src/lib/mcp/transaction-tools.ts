@@ -23,8 +23,7 @@ export function registerTransactionTools(server: McpServer, authContext: McpAuth
   server.registerTool(
     TOOL_NAMES.accountPaymentHistory,
     {
-      description:
-        'Use this when the user asks about payments or credit purchases. Requires authentication.',
+      description: 'Use this when the user asks about payment history. Requires authentication.',
       inputSchema: transactionListInput,
       annotations: {
         readOnlyHint: true,
@@ -49,7 +48,12 @@ export function registerTransactionTools(server: McpServer, authContext: McpAuth
             currency: tx.currency,
             status: tx.status,
             provider: tx.provider,
-            creditBundle: tx.creditBundle,
+            ...(process.env.DIRECT_PAYMENTS_ENABLED === 'true'
+              ? {
+                  service:
+                    (tx.creditBundle as { directProduct?: string })?.directProduct ?? 'legacy',
+                }
+              : { creditBundle: tx.creditBundle }),
             fiscalDocument: tx.fiscalDocument,
             invoiceId: tx.fiscalDocument?.fullDocNumber ?? tx.stripeInvoiceId,
             invoiceHostedUrl: tx.fiscalDocument?.pdfUrl ?? tx.stripeInvoiceHostedUrl,
@@ -59,13 +63,14 @@ export function registerTransactionTools(server: McpServer, authContext: McpAuth
             updatedAt: tx.updatedAt,
           })),
           guidance:
-            'Use this to summarize purchase history and reconcile credits. Mention status (e.g., paid, pending, failed).',
+            'Use this to summarize purchase history and reconcile payments. Mention status (e.g., paid, pending, failed).',
         };
 
         return toJsonContent(payload);
       }),
   );
 
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') return;
   server.registerTool(
     TOOL_NAMES.catalogCreditPackages,
     {

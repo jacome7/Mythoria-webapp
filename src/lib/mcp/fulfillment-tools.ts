@@ -665,11 +665,11 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
     dryRun: z
       .boolean()
       .optional()
-      .describe('If true, only validate narration readiness and credit requirements.'),
+      .describe('If true, only validate narration readiness and pricing.'),
     confirmStart: z
       .boolean()
       .optional()
-      .describe('Must be true to deduct credits and enqueue narration generation.'),
+      .describe('Must be true to confirm and enqueue narration generation.'),
     forceRegenerate: z
       .boolean()
       .optional()
@@ -1048,7 +1048,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
           guidance:
             hasAudio || audioStatus === 'generating'
               ? copy.guidance
-              : 'Offer narration_request with confirmStart=true when user confirms credit spend.',
+              : 'Offer narration_request with confirmStart=true after user confirmation.',
           recommendedNextTools: hasAudio
             ? [TOOL_NAMES.storyAudioChapter]
             : [TOOL_NAMES.storyVoiceCatalog, TOOL_NAMES.storyNarrationRequest],
@@ -1214,7 +1214,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
     TOOL_NAMES.storyNarrationRequest,
     {
       description:
-        'Use this to validate credits and queue audiobook generation. Requires authentication.',
+        'Use this to review pricing and request audiobook generation. Requires authentication.',
       inputSchema: narrateInputSchema,
       annotations: {
         readOnlyHint: false,
@@ -1238,13 +1238,16 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
         if (story.status !== 'published') {
           throw new McpToolUserError('Story must be published before audiobook generation.');
         }
-        if (hasPremiumBookMarker(story.features)) {
+        if (
+          process.env.DIRECT_PAYMENTS_ENABLED === 'true' ||
+          hasPremiumBookMarker(story.features)
+        ) {
           return toStructuredToolResult(copy.generationPreview, {
             locale: resolvedLocale,
             status: 'open_listener',
             storyId: story.storyId,
             listenUrl: resolveAuthorStoryListenUrl(resolvedLocale, story.storyId),
-            guidance: 'Choose the narrator and confirm the credit cost in the Mythoria listener.',
+            guidance: 'Choose the narrator and confirm the total in the Mythoria listener.',
           });
         }
 

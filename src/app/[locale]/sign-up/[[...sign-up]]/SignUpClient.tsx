@@ -14,6 +14,7 @@ interface SignUpClientProps {
   locale: string;
   translations: {
     title: string;
+    requiredChoice: string;
     subtitle: string;
     pageTitle: string;
     pageSubtitle: string;
@@ -120,6 +121,23 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
         <div className="w-full max-w-md">
           <div
             className="bg-white rounded-2xl shadow-2xl p-2 sm:p-4 lg:p-8 border border-amber-100"
+            onInvalidCapture={({ target }) => {
+              if (
+                target instanceof HTMLInputElement &&
+                target.type === 'checkbox' &&
+                target.validity.valueMissing &&
+                !target.validity.customError
+              )
+                target.setCustomValidity(translations.requiredChoice);
+            }}
+            onChangeCapture={({ target }) => {
+              if (
+                target instanceof HTMLInputElement &&
+                target.type === 'checkbox' &&
+                target.validationMessage === translations.requiredChoice
+              )
+                target.setCustomValidity('');
+            }}
             onPointerDownCapture={trackSignUpInteraction}
             onKeyDownCapture={trackSignUpInteraction}
           >

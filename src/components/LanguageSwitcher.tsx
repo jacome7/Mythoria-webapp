@@ -1,6 +1,6 @@
 'use client';
 
-import { useLocale } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import { SUPPORTED_LOCALES } from '@/config/locales';
 import { useTransition } from 'react';
@@ -8,9 +8,12 @@ import { getLocaleSwitchPath } from '@/lib/language-switcher';
 
 const LanguageSwitcher = () => {
   const locale = useLocale();
+  const t = useTranslations('Header');
   const pathname = usePathname();
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const currentLanguage =
+    new Intl.DisplayNames(locale, { type: 'language' }).of(locale.split('-')[0]) ?? locale;
 
   const handleLanguageChange = (newLocale: string) => {
     // Store the language preference in localStorage
@@ -54,9 +57,8 @@ const LanguageSwitcher = () => {
     <div className="dropdown dropdown-end">
       <button
         type="button"
-        tabIndex={0}
         className="btn btn-ghost btn-sm"
-        aria-label={`Language selector: ${getLanguageLabel(locale)}`}
+        aria-label={t('languageSelector', { language: currentLanguage })}
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -64,6 +66,7 @@ const LanguageSwitcher = () => {
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
+          aria-hidden="true"
         >
           <path
             strokeLinecap="round"
@@ -73,7 +76,9 @@ const LanguageSwitcher = () => {
           />
         </svg>
         {/* Always show the current locale label, including on mobile */}
-        <span className="ml-1">{getLanguageLabel(locale)}</span>
+        <span className="ml-1" aria-hidden="true">
+          {getLanguageLabel(locale)}
+        </span>
       </button>
       <ul
         tabIndex={0}
@@ -82,12 +87,14 @@ const LanguageSwitcher = () => {
         {SUPPORTED_LOCALES.map((availableLocale) => (
           <li key={availableLocale}>
             <button
+              type="button"
+              aria-current={locale === availableLocale || undefined}
               onClick={() => handleLanguageChange(availableLocale)}
               className={`flex items-center justify-between ${
                 locale === availableLocale ? 'active' : ''
               }`}
             >
-              <span>
+              <span lang={availableLocale}>
                 {availableLocale === 'en-US'
                   ? 'English'
                   : availableLocale === 'pt-PT'
@@ -100,7 +107,9 @@ const LanguageSwitcher = () => {
                           ? 'Deutsch'
                           : availableLocale}
               </span>
-              <span className="text-xs opacity-60">{getLanguageLabel(availableLocale)}</span>
+              <span className="text-xs opacity-60" aria-hidden="true">
+                {getLanguageLabel(availableLocale)}
+              </span>
             </button>
           </li>
         ))}

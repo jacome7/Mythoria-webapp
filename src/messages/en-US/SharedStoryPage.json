@@ -7,7 +7,8 @@
     "redirecting": "Redirecting...",
     "errors": {
       "unableToAccess": "Unable to access shared story",
-      "failedToAccess": "Failed to access shared story"
+      "failedToAccess": "Failed to access shared story",
+      "linkExpiredOrRevoked": "This link has expired or been revoked. Ask the person who shared the story for a new link."
     },
     "auth": {
       "signInToEdit": "Sign in to collaborate on this story",

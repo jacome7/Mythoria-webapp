@@ -1,5 +1,6 @@
 {
   "StoryReader": {
+    "loadingChapter": "Ouverture du chapitre…",
     "preparing": "Préparation de votre histoire...",
     "startReading": "Commencer la lecture",
     "listen": "Écouter",
@@ -12,6 +13,11 @@
     "byAuthor": "par {authorName}",
     "synopsis": "Synopsis",
     "tableOfContents": "Table des matières",
-    "coverAndIntroduction": "Couverture et introduction"
+    "coverAndIntroduction": "Couverture et introduction",
+    "back": "Retour",
+    "chapter": "Chapitre {number}",
+    "shortChapter": "Ch. {number}",
+    "position": "{current} sur {total}",
+    "frontCover": "Couverture du livre"
   }
 }

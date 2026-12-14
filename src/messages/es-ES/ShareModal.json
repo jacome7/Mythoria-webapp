@@ -27,6 +27,21 @@
     "publicUrl": "URL pública",
     "makePrivate": "Hacer privada la historia",
     "makePrivateDesc": "Eliminar el acceso público y hacer la historia privada",
+    "management": {
+      "title": "Gestionar enlaces",
+      "linkEnding": "Enlace que termina en {ending}",
+      "view": "Solo lectura",
+      "edit": "Lectura y edición",
+      "expires": "Válido hasta {date}",
+      "deactivate": "Desactivar",
+      "deactivateLink": "Desactivar el enlace que termina en {ending}",
+      "confirmDeactivate": "¿Quieres desactivar este enlace? Dejará de funcionar. Quienes ya se hayan unido como colaboradores conservarán el acceso.",
+      "empty": "No hay enlaces privados activos.",
+      "deactivated": "Enlace desactivado.",
+      "loadError": "No hemos podido cargar tus enlaces privados.",
+      "retry": "Reintentar",
+      "revokeError": "No hemos podido desactivar el enlace. Inténtalo de nuevo."
+    },
     "errors": {
       "createLinkFailed": "Error al crear el enlace: inténtalo más tarde.",
       "shareLinkCreationFailed": "No se pudo crear el enlace. Inténtalo de nuevo."

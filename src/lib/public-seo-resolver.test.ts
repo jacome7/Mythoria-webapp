@@ -101,6 +101,10 @@ describe('dynamic public SEO resolver', () => {
       type: 'redirect',
       pathname: '/pt-PT/p/a-public-story',
     });
+    await expect(resolveDynamicPublicSeoPath('/de-DE/p/a-public-story')).resolves.toEqual({
+      type: 'canonical',
+      pathname: '/de-DE/p/a-public-story',
+    });
     await expect(resolveDynamicPublicSeoPath('/pt-PT/p/a-public-story')).resolves.toEqual({
       type: 'canonical',
       pathname: '/pt-PT/p/a-public-story',

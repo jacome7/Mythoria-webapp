@@ -20,8 +20,6 @@ import {
   TargetAudience,
   NovelStyle,
   GraphicalStyle,
-  TargetAudienceLabels,
-  NovelStyleLabels,
   getAllTargetAudiences,
   getAllNovelStyles,
   getAllGraphicalStyles,
@@ -95,13 +93,16 @@ function Step4Page() {
   const defaultPersona = LiteraryPersona.CLASSIC_NOVELIST;
   const editStoryId = searchParams?.get('edit');
   const tStoryStepsStep4 = useTranslations('StorySteps.step4');
+  const tAudience = useTranslations('StoryInfoEditor.targetAudienceOptions');
+  const tGenre = useTranslations('GetInspiredPage.novelStyle');
   const tStoryLoading = useTranslations('StorySteps.step5');
   const tWritingPersonas = useTranslations('WritingPersonas');
   const tGraphicalStyles = useTranslations('GraphicalStyles');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const currentStoryId = useStorySessionGuard(); // Form data
+  const sessionStoryId = useStorySessionGuard({ enabled: !editStoryId });
+  const currentStoryId = editStoryId ?? sessionStoryId;
   const [title, setTitle] = useState('');
   const [place, setPlace] = useState('');
   const [targetAudience, setTargetAudience] = useState<TargetAudience | ''>(
@@ -298,7 +299,7 @@ function Step4Page() {
     const parts = [];
     const personaName = getSelectedPersonaName();
     if (personaName) parts.push(personaName);
-    if (novelStyle) parts.push(NovelStyleLabels[novelStyle]);
+    if (novelStyle) parts.push(tGenre(novelStyle));
     if (graphicalStyle) parts.push(tGraphicalStyles(graphicalStyle));
     if (place.trim()) parts.push(place.trim());
     if (imageGenerationInstructions.trim())
@@ -341,7 +342,7 @@ function Step4Page() {
     { value: '', label: tStoryStepsStep4('placeholders.selectAudience') },
     ...getAllTargetAudiences().map((value) => ({
       value,
-      label: TargetAudienceLabels[value],
+      label: tAudience(value),
     })),
   ];
 
@@ -349,7 +350,7 @@ function Step4Page() {
     { value: '', label: tStoryStepsStep4('placeholders.selectNovelStyle') },
     ...getAllNovelStyles().map((value) => ({
       value,
-      label: NovelStyleLabels[value],
+      label: tGenre(value),
     })),
   ];
 
@@ -641,12 +642,13 @@ function Step4Page() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           {/* Title Field */}
                           <div className="form-control md:col-span-2">
-                            <label className="label">
+                            <label className="label" htmlFor="book-title">
                               <span className="label-text font-semibold">
-                                {tStoryStepsStep4('fields.title')} *
+                                {tStoryStepsStep4('fields.title')} <span aria-hidden="true">*</span>
                               </span>
                             </label>
                             <input
+                              id="book-title"
                               type="text"
                               value={title}
                               onChange={(e) => setTitle(e.target.value)}
@@ -665,7 +667,8 @@ function Step4Page() {
                           <div className="form-control">
                             <label className="label" htmlFor="book-target-audience">
                               <span className="label-text font-semibold">
-                                {tStoryStepsStep4('fields.audience')} *
+                                {tStoryStepsStep4('fields.audience')}{' '}
+                                <span aria-hidden="true">*</span>
                               </span>
                             </label>
                             <select
@@ -776,12 +779,13 @@ function Step4Page() {
 
                           {/* Story Language Field */}
                           <div className="form-control md:col-span-2">
-                            <label className="label">
+                            <label className="label" htmlFor="book-storyLanguage">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.storyLanguage')}
                               </span>
                             </label>
                             <select
+                              id="book-storyLanguage"
                               value={storyLanguage}
                               onChange={(e) => setStoryLanguage(e.target.value)}
                               className="select select-bordered w-full"
@@ -806,11 +810,12 @@ function Step4Page() {
                     <div className="collapse collapse-arrow bg-base-200 mb-6">
                       <input
                         type="checkbox"
+                        aria-label={tStoryStepsStep4('sections.styleSetting')}
                         checked={styleSettingOpen}
                         onChange={(e) => setStyleSettingOpen(e.target.checked)}
                       />
                       <div className="collapse-title text-xl font-medium flex items-center justify-between">
-                        <div className="flex items-center">
+                        <div className="flex flex-wrap items-center gap-y-1">
                           <span className="text-primary mr-2">🎨</span>
                           {tStoryStepsStep4('sections.styleSetting')}
                           {!isSectionComplete('style') && (
@@ -829,12 +834,13 @@ function Step4Page() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
                           {/* Place Field */}
                           <div className="form-control md:col-span-2">
-                            <label className="label">
+                            <label className="label" htmlFor="book-place">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.place')}
                               </span>
                             </label>
                             <textarea
+                              id="book-place"
                               value={place}
                               onChange={(e) => setPlace(e.target.value)}
                               placeholder={tStoryStepsStep4('fields.place')}
@@ -887,12 +893,14 @@ function Step4Page() {
 
                           {/* Novel Style Field */}
                           <div className="form-control">
-                            <label className="label">
+                            <label className="label" htmlFor="book-genre">
                               <span className="label-text font-semibold">
-                                {tStoryStepsStep4('fields.novelStyle')} *
+                                {tStoryStepsStep4('fields.novelStyle')}{' '}
+                                <span aria-hidden="true">*</span>
                               </span>
                             </label>
                             <select
+                              id="book-genre"
                               value={novelStyle}
                               onChange={(e) => setNovelStyle(e.target.value as NovelStyle | '')}
                               className="select select-bordered w-full"
@@ -913,15 +921,17 @@ function Step4Page() {
 
                           {/* Graphic Style Field */}
                           <div className="form-control">
-                            <label className="label">
+                            <label className="label" htmlFor="book-graphicStyle">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.graphicStyle')} *
                               </span>
                             </label>
                             <div className="relative">
                               <button
+                                id="book-graphicStyle"
+                                aria-haspopup="dialog"
                                 type="button"
-                                className={`select select-bordered w-full text-left ${!graphicalStyle ? 'text-gray-500' : ''}`}
+                                className={`select select-bordered w-full text-left h-auto min-h-10 py-2 whitespace-normal [overflow-wrap:anywhere] ${!graphicalStyle ? 'text-gray-500' : ''}`}
                                 onClick={() => setShowGraphicalStyleDropdown(true)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
@@ -957,12 +967,13 @@ function Step4Page() {
 
                           {/* Custom Image Instructions Field */}
                           <div className="form-control md:col-span-2">
-                            <label className="label">
+                            <label className="label" htmlFor="book-imageInstructions">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.imageInstructions')}
                               </span>
                             </label>
                             <textarea
+                              id="book-imageInstructions"
                               value={imageGenerationInstructions}
                               onChange={(e) => setImageGenerationInstructions(e.target.value)}
                               placeholder={tStoryStepsStep4('placeholders.imageInstructions')}
@@ -989,6 +1000,7 @@ function Step4Page() {
                     <div className="collapse collapse-arrow bg-base-200 mb-6">
                       <input
                         type="checkbox"
+                        aria-label={tStoryStepsStep4('sections.contentDetails')}
                         checked={contentDetailsOpen}
                         onChange={(e) => setContentDetailsOpen(e.target.checked)}
                       />
@@ -1007,12 +1019,13 @@ function Step4Page() {
                         <div className="space-y-6 pt-4">
                           {/* Story Outline Field */}
                           <div className="form-control">
-                            <label className="label">
+                            <label className="label" htmlFor="book-outline">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.outline')}
                               </span>
                             </label>
                             <textarea
+                              id="book-outline"
                               value={plotDescription}
                               onChange={(e) => setPlotDescription(e.target.value)}
                               placeholder={tStoryStepsStep4('placeholders.outlinePlaceholder')}
@@ -1028,12 +1041,13 @@ function Step4Page() {
 
                           {/* Additional Requests Field */}
                           <div className="form-control">
-                            <label className="label">
+                            <label className="label" htmlFor="book-additional">
                               <span className="label-text font-semibold">
                                 {tStoryStepsStep4('fields.additional')}
                               </span>
                             </label>
                             <textarea
+                              id="book-additional"
                               value={additionalRequests}
                               onChange={(e) => setAdditionalRequests(e.target.value)}
                               placeholder={tStoryStepsStep4('fields.additional')}

@@ -265,7 +265,7 @@ type FulfillmentOverrides = Partial<Omit<typeof fulfillment, 'proof'> & { proof:
 function order(overrides: FulfillmentOverrides = {}) {
   return {
     fulfillment: { ...fulfillment, ...overrides },
-    request: { id, storyId: id },
+    request: { id, storyId: id, status: 'requested' },
   } as unknown as Parameters<typeof submitPrintOrder>[0];
 }
 

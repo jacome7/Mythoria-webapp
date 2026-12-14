@@ -6,6 +6,7 @@ import ReferralCustomer from '@/components/referrals/ReferralCustomer';
 import { AlertTriangle, CheckCircle, ShoppingCart } from 'lucide-react';
 import { Show } from '@clerk/nextjs';
 import Link from 'next/link';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import { buildAuthEntryPath } from '@/lib/auth-return';
 import { getSelectedCreditPackageId } from '@/lib/credit-package-selection';
 
@@ -658,8 +659,30 @@ function BuyCreditsContent() {
 export default function BuyCreditsPage() {
   return (
     <Suspense fallback={<LoadingFallback />}>
-      <BuyCreditsContent />
+      <BuyCreditsEntry />
     </Suspense>
+  );
+}
+
+function BuyCreditsEntry() {
+  const directPayments = useDirectPayments();
+  const search = useSearchParams();
+  const locale = useLocale();
+  const t = useTranslations('DirectPayments');
+  if (
+    !directPayments ||
+    (search?.get('payment') === 'stripe_success' && search.has('session_id'))
+  ) {
+    return <BuyCreditsContent />;
+  }
+  return (
+    <div className="mx-auto my-12 max-w-xl space-y-4 rounded-2xl border border-base-300 p-6">
+      <h1 className="text-2xl font-bold">{t('pricing.title')}</h1>
+      <p>{t('pricing.subtitle')}</p>
+      <Link href={`/${locale}/pricing`} className="btn btn-primary">
+        {t('viewPrices')}
+      </Link>
+    </div>
   );
 }
 

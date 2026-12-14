@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { paymentService } from '@/db/services';
+import { directPaymentLogger } from '@/lib/direct-payments/http';
+import { handleDirectStripeEvent } from '@/lib/direct-payments/stripe';
 
 export const runtime = 'nodejs';
 
@@ -24,6 +26,18 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Invalid Stripe webhook signature:', error);
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
+  }
+
+  try {
+    if (await handleDirectStripeEvent(event)) {
+      return NextResponse.json({ success: true, message: 'Direct payment event processed' });
+    }
+  } catch (error) {
+    directPaymentLogger.error('stripe_event_processing_failed', {
+      eventType: event.type,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return NextResponse.json({ error: 'Direct payment processing failed' }, { status: 503 });
   }
 
   const result = await paymentService.processStripeWebhook(event);

@@ -49,7 +49,7 @@ describe('print order support lookup', () => {
     jest.clearAllMocks();
     limit.mockResolvedValue([]);
     where.mockReturnValue({ limit });
-    innerJoin.mockReturnValue({ innerJoin, where });
+    innerJoin.mockReturnValue({ innerJoin, leftJoin: innerJoin, where });
     // @ts-expect-error Only the relevant parts of the Drizzle query builder are needed.
     jest.mocked(db.select).mockReturnValue({ from: () => ({ innerJoin }) });
   });

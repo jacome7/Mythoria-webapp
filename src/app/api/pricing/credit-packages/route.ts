@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { creditPackagesService } from '@/db/services';
 
 export async function GET() {
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true')
+    return Response.json(
+      { error: 'legacy_endpoint_retired', balance: '/api/direct-payments/balance' },
+      { status: 410 },
+    );
   try {
     const packages = await creditPackagesService.getActiveCreditPackages();
 

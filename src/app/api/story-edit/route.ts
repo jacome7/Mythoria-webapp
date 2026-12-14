@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { getEnvironmentConfig } from '@/config/environment';
-import { authorService, aiEditService, chapterService, storyService } from '@/db/services';
+import { authorService, aiEditService, chapterService } from '@/db/services';
+import { AccessDeniedError, ensureStoryIdAccess } from '@/lib/authorization';
 import { sgwFetch } from '@/lib/sgw-client';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
+import { isDirectPaymentsEnabled } from '@/lib/direct-payments';
+import { startDirectEditJob } from '@/lib/direct-edit-jobs';
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,14 +30,6 @@ export async function POST(request: NextRequest) {
     if (!storyId) {
       return NextResponse.json({ success: false, error: 'Story ID is required' }, { status: 400 });
     }
-    const story = await storyService.getStoryById(storyId);
-    if (hasPremiumBookMarker(story?.features)) {
-      return NextResponse.json(
-        { success: false, error: 'incompatible_book_features' },
-        { status: 422 },
-      );
-    }
-
     if (!userRequest || typeof userRequest !== 'string') {
       return NextResponse.json(
         { success: false, error: 'User request is required' },
@@ -54,6 +49,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Scope must be "chapter" or "story"' },
         { status: 400 },
+      );
+    }
+
+    if (isDirectPaymentsEnabled()) {
+      return await startDirectEditJob(
+        request,
+        {
+          ...body,
+          scope: scope ?? (chapterNumber ? 'chapter' : 'story'),
+        },
+        'text_edit',
+      );
+    }
+
+    const story = await ensureStoryIdAccess(storyId, author.authorId, 'edit');
+    if (hasPremiumBookMarker(story.features)) {
+      return NextResponse.json(
+        { success: false, error: 'incompatible_book_features' },
+        { status: 422 },
       );
     }
 
@@ -245,6 +259,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(workflowData, { status: workflowResponse.status });
     }
   } catch (error) {
+    if (error instanceof AccessDeniedError) {
+      return NextResponse.json({ success: false, error: 'Story not found' }, { status: 404 });
+    }
     console.error('Error in story edit API:', error);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
   }

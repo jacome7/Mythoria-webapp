@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import WizardActionBar from './WizardActionBar';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
@@ -13,7 +13,7 @@ interface StepNavigationProps {
   onNext?: () => void | Promise<void> | Promise<boolean>;
   onPrev?: () => void;
   nextDisabled?: boolean;
-  nextLabel?: string;
+  nextLabel?: ReactNode;
   prevLabel?: string;
   busy?: boolean;
   inline?: boolean;

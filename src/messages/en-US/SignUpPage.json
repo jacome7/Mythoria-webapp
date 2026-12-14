@@ -9,6 +9,9 @@
       "character": "👤 Unique character creation",
       "quality": "📖 Published-book quality",
       "creativity": "🚀 Unlimited creativity"
-    }
+    },
+    "requiredChoice": "Please check this box to continue.",
+    "editEmail": "Edit email address",
+    "verificationCode": "Enter the verification code sent to your email."
   }
 }

@@ -162,12 +162,12 @@ export default function ReadingToolbar({
           <div className="border-t border-base-300 py-3">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Font Size Control */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Type className="w-4 h-4 text-base-content/70" />
                 <span className="text-sm font-medium min-w-fit">
                   {tReadingToolbar('controls.fontSize')}
                 </span>
-                <div className="flex items-center gap-2 flex-1">
+                <div className="flex min-w-0 flex-[1_1_11.5rem] items-center gap-2 max-[400px]:basis-full">
                   <button
                     onClick={() => adjustValue('fontSize', -10)}
                     className="btn btn-ghost btn-xs"
@@ -176,7 +176,7 @@ export default function ReadingToolbar({
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <div className="flex-1 mx-2">
+                  <div className="mx-2 min-w-0 flex-1">
                     <input
                       type="range"
                       min="50"
@@ -200,12 +200,12 @@ export default function ReadingToolbar({
                 </div>
               </div>
               {/* Line Height Control */}{' '}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <AlignJustify className="w-4 h-4 text-base-content/70" />
                 <span className="text-sm font-medium min-w-fit">
                   {tReadingToolbar('controls.lineHeight')}
                 </span>
-                <div className="flex items-center gap-2 flex-1">
+                <div className="flex min-w-0 flex-[1_1_11.5rem] items-center gap-2 max-[400px]:basis-full">
                   <button
                     onClick={() => adjustValue('lineHeight', -10)}
                     className="btn btn-ghost btn-xs"
@@ -214,7 +214,7 @@ export default function ReadingToolbar({
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <div className="flex-1 mx-2">
+                  <div className="mx-2 min-w-0 flex-1">
                     <input
                       type="range"
                       min="50"
@@ -238,12 +238,12 @@ export default function ReadingToolbar({
                 </div>
               </div>
               {/* Margins Control */}{' '}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Maximize2 className="w-4 h-4 text-base-content/70" />
                 <span className="text-sm font-medium min-w-fit">
                   {tReadingToolbar('controls.margins')}
                 </span>
-                <div className="flex items-center gap-2 flex-1">
+                <div className="flex min-w-0 flex-[1_1_11.5rem] items-center gap-2 max-[400px]:basis-full">
                   <button
                     onClick={() => adjustValue('margins', -10)}
                     className="btn btn-ghost btn-xs"
@@ -252,7 +252,7 @@ export default function ReadingToolbar({
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <div className="flex-1 mx-2">
+                  <div className="mx-2 min-w-0 flex-1">
                     <input
                       type="range"
                       min="50"

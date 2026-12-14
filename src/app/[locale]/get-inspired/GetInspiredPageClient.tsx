@@ -1,14 +1,30 @@
 'use client';
 
 import { useTranslations, useLocale } from 'next-intl';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { normalizeLocale } from '@/utils/locale-utils';
+import { ChevronDown, X } from 'lucide-react';
 import { getAllGraphicalStyles } from '@/types/story-enums';
 import styles from './GetInspiredPage.module.css';
 
-const GRAPHICAL_STYLE_OPTIONS = getAllGraphicalStyles();
+const FILTER_GROUPS = ['targetAudience', 'graphicalStyle', 'storyLanguage'] as const;
+type FilterGroup = (typeof FILTER_GROUPS)[number];
+type Filters = Record<FilterGroup, string[]>;
+
+const FILTER_OPTIONS: Filters = {
+  targetAudience: [
+    'children_0-2',
+    'children_3-6',
+    'children_7-10',
+    'children_11-14',
+    'young_adult_15-17',
+    'adult_18+',
+    'all_ages',
+  ],
+  graphicalStyle: getAllGraphicalStyles(),
+  storyLanguage: ['en-US', 'pt-PT', 'es-ES', 'fr-FR', 'de-DE'],
+};
 
 // StarRating component
 const StarRating = ({ rating, count }: { rating: number | null; count: number | null }) => {
@@ -83,12 +99,6 @@ export interface FeaturedStory {
   ratingCount?: number | null;
 }
 
-interface Filters {
-  targetAudience: string[];
-  graphicalStyle: string[];
-  storyLanguage: string[];
-}
-
 export default function GetInspiredPageClient({
   initialStories,
 }: {
@@ -96,26 +106,15 @@ export default function GetInspiredPageClient({
 }) {
   const locale = useLocale();
   const tGetInspiredPage = useTranslations('GetInspiredPage');
+  const filterId = useId();
   const [featuredStories, setFeaturedStories] = useState<FeaturedStory[]>(initialStories);
-  const [filteredStories, setFilteredStories] = useState<FeaturedStory[]>(initialStories);
   const [loading, setLoading] = useState(initialStories.length === 0);
+  const [openFilter, setOpenFilter] = useState<FilterGroup | null>(null);
   const [filters, setFilters] = useState<Filters>({
     targetAudience: [],
     graphicalStyle: [],
     storyLanguage: [],
   });
-
-  const targetAudienceOptions = [
-    'children_0-2',
-    'children_3-6',
-    'children_7-10',
-    'children_11-14',
-    'young_adult_15-17',
-    'adult_18+',
-    'all_ages',
-  ];
-
-  const storyLanguageOptions = ['en-US', 'pt-PT', 'es-ES', 'fr-FR', 'de-DE'];
 
   const loadFeaturedStories = useCallback(async () => {
     try {
@@ -124,7 +123,6 @@ export default function GetInspiredPageClient({
       if (response.ok) {
         const data = await response.json();
         setFeaturedStories(data.stories || []);
-        setFilteredStories(data.stories || []);
       }
     } catch (error) {
       console.error('Error fetching featured stories:', error);
@@ -137,30 +135,16 @@ export default function GetInspiredPageClient({
     if (initialStories.length === 0) loadFeaturedStories();
   }, [initialStories.length, loadFeaturedStories]);
 
-  // Filter stories based on selected filters
-  useEffect(() => {
-    let filtered = featuredStories;
-
-    if (filters.targetAudience.length > 0) {
-      filtered = filtered.filter(
-        (story) => story.targetAudience && filters.targetAudience.includes(story.targetAudience),
-      );
-    }
-
-    if (filters.graphicalStyle.length > 0) {
-      filtered = filtered.filter(
-        (story) => story.graphicalStyle && filters.graphicalStyle.includes(story.graphicalStyle),
-      );
-    }
-
-    if (filters.storyLanguage.length > 0) {
-      filtered = filtered.filter(
-        (story) => story.storyLanguage && filters.storyLanguage.includes(story.storyLanguage),
-      );
-    }
-
-    setFilteredStories(filtered);
-  }, [featuredStories, filters]);
+  const filteredStories = useMemo(
+    () =>
+      featuredStories.filter((story) =>
+        FILTER_GROUPS.every((group) => {
+          const value = story[group];
+          return filters[group].length === 0 || (value && filters[group].includes(value));
+        }),
+      ),
+    [featuredStories, filters],
+  );
 
   const handleFilterToggle = (filterType: keyof Filters, value: string) => {
     setFilters((prev) => {
@@ -185,217 +169,112 @@ export default function GetInspiredPageClient({
   };
 
   const hasActiveFilters = Object.values(filters).some((filterArray) => filterArray.length > 0);
-  const getStoryHref = (story: FeaturedStory) =>
-    `/${normalizeLocale(story.storyLanguage)}/p/${story.slug}`;
+  const getStoryHref = (story: FeaturedStory) => `/${locale}/p/${story.slug}`;
 
   return (
     <div className="min-h-screen bg-base-100">
       {/* Gallery Section */}
-      <div className="container mx-auto px-4 pt-16 pb-16">
-        <div className="text-center mb-12">
-          <h2 className="text-5xl font-bold text-primary">{tGetInspiredPage('gallery.title')}</h2>
+      <div className="container mx-auto px-4 pt-8 sm:pt-16 pb-16">
+        <div className="text-center mb-6 sm:mb-12">
+          <h1 className="text-3xl sm:text-5xl font-bold text-primary text-balance [overflow-wrap:anywhere]">
+            {tGetInspiredPage('gallery.title')}
+          </h1>
           <p className="text-xl mt-4 text-gray-700">{tGetInspiredPage('gallery.subtitle')}</p>
         </div>
 
         {/* Filter Section */}
-        <div
-          className={`${styles.filterPanel} bg-white rounded-xl shadow-lg p-6 mb-8 max-w-6xl mx-auto`}
-        >
-          <div className="flex items-center justify-between mb-6">
-            <h3 className={`${styles.filterTitle} text-2xl`}>
+        <div className="mx-auto mb-8 max-w-6xl rounded-xl bg-white p-4 shadow-lg sm:p-6">
+          <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-2 sm:mb-6">
+            <h2 className={`${styles.filterTitle} text-2xl`}>
               {tGetInspiredPage('filters.title')}
-            </h3>
+            </h2>
             {hasActiveFilters && (
-              <button onClick={clearAllFilters} className={styles.clearFiltersButton}>
+              <button type="button" onClick={clearAllFilters} className={styles.clearFiltersButton}>
                 {tGetInspiredPage('filters.clearAll')}
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Target Audience Filter */}
-            <div className="dropdown dropdown-bottom relative w-full">
-              <button type="button" tabIndex={0} className={styles.filterTrigger}>
-                <span>{tGetInspiredPage('filters.targetAudience')}</span>
-                <div className="flex items-center gap-2">
-                  {filters.targetAudience.length > 0 && (
-                    <span className={styles.filterCountBadge}>{filters.targetAudience.length}</span>
-                  )}
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-3 md:gap-6">
+            {FILTER_GROUPS.map((group) => {
+              const isOpen = openFilter === group;
+              const triggerId = `${filterId}-${group}`;
+              const optionsId = `${triggerId}-options`;
+              return (
+                <div key={group} className="min-w-0">
+                  <button
+                    id={triggerId}
+                    type="button"
+                    aria-controls={optionsId}
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenFilter(isOpen ? null : group)}
+                    className={styles.filterTrigger}
+                  >
+                    <span>{tGetInspiredPage(`filters.${group}`)}</span>
+                    <span aria-hidden="true" className="flex shrink-0 items-center gap-2">
+                      {filters[group].length > 0 && (
+                        <span className={styles.filterCountBadge}>{filters[group].length}</span>
+                      )}
+                      <ChevronDown className={`size-4 ${isOpen ? 'rotate-180' : ''}`} />
+                    </span>
+                  </button>
+                  <div
+                    id={optionsId}
+                    role="group"
+                    aria-labelledby={triggerId}
+                    hidden={!isOpen}
+                    className={`${styles.filterOptions} mt-2 rounded-lg border p-1`}
+                  >
+                    {FILTER_OPTIONS[group].map((option) => (
+                      <label key={option} className={styles.filterOption}>
+                        <input
+                          type="checkbox"
+                          className="checkbox checkbox-primary checkbox-sm shrink-0"
+                          checked={filters[group].includes(option)}
+                          onChange={() => handleFilterToggle(group, option)}
+                        />
+                        <span>{tGetInspiredPage(`${group}.${option}`)}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </button>
-              <ul
-                tabIndex={0}
-                className={`${styles.dropdownMenu} dropdown-content menu !absolute !left-0 !top-full z-[90] mt-2 max-h-64 w-full overflow-y-auto rounded-lg border p-2 opacity-100`}
-              >
-                {targetAudienceOptions.map((option) => (
-                  <li key={option}>
-                    <label
-                      className={`${styles.filterOption} cursor-pointer label justify-start gap-3`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="checkbox checkbox-primary checkbox-sm"
-                        checked={filters.targetAudience.includes(option)}
-                        onChange={() => handleFilterToggle('targetAudience', option)}
-                      />
-                      <span className="label-text">
-                        {tGetInspiredPage(`targetAudience.${option}`)}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Graphical Style Filter */}
-            <div className="dropdown dropdown-bottom relative w-full">
-              <button type="button" tabIndex={0} className={styles.filterTrigger}>
-                <span>{tGetInspiredPage('filters.graphicalStyle')}</span>
-                <div className="flex items-center gap-2">
-                  {filters.graphicalStyle.length > 0 && (
-                    <span className={styles.filterCountBadge}>{filters.graphicalStyle.length}</span>
-                  )}
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </div>
-              </button>
-              <ul
-                tabIndex={0}
-                className={`${styles.dropdownMenu} dropdown-content menu !absolute !left-0 !top-full z-[90] mt-2 max-h-64 w-full overflow-y-auto rounded-lg border p-2 opacity-100`}
-              >
-                {GRAPHICAL_STYLE_OPTIONS.map((option) => (
-                  <li key={option} className="w-full">
-                    <label
-                      className={`${styles.filterOption} cursor-pointer label justify-start gap-3 w-full`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="checkbox checkbox-primary checkbox-sm"
-                        checked={filters.graphicalStyle.includes(option)}
-                        onChange={() => handleFilterToggle('graphicalStyle', option)}
-                      />
-                      <span className="label-text">
-                        {tGetInspiredPage(`graphicalStyle.${option}`)}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Story Language Filter */}
-            <div className="dropdown dropdown-bottom relative w-full">
-              <button type="button" tabIndex={0} className={styles.filterTrigger}>
-                <span>{tGetInspiredPage('filters.storyLanguage')}</span>
-                <div className="flex items-center gap-2">
-                  {filters.storyLanguage.length > 0 && (
-                    <span className={styles.filterCountBadge}>{filters.storyLanguage.length}</span>
-                  )}
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </div>
-              </button>
-              <ul
-                tabIndex={0}
-                className={`${styles.dropdownMenu} dropdown-content menu !absolute !left-0 !top-full z-[90] mt-2 max-h-64 w-full overflow-y-auto rounded-lg border p-2 opacity-100`}
-              >
-                {storyLanguageOptions.map((option) => (
-                  <li key={option}>
-                    <label
-                      className={`${styles.filterOption} cursor-pointer label justify-start gap-3`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="checkbox checkbox-primary checkbox-sm"
-                        checked={filters.storyLanguage.includes(option)}
-                        onChange={() => handleFilterToggle('storyLanguage', option)}
-                      />
-                      <span className="label-text">
-                        {tGetInspiredPage(`storyLanguage.${option}`)}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
+              );
+            })}
           </div>
 
-          {/* Active Filters Display */}
           {hasActiveFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="flex flex-wrap gap-2">
-                {filters.targetAudience.map((filter) => (
-                  <div key={`ta-${filter}`} className={styles.activeFilterPill}>
-                    {tGetInspiredPage(`targetAudience.${filter}`)}
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-200 pt-4">
+              {FILTER_GROUPS.flatMap((group) =>
+                filters[group].map((filter) => {
+                  const label = tGetInspiredPage(`${group}.${filter}`);
+                  return (
                     <button
-                      onClick={() => handleFilterToggle('targetAudience', filter)}
-                      className={styles.activeFilterRemove}
+                      key={`${group}-${filter}`}
                       type="button"
+                      aria-label={tGetInspiredPage('filters.remove', { label })}
+                      onClick={() => handleFilterToggle(group, filter)}
+                      className={styles.activeFilterPill}
                     >
-                      ✕
+                      <span>{label}</span>
+                      <X aria-hidden="true" className="size-4 shrink-0" />
                     </button>
-                  </div>
-                ))}
-                {filters.graphicalStyle.map((filter) => (
-                  <div key={`gs-${filter}`} className={styles.activeFilterPill}>
-                    {tGetInspiredPage(`graphicalStyle.${filter}`)}
-                    <button
-                      onClick={() => handleFilterToggle('graphicalStyle', filter)}
-                      className={styles.activeFilterRemove}
-                      type="button"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                {filters.storyLanguage.map((filter) => (
-                  <div key={`sl-${filter}`} className={styles.activeFilterPill}>
-                    {tGetInspiredPage(`storyLanguage.${filter}`)}
-                    <button
-                      onClick={() => handleFilterToggle('storyLanguage', filter)}
-                      className={styles.activeFilterRemove}
-                      type="button"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
+                  );
+                }),
+              )}
             </div>
           )}
         </div>
 
-        {/* Results count */}
-        {hasActiveFilters && (
-          <div className="text-center mb-8">
-            <p className="text-sm text-gray-500">
-              {tGetInspiredPage('gallery.filterResults', {
-                count: filteredStories.length,
-                total: featuredStories.length,
-              })}
-            </p>
-          </div>
-        )}
+        <p
+          role="status"
+          className={hasActiveFilters ? 'mb-8 text-center text-sm text-gray-500' : 'sr-only'}
+        >
+          {hasActiveFilters &&
+            tGetInspiredPage('gallery.filterResults', {
+              count: filteredStories.length,
+              total: featuredStories.length,
+            })}
+        </p>
 
         {loading ? (
           /* Loading State */

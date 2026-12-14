@@ -1,7 +1,7 @@
 {
   "StorySteps": {
     "common": {
-      "stepProgress": "Capítulo <current>{currentStep}</current> de {totalSteps}",
+      "stepProgress": "Passo <current>{currentStep}</current> de {totalSteps}",
       "saving": "A guardar..."
     },
     "step1": {
@@ -14,7 +14,7 @@
       "heading": "O Autor",
       "intro": "Bem-vindo, contador de histórias! Antes de mergulharmos na sua aventura mágica, vamos configurar a informação do autor para a sua história. Pode usar o seu próprio nome ou criar um nome de autor personalizado para este conto.",
       "fields": {
-        "authorName": "Nome do Autor(es) *",
+        "authorName": "Nome a apresentar no livro",
         "authorNameHelp": "Quem deve ser creditado como autor desta história?",
         "authorNamePlaceholder": "ex: André e Matilde",
         "dedication": "Mensagem de Dedicatória",
@@ -186,9 +186,9 @@
         "failedToCreateStory": "Falha ao criar história: {errorMessage}. Por favor, tente novamente."
       },
       "loadingModal": {
-        "title": "✨ A Criar a sua História",
-        "message": "Os nossos Oompa Loompas estão a trabalhar arduamente para preparar a sua história! Isto pode demorar um momento...",
-        "pleaseWait": "Por favor, aguarde enquanto fazemos a nossa magia! ✨"
+        "title": "A analisar a sua ideia",
+        "message": "Estamos a identificar as personagens. No passo seguinte, pode alterá-las.",
+        "cost": "Este passo é gratuito."
       },
       "errors": {
         "failedGetUser": "Falha ao obter informação do utilizador.",
@@ -316,9 +316,10 @@
       "orChooseExisting": "Ou escolha das suas personagens existentes:",
       "cancel": "Cancelar",
       "loadingCharacters": "A carregar as suas personagens...",
+      "emptyCharacters": "Ainda não há personagens nesta história.",
       "continuing": "A continuar...",
       "progress": {
-        "stepLabel": "Capítulo {currentStep} de {totalSteps}"
+        "stepLabel": "Passo {currentStep} de {totalSteps}"
       },
       "navigation": {
         "backToMyStories": "Voltar às minhas Histórias"
@@ -338,14 +339,14 @@
       "intro": "Vamos agora definir os elementos centrais da sua história. Fale-nos do mundo que quer criar, para quem escreve e como imagina a aparência da sua história.",
       "templateIntro": "Reveja os detalhes da sua história e ajuste o que quiser antes de continuar.",
       "fields": {
-        "title": "Título do Livro *",
+        "title": "Título do livro",
         "titleHelp": "Escolha um título cativante para a sua história",
         "place": "Cenário/Local",
         "placeHelp": "Onde decorre a sua história? (real ou imaginário)",
         "audience": "Público-Alvo",
         "audienceHelp": "Para quem é escrita esta história?",
-        "novelStyle": "Estilo do Romance",
-        "novelStyleHelp": "Que género/estilo deve ter a sua história?",
+        "novelStyle": "Género da história",
+        "novelStyleHelp": "Escolha o género que melhor se adapta à sua história.",
         "graphicStyle": "Estilo Gráfico",
         "graphicStyleHelp": "Escolha o estilo artístico das ilustrações da sua história",
         "literaryPersona": "Persona Narrativa",
@@ -363,7 +364,7 @@
       },
       "placeholders": {
         "selectAudience": "Selecionar público-alvo...",
-        "selectNovelStyle": "Selecionar estilo de romance...",
+        "selectNovelStyle": "Selecione um género...",
         "selectGraphicStyle": "Selecionar estilo gráfico...",
         "selectLiteraryPersona": "Selecionar persona literária...",
         "imageInstructions": "Descreva como gostaria que as personagens aparentassem, elementos visuais específicos, cores ou detalhes artísticos para as imagens da sua história...",
@@ -376,19 +377,19 @@
         "placeholder": "Selecionar persona literária...",
         "sampleLabel": "Exemplo de estilo",
         "metaLabels": {
-          "pov": "POV",
+          "pov": "Ponto de vista",
           "tone": "Tom",
           "rhythm": "Ritmo",
           "vocabulary": "Vocabulário"
         },
         "metaInfo": {
           "title": "Como ler estes selos",
-          "description": "POV, Tom, Ritmo e Vocabulário descrevem como o narrador fala. Usa-os para escolher a voz que encaixa na tua cena.",
+          "description": "O ponto de vista, o tom, o ritmo e o vocabulário ajudam a perceber como a história é contada. Use-os para escolher a voz que melhor se adapta à sua história.",
           "trigger": "O que isto significa?",
           "items": {
             "pov": {
-              "label": "POV (Ponto de Vista)",
-              "description": "Quem conta a história. 1ª = eu, 2ª = tu, 3ª-limitada = olhos de uma personagem, 3ª-omnisciente = todos."
+              "label": "Ponto de vista",
+              "description": "Define quem conta a história. Na primeira pessoa, ouvimos o «eu». Na segunda, o narrador dirige-se ao leitor. Na terceira pessoa limitada, acompanhamos uma personagem. Na terceira pessoa omnisciente, o narrador conhece todas as personagens."
             },
             "tone": {
               "label": "Tom",
@@ -533,12 +534,12 @@
         "altText": "Amostra de {style}"
       },
       "progress": {
-        "stepLabel": "Capítulo {currentStep} de {totalSteps}"
+        "stepLabel": "Passo {currentStep} de {totalSteps}"
       },
       "errors": {
         "titleRequired": "O título é obrigatório antes de prosseguir para o próximo passo.",
         "audienceRequired": "O público-alvo é obrigatório antes de prosseguir para o próximo passo.",
-        "novelStyleRequired": "O estilo do romance é obrigatório antes de prosseguir para o próximo passo. Por favor, abra a secção \"Estilo e Cenário\".",
+        "novelStyleRequired": "Abra a secção «Estilo e Cenário» e escolha o género da história para continuar.",
         "graphicStyleRequired": "O estilo gráfico é obrigatório antes de prosseguir para o próximo passo. Por favor, abra a secção \"Estilo e Cenário\".",
         "noStoryFound": "Nenhuma história encontrada. Por favor, comece pelo passo 1.",
         "saveFailed": "Falha ao guardar detalhes da história",
@@ -572,7 +573,7 @@
       "startingGeneration": "A Iniciar Geração da História...",
       "generateMyStory": "🚀 Gerar",
       "storyDataNotAvailable": "Dados da história não disponíveis. Tente novamente.",
-      "stepProgress": "Capítulo {currentStep} de {totalSteps}",
+      "stepProgress": "Passo {currentStep} de {totalSteps}",
       "confirmation": {
         "back": "Voltar",
         "title": "Pronto para criar a sua história?",

@@ -101,6 +101,7 @@
       "unavailable": "La livraison plus rapide est indisponible pour cette commande."
     },
     "timing": {
+      "cancellationRequested": "Votre commande est en pause pendant l’examen de votre demande d’annulation.",
       "title": "Les prochaines étapes",
       "review": "Avant l’impression",
       "reviewPending": "Dès que l’aperçu de la couverture et des pages intérieures sera prêt, nous te l’enverrons par e-mail.",
@@ -127,6 +128,29 @@
       }
     },
     "orders": {
+      "payment": {
+        "total": "Total payé",
+        "credits": "{count, plural, one {# crédit} other {# crédits}}",
+        "refund": "Remboursement",
+        "creditsReturned": "{count, plural, one {# crédit recrédité sur votre solde.} other {# crédits recrédités sur votre solde.}}",
+        "walletReturned": "{amount} ont été ajoutés à votre solde Mythoria.",
+        "externalReturned": "{amount} ont été remboursés sur votre moyen de paiement initial.",
+        "pending": "Votre remboursement est en attente.",
+        "review": "Notre équipe examine le remboursement restant."
+      },
+      "support": {
+        "title": "Aide avec votre commande",
+        "contact": "Contacter l’assistance",
+        "address": "Demander un changement d’adresse",
+        "requestCancellation": "Demander l’annulation",
+        "confirmMessage": "Nous allons mettre votre commande en pause et examiner votre demande. Nous vous enverrons un e-mail une fois la commande annulée.",
+        "sendRequest": "Envoyer la demande d’annulation",
+        "goBack": "Retour",
+        "requestSent": "Votre demande d’annulation a été envoyée.",
+        "requestFailed": "Nous n’avons pas pu envoyer votre demande. Réessayez ou contactez l’assistance.",
+        "subject": "Commande d’impression nº {reference}",
+        "addressSubject": "Changement d’adresse pour la commande nº {reference}"
+      },
       "review": {
         "approve": "Valider dès maintenant",
         "report": "Demander une correction",
@@ -184,6 +208,7 @@
         "hardcover": "Relié"
       },
       "status": {
+        "cancellation_requested": "Annulation demandée",
         "received": "Commande reçue",
         "preparing": "Préparation de ton livre",
         "proof_ready": "Aperçu prêt",

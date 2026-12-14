@@ -1,5 +1,6 @@
 'use client';
 
+import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
 import ModalPortal from '@/components/ModalPortal';
 import { useState, useEffect, useCallback } from 'react';
 import { AlertCircle, Edit3, X, Zap } from 'lucide-react';
@@ -7,6 +8,8 @@ import { useTranslations } from 'next-intl';
 import CreditConfirmationModal from './CreditConfirmationModal';
 import JobProgressModal from './JobProgressModal';
 import { createTextEditJob } from '@/utils/async-job-api';
+import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
+import { DirectEditPrice, useEditPurchase } from './direct-payments/DirectEditPrice';
 
 interface Chapter {
   id: string;
@@ -52,6 +55,8 @@ export default function AITextStoryEditor({
   onRevertUpdate,
 }: AITextStoryEditorProps) {
   const tAITextStoryEditor = useTranslations('AITextStoryEditor');
+  const tDirect = useTranslations('DirectPayments');
+  const directPayments = useDirectPayments();
   const [editScope, setEditScope] = useState<EditScope>(currentChapter ? 'chapter' : 'story');
   const [selectedChapter, setSelectedChapter] = useState<number | null>(
     currentChapter ? currentChapter.chapterNumber : null,
@@ -59,6 +64,11 @@ export default function AITextStoryEditor({
   const [userRequest, setUserRequest] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editPurchase = useEditPurchase(
+    directPayments && isOpen,
+    'text_edits',
+    editScope === 'story' ? chapters.length : 1,
+  );
 
   // Credit confirmation state
   const [showCreditConfirmation, setShowCreditConfirmation] = useState(false);
@@ -159,15 +169,28 @@ export default function AITextStoryEditor({
 
   // Check credits automatically when scope changes
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !directPayments) {
       checkEditCredits();
     }
-  }, [isOpen, editScope, story.storyId, selectedChapter, checkEditCredits]);
+  }, [directPayments, isOpen, editScope, story.storyId, selectedChapter, checkEditCredits]);
 
   // Handle text edit
   const handleTextEdit = async () => {
     if (!userRequest.trim()) {
       setError(tAITextStoryEditor('errors.enterRequest'));
+      return;
+    }
+
+    if (directPayments) {
+      if (editPurchase.packs > 0) {
+        await editPurchase.checkout.purchase({
+          kind: 'text_edit',
+          storyId: story.storyId,
+          body: textEditParams(),
+        });
+      } else {
+        await performTextEdit();
+      }
       return;
     }
 
@@ -186,30 +209,20 @@ export default function AITextStoryEditor({
     await performTextEdit();
   };
 
+  const textEditParams = () => ({
+    storyId: story.storyId,
+    userRequest: userRequest.trim(),
+    scope: editScope,
+    ...(editScope === 'chapter' && selectedChapter ? { chapterNumber: selectedChapter } : {}),
+  });
+
   const performTextEdit = async () => {
     setIsLoading(true);
     setError(null);
 
     try {
-      // Prepare job parameters
-      const jobParams: {
-        storyId: string;
-        userRequest: string;
-        scope: 'chapter' | 'story';
-        chapterNumber?: number;
-      } = {
-        storyId: story.storyId,
-        userRequest: userRequest.trim(),
-        scope: editScope,
-      };
-
-      // Add chapter number only if editing a specific chapter
-      if (editScope === 'chapter' && selectedChapter) {
-        jobParams.chapterNumber = selectedChapter;
-      }
-
       // Create async job
-      const jobResponse = await createTextEditJob(jobParams);
+      const jobResponse = await createTextEditJob(textEditParams());
       console.log('🚀 Text edit job created:', jobResponse);
 
       if (jobResponse.success && jobResponse.jobId) {
@@ -224,6 +237,7 @@ export default function AITextStoryEditor({
       console.error('Error creating text edit job:', error);
       setError(error instanceof Error ? error.message : tAITextStoryEditor('errors.failedToEdit'));
       setIsLoading(false);
+      if (directPayments) editPurchase.refresh();
     }
   };
 
@@ -387,7 +401,7 @@ export default function AITextStoryEditor({
               </div>
 
               {/* Full Story Edit Explanation */}
-              {editScope === 'story' && (
+              {!directPayments && editScope === 'story' && (
                 <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
                   <div className="flex items-center space-x-2 mb-2">
                     <Edit3 className="w-4 h-4 text-gray-600" />
@@ -406,74 +420,78 @@ export default function AITextStoryEditor({
               )}
 
               {/* Cost Estimation */}
-              {creditInfo && (
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <div className="flex items-center space-x-2 mb-2">
-                    <AlertCircle className="w-4 h-4 text-blue-600" />
-                    <span className="text-sm font-medium text-blue-900">
-                      {tAITextStoryEditor('costEstimation.title')}
-                    </span>
-                  </div>
-                  <div className="text-sm text-blue-800">
-                    {editScope === 'story' ? (
-                      // Full story edit cost info
-                      <>
-                        <p className="mb-1">{creditInfo.message}</p>
-                        {creditInfo.freeEdits && creditInfo.freeEdits > 0 && (
-                          <p className="text-blue-600">
-                            {tAITextStoryEditor('costEstimation.freeChapterEdits', {
-                              count: creditInfo.freeEdits,
-                            })}
-                          </p>
-                        )}
-                        {creditInfo.paidEdits && creditInfo.paidEdits > 0 && (
-                          <p className="text-blue-600">
-                            {tAITextStoryEditor('costEstimation.paidChapterEdits', {
-                              count: creditInfo.paidEdits,
-                            })}
-                          </p>
-                        )}
-                        <p className="text-blue-600">
-                          {tAITextStoryEditor('costEstimation.currentBalance', {
-                            credits: creditInfo.currentBalance,
-                          })}
-                        </p>
-                      </>
-                    ) : (
-                      // Single chapter edit cost info
-                      <>
-                        <p className="mb-1">
-                          {creditInfo.isFree
-                            ? tAITextStoryEditor('costEstimation.freeEdit')
-                            : tAITextStoryEditor('costEstimation.costEdit', {
-                                credits: creditInfo.requiredCredits,
-                                plural: creditInfo.requiredCredits === 1 ? '' : 's',
+              {directPayments ? (
+                <DirectEditPrice offer={editPurchase} />
+              ) : (
+                creditInfo && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <div className="flex items-center space-x-2 mb-2">
+                      <AlertCircle className="w-4 h-4 text-blue-600" />
+                      <span className="text-sm font-medium text-blue-900">
+                        {tAITextStoryEditor('costEstimation.title')}
+                      </span>
+                    </div>
+                    <div className="text-sm text-blue-800">
+                      {editScope === 'story' ? (
+                        // Full story edit cost info
+                        <>
+                          <p className="mb-1">{creditInfo.message}</p>
+                          {creditInfo.freeEdits && creditInfo.freeEdits > 0 && (
+                            <p className="text-blue-600">
+                              {tAITextStoryEditor('costEstimation.freeChapterEdits', {
+                                count: creditInfo.freeEdits,
                               })}
-                        </p>
-                        <p className="text-blue-600">
-                          {tAITextStoryEditor('costEstimation.currentBalance', {
-                            credits: creditInfo.currentBalance,
-                          })}
-                        </p>
-                        {!creditInfo.isFree && (
+                            </p>
+                          )}
+                          {creditInfo.paidEdits && creditInfo.paidEdits > 0 && (
+                            <p className="text-blue-600">
+                              {tAITextStoryEditor('costEstimation.paidChapterEdits', {
+                                count: creditInfo.paidEdits,
+                              })}
+                            </p>
+                          )}
                           <p className="text-blue-600">
-                            {tAITextStoryEditor('costEstimation.editCount', {
-                              count: creditInfo.editCount,
-                              threshold: creditInfo.nextThreshold,
+                            {tAITextStoryEditor('costEstimation.currentBalance', {
+                              credits: creditInfo.currentBalance,
                             })}
                           </p>
-                        )}
-                        {creditInfo.message && (
-                          <p className="text-blue-600 mt-1">
-                            {tAITextStoryEditor('costEstimation.message', {
-                              message: creditInfo.message,
+                        </>
+                      ) : (
+                        // Single chapter edit cost info
+                        <>
+                          <p className="mb-1">
+                            {creditInfo.isFree
+                              ? tAITextStoryEditor('costEstimation.freeEdit')
+                              : tAITextStoryEditor('costEstimation.costEdit', {
+                                  credits: creditInfo.requiredCredits,
+                                  plural: creditInfo.requiredCredits === 1 ? '' : 's',
+                                })}
+                          </p>
+                          <p className="text-blue-600">
+                            {tAITextStoryEditor('costEstimation.currentBalance', {
+                              credits: creditInfo.currentBalance,
                             })}
                           </p>
-                        )}
-                      </>
-                    )}
+                          {!creditInfo.isFree && (
+                            <p className="text-blue-600">
+                              {tAITextStoryEditor('costEstimation.editCount', {
+                                count: creditInfo.editCount,
+                                threshold: creditInfo.nextThreshold,
+                              })}
+                            </p>
+                          )}
+                          {creditInfo.message && (
+                            <p className="text-blue-600 mt-1">
+                              {tAITextStoryEditor('costEstimation.message', {
+                                message: creditInfo.message,
+                              })}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )
               )}
 
               {/* Error Display */}
@@ -496,7 +514,9 @@ export default function AITextStoryEditor({
                 </button>
                 <button
                   onClick={handleTextEdit}
-                  disabled={isLoading || !userRequest.trim()}
+                  disabled={
+                    isLoading || !userRequest.trim() || (directPayments && !editPurchase.ready)
+                  }
                   className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center space-x-2 transition-colors"
                 >
                   {isLoading ? (
@@ -507,7 +527,16 @@ export default function AITextStoryEditor({
                   ) : (
                     <>
                       <Zap className="w-4 h-4" />
-                      <span>{tAITextStoryEditor('editButton')}</span>
+                      <span>
+                        {directPayments && editPurchase.packs > 0 ? (
+                          <CheckoutActionLabel
+                            quote={editPurchase.checkout.quote}
+                            fallback={tDirect('addEditsAndContinue')}
+                          />
+                        ) : (
+                          tAITextStoryEditor('editButton')
+                        )}
+                      </span>
                     </>
                   )}
                 </button>

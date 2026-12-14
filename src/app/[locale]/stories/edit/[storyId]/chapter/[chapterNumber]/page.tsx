@@ -38,6 +38,10 @@ interface ApiResponse {
   chapters: ApiChapter[];
 }
 
+interface ChapterResponse {
+  chapter: ApiChapter;
+}
+
 export default function EditChapterPage() {
   const params = useParams<{
     storyId?: string;
@@ -62,6 +66,11 @@ export default function EditChapterPage() {
   const [storyData, setStoryData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadingVersion, setLoadingVersion] = useState(false);
+  const [historicalVersion, setHistoricalVersion] = useState<{
+    storyId: string;
+    chapter: ApiChapter;
+  } | null>(null);
   const [showAITextEditor, setShowAITextEditor] = useState(false);
   const [showAIImageEditor, setShowAIImageEditor] = useState(false);
   const [selectedImageData, setSelectedImageData] = useState<{
@@ -76,6 +85,14 @@ export default function EditChapterPage() {
 
   // Calculate current chapter data
   const currentChapterData = storyData?.chapters.find((c) => c.chapterNumber === chapterNumber);
+  const historicalChapter =
+    historicalVersion?.storyId === storyId &&
+    historicalVersion.chapter.chapterNumber === chapterNumber
+      ? historicalVersion.chapter
+      : null;
+  const isVersionNavigationBusy =
+    loading || saving || loadingVersion || showAITextEditor || showAIImageEditor;
+  const chapterEditUrl = `/api/stories/${storyId}/chapters/${chapterNumber}/edit`;
 
   // Load story data
   const loadStoryData = useCallback(async () => {
@@ -83,7 +100,7 @@ export default function EditChapterPage() {
 
     try {
       setLoading(true);
-      const response = await fetch(`/api/stories/${storyId}/edit`);
+      const response = await fetch(`/api/stories/${storyId}/edit`, { cache: 'no-store' });
       if (response.status === 422) {
         router.replace(`/${locale}/stories/read/${storyId}`);
         return;
@@ -114,12 +131,12 @@ export default function EditChapterPage() {
 
   // Save chapter content and create new version
   const saveChapterContent = async (content: string, title: string) => {
-    if (!storyData || saving) return;
+    if (!currentChapterData || historicalChapter || isVersionNavigationBusy) return;
 
     try {
       setSaving(true);
 
-      const response = await fetch(`/api/stories/${storyId}/chapters/${chapterNumber}/edit`, {
+      const response = await fetch(chapterEditUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -127,9 +144,9 @@ export default function EditChapterPage() {
         body: JSON.stringify({
           title: title || `Chapter ${chapterNumber}`,
           htmlContent: content,
-          imageUri: currentChapterData?.imageUri || null,
-          imageThumbnailUri: currentChapterData?.imageThumbnailUri || null,
-          audioUri: currentChapterData?.audioUri || null,
+          imageUri: currentChapterData.imageUri || null,
+          imageThumbnailUri: currentChapterData.imageThumbnailUri || null,
+          audioUri: currentChapterData.audioUri || null,
         }),
       });
 
@@ -137,21 +154,14 @@ export default function EditChapterPage() {
         throw new Error('Failed to save chapter');
       }
 
-      const result = await response.json();
+      const { chapter: savedChapter }: ChapterResponse = await response.json();
 
       // Update local state with new version
       setStoryData((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.story.storyId !== storyId) return prev;
 
         const updatedChapters = prev.chapters.map((chapter) =>
-          chapter.chapterNumber === chapterNumber
-            ? {
-                ...chapter,
-                htmlContent: content,
-                title: title,
-                version: result.chapter.version,
-              }
-            : chapter,
+          chapter.chapterNumber === chapterNumber ? savedChapter : chapter,
         );
 
         return { ...prev, chapters: updatedChapters };
@@ -159,7 +169,7 @@ export default function EditChapterPage() {
 
       addToast(
         tStoryInfoEditor('messages.chapterSavedWithVersion', {
-          version: result.chapter.version,
+          version: savedChapter.version,
         }),
         'success',
       );
@@ -171,106 +181,33 @@ export default function EditChapterPage() {
     }
   };
 
-  // Undo: revert to previous version
-  const undoChapter = async () => {
-    if (!storyData || !currentChapterData) return;
+  const navigateChapterVersions = async (direction: 'previous' | 'next') => {
+    if (!currentChapterData || isVersionNavigationBusy) return;
+    const displayedChapter = historicalChapter ?? currentChapterData;
 
-    if (currentChapterData.version <= 1) {
-      addToast(tStoryInfoEditor('messages.noPreviousVersion'), 'warning');
-      return;
-    }
-
+    setLoadingVersion(true);
     try {
-      const response = await fetch(`/api/stories/${storyId}/chapters/${chapterNumber}/edit`, {
+      const response = await fetch(chapterEditUrl, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ version: currentChapterData.version - 1 }),
+        body: JSON.stringify({ version: displayedChapter.version, direction }),
       });
 
       if (!response.ok) {
-        throw new Error('Failed to undo chapter');
+        throw new Error('Failed to load chapter version');
       }
 
-      const result = await response.json();
-
-      // Update local state
-      setStoryData((prev) => {
-        if (!prev) return prev;
-
-        const updatedChapters = prev.chapters.map((chapter) =>
-          chapter.chapterNumber === chapterNumber
-            ? {
-                ...chapter,
-                htmlContent: result.chapter.htmlContent,
-                title: result.chapter.title,
-                version: result.chapter.version,
-              }
-            : chapter,
-        );
-
-        return { ...prev, chapters: updatedChapters };
-      });
-
-      addToast(
-        tStoryInfoEditor('messages.revertedToVersion', {
-          version: result.chapter.version,
-        }),
-        'success',
+      const { chapter }: ChapterResponse = await response.json();
+      setHistoricalVersion(
+        chapter.version < currentChapterData.version ? { storyId, chapter } : null,
       );
     } catch (error) {
-      console.error('Error undoing chapter:', error);
-      addToast(tStoryInfoEditor('messages.failedToUndoChapter'), 'error');
-    }
-  };
-
-  // Redo: advance to next version (if exists)
-  const redoChapter = async () => {
-    if (!storyData || !currentChapterData) return;
-
-    try {
-      const response = await fetch(`/api/stories/${storyId}/chapters/${chapterNumber}/edit`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ version: currentChapterData.version + 1 }),
-      });
-
-      if (!response.ok) {
-        // Silently fail if no newer version exists
-        return;
-      }
-
-      const result = await response.json();
-
-      // Update local state
-      setStoryData((prev) => {
-        if (!prev) return prev;
-
-        const updatedChapters = prev.chapters.map((chapter) =>
-          chapter.chapterNumber === chapterNumber
-            ? {
-                ...chapter,
-                htmlContent: result.chapter.htmlContent,
-                title: result.chapter.title,
-                version: result.chapter.version,
-              }
-            : chapter,
-        );
-
-        return { ...prev, chapters: updatedChapters };
-      });
-
-      addToast(
-        tStoryInfoEditor('messages.advancedToVersion', {
-          version: result.chapter.version,
-        }),
-        'success',
-      );
-    } catch (error) {
-      console.error('Error redoing chapter:', error);
+      console.error('Error loading chapter version:', error);
+      addToast(tEditor('failedToLoadChapterVersion'), 'error');
+    } finally {
+      setLoadingVersion(false);
     }
   };
 
@@ -291,22 +228,8 @@ export default function EditChapterPage() {
     }
   };
 
-  // Handle content changes
-  const handleContentChange = () => {
-    // Chapter editor handles its own state
-  };
-
-  // Handle title changes
-  const handleTitleChange = () => {
-    // Chapter editor handles its own state
-  };
-
-  // Handle AI edit
-
   // Handle AI edit success
   const handleAIEditSuccess = async (updatedData: Record<string, unknown>) => {
-    console.log('AI Edit Success - Updated Data:', updatedData);
-
     // Handle full story edit - redirect to main story page
     if (updatedData.scope === 'story') {
       const storyEditData = updatedData as {
@@ -348,32 +271,13 @@ export default function EditChapterPage() {
       return;
     }
 
-    // Handle single chapter edit
-    if (updatedData.updatedHtml && typeof updatedData.updatedHtml === 'string') {
-      // Update the specific chapter content immediately
-      setStoryData((prev) => {
-        if (!prev) return prev;
-
-        const updatedChapters = prev.chapters.map((chapter) =>
-          chapter.chapterNumber === chapterNumber
-            ? {
-                ...chapter,
-                htmlContent: updatedData.updatedHtml as string,
-                // Increment version to trigger re-render
-                version: chapter.version + 1,
-              }
-            : chapter,
-        );
-
-        return { ...prev, chapters: updatedChapters };
-      });
-
-      addToast(tStoryInfoEditor('messages.chapterUpdatedSuccessfully'), 'success');
-    } else {
-      // Fallback: reload story data to get the latest changes
-      await loadStoryData();
-      addToast(tStoryInfoEditor('messages.contentUpdatedSuccessfully'), 'success');
-    }
+    await loadStoryData();
+    addToast(
+      typeof updatedData.updatedHtml === 'string'
+        ? tStoryInfoEditor('messages.chapterUpdatedSuccessfully')
+        : tStoryInfoEditor('messages.contentUpdatedSuccessfully'),
+      'success',
+    );
   };
 
   // Handle AI edit optimistic update
@@ -443,15 +347,18 @@ export default function EditChapterPage() {
     );
   }
 
-  const canUndo = currentChapterData && currentChapterData.version > 1;
-  const canRedo = currentChapterData && currentChapterData.hasNextVersion;
+  const canViewPrevious = historicalChapter?.hasPreviousVersion ?? currentChapterData.version > 1;
 
   return (
     <div className="min-h-screen bg-base-100">
       {/* Header */}
       <div className="relative z-40 overflow-visible bg-base-200 border-b border-base-300 px-3 py-2.5 sm:px-4 sm:py-3">
         <div className="mx-auto grid max-w-7xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-3">
-          <button onClick={handleGoBack} className="btn btn-ghost btn-sm justify-self-start">
+          <button
+            aria-label={tActions('goBack')}
+            onClick={handleGoBack}
+            className="btn btn-ghost btn-sm justify-self-start"
+          >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline ml-2">{tActions('goBack')}</span>
           </button>
@@ -473,18 +380,20 @@ export default function EditChapterPage() {
 
             {/* Version Control */}
             <button
-              onClick={undoChapter}
-              disabled={!canUndo}
+              onClick={() => navigateChapterVersions('previous')}
+              disabled={!canViewPrevious || isVersionNavigationBusy}
               className="btn btn-outline btn-sm"
+              aria-label={tEditor('undoPreviousVersion')}
               title={tEditor('undoPreviousVersion')}
             >
               <RotateCcw className="w-4 h-4" />
             </button>
 
             <button
-              onClick={redoChapter}
-              disabled={!canRedo}
+              onClick={() => navigateChapterVersions('next')}
+              disabled={!historicalChapter || isVersionNavigationBusy}
               className="btn btn-outline btn-sm"
+              aria-label={tEditor('redoNextVersion')}
               title={tEditor('redoNextVersion')}
             >
               <RotateCw className="w-4 h-4" />
@@ -496,22 +405,51 @@ export default function EditChapterPage() {
       {/* Main Content */}
       <div className="md:max-w-7xl md:mx-auto md:p-4">
         <div className="space-y-6 md:space-y-6">
+          {historicalChapter && (
+            <>
+              <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200 p-3 md:mx-0 md:mt-0">
+                <p role="status" className="text-sm font-medium">
+                  {tEditor('viewingPreviousVersion', { version: historicalChapter.version })}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  disabled={isVersionNavigationBusy}
+                  onClick={() => setHistoricalVersion(null)}
+                >
+                  {tEditor('backToLatestVersion')}
+                </button>
+              </div>
+              <ChapterEditor
+                key={historicalChapter.id}
+                initialContent={historicalChapter.htmlContent}
+                chapterTitle={historicalChapter.title}
+                chapterImageUri={historicalChapter.imageUri}
+                chapterNumber={chapterNumber}
+                readOnly
+              />
+            </>
+          )}
           {/* Chapter Editor */}
-          <ChapterEditor
-            key={`chapter-${chapterNumber}-v${currentChapterData.version}`}
-            initialContent={currentChapterData.htmlContent}
-            chapterTitle={currentChapterData.title}
-            chapterImageUri={currentChapterData.imageUri}
-            chapterNumber={chapterNumber}
-            storyId={storyId}
-            locale={locale}
-            onContentChange={handleContentChange}
-            onTitleChange={handleTitleChange}
-            onSave={saveChapterContent}
-            onAIEdit={() => setShowAITextEditor(true)}
-            onImageEdit={handleImageEdit}
-            isLoading={saving}
-          />
+          <div hidden={Boolean(historicalChapter)}>
+            <ChapterEditor
+              key={currentChapterData.id}
+              initialContent={currentChapterData.htmlContent}
+              chapterTitle={currentChapterData.title}
+              chapterImageUri={currentChapterData.imageUri}
+              chapterNumber={chapterNumber}
+              storyId={storyId}
+              locale={locale}
+              onSave={loadingVersion || loading ? undefined : saveChapterContent}
+              onAIEdit={() => {
+                if (!isVersionNavigationBusy) setShowAITextEditor(true);
+              }}
+              onImageEdit={(imageData) => {
+                if (!isVersionNavigationBusy) handleImageEdit(imageData);
+              }}
+              isLoading={saving}
+            />
+          </div>
         </div>
 
         {/* AI Text Editor Modal */}

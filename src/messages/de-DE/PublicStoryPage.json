@@ -15,7 +15,8 @@
       "orderPrint": "Druck bestellen",
       "listen": "Anhören",
       "print": "Drucken",
-      "downloadPdf": "PDF herunterladen",
+      "signInToDownloadPdf": "Anmelden, um die PDFs herunterzuladen",
+      "downloadPdf": "Druck-PDFs",
       "listenMobile": "Anhören",
       "createOwnStory": "Eigene Geschichte erstellen",
       "orderPrintedBook": "Gedrucktes Buch bestellen"
@@ -74,6 +75,7 @@
     "storyComplete": {
       "enjoyedTitle": "Hat dir diese Geschichte gefallen?",
       "enjoyedDesc": "Bereit, deine eigene magische Geschichte zu erstellen oder eine wunderschöne gedruckte Version dieser Geschichte zu bekommen?"
-    }
+    },
+    "playbackSpeed": "Tempo"
   }
 }

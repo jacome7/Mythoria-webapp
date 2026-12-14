@@ -7,7 +7,8 @@
     "redirecting": "Weiterleitung...",
     "errors": {
       "unableToAccess": "Zugriff auf die geteilte Geschichte nicht möglich",
-      "failedToAccess": "Die geteilte Geschichte konnte nicht aufgerufen werden"
+      "failedToAccess": "Die geteilte Geschichte konnte nicht aufgerufen werden",
+      "linkExpiredOrRevoked": "Dieser Link ist abgelaufen oder wurde widerrufen. Bitte die Person, die die Geschichte geteilt hat, um einen neuen Link."
     },
     "auth": {
       "signInToEdit": "Melde dich an, um an dieser Geschichte mitzuschreiben",

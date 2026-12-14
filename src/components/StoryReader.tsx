@@ -1,9 +1,9 @@
 'use client';
 
 import ModalPortal from '@/components/ModalPortal';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import ReadingToolbar, { ReadingSettings } from './ReadingToolbar';
@@ -40,6 +40,7 @@ interface StoryReaderProps {
   };
   chapters: Chapter[];
   currentChapter?: number;
+  focusChapterHeading?: boolean;
   premiumBook?: PremiumBookReaderData;
   editablePremium?: boolean;
   editingPremium?: boolean;
@@ -59,7 +60,14 @@ export default function StoryReader(props: StoryReaderProps) {
   return <ChapterStoryReader {...props} />;
 }
 
-function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryReaderProps) {
+function ChapterStoryReader({
+  storyId,
+  story,
+  chapters,
+  currentChapter,
+  focusChapterHeading,
+}: StoryReaderProps) {
+  const locale = useLocale();
   const tStoryReader = useTranslations('StoryReader');
   const tActions = useTranslations('Actions');
   const tAltTexts = useTranslations('AltTexts');
@@ -67,6 +75,7 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
   const [readingSettings, setReadingSettings] = useState<ReadingSettings | null>(null);
   const [isContentLoaded, setIsContentLoaded] = useState(false);
   const [showTableOfContents, setShowTableOfContents] = useState(false);
+  const chapterHeadingRef = useRef<HTMLHeadingElement>(null);
 
   // Determine what to show based on current chapter
   const isFirstPage = !currentChapter || currentChapter === 0;
@@ -103,6 +112,10 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (focusChapterHeading && isContentLoaded) chapterHeadingRef.current?.focus();
+  }, [currentChapterData?.chapterNumber, focusChapterHeading, isContentLoaded]);
+
   // Handle reading settings changes
   const handleReadingSettingsChange = (settings: ReadingSettings) => {
     setReadingSettings(settings);
@@ -110,55 +123,9 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
 
   // Navigation functions
   const navigateToChapter = (chapterNumber: number) => {
-    // Helper to build locale-aware base path for a public story
-    const buildPublicStoryBase = () => {
-      if (typeof window === 'undefined') return '';
-      const segments = window.location.pathname.split('/').filter(Boolean);
-      // Patterns: /<locale>/p/<slug>(/...) OR /p/<slug>(/...)
-      let localePrefix = '';
-      let idx = 0;
-      if (segments[idx]?.match(/^[a-z]{2}-[A-Z]{2}$/)) {
-        localePrefix = `/${segments[idx]}`;
-        idx++;
-      }
-      if (segments[idx] !== 'p') return '';
-      const slugSeg = segments[idx + 1];
-      if (!slugSeg) return '';
-      return `${localePrefix}/p/${slugSeg}`;
-    };
-
-    if (chapterNumber === 0) {
-      // Navigate to first page
-      if (window.location.pathname.includes('/p/')) {
-        // Public story navigation (preserve locale if present)
-        const base = buildPublicStoryBase();
-        if (base) {
-          router.push(base);
-        } else {
-          // Fallback to previous logic if parsing fails
-          const slug = window.location.pathname.split('/p/')[1].split('/')[0];
-          router.push(`/p/${slug}`);
-        }
-      } else {
-        // Private story navigation
-        router.push(`/stories/read/${storyId}`);
-      }
-    } else {
-      // Navigate to specific chapter
-      if (window.location.pathname.includes('/p/')) {
-        // Public story navigation (preserve locale if present)
-        const base = buildPublicStoryBase();
-        if (base) {
-          router.push(`${base}/chapter/${chapterNumber}`);
-        } else {
-          const slug = window.location.pathname.split('/p/')[1].split('/')[0];
-          router.push(`/p/${slug}/chapter/${chapterNumber}`);
-        }
-      } else {
-        // Private story navigation
-        router.push(`/stories/read/${storyId}/chapter/${chapterNumber}`);
-      }
-    }
+    const slug = window.location.pathname.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?p\/([^/]+)/)?.[1];
+    const base = slug ? `/${locale}/p/${slug}` : `/${locale}/stories/read/${storyId}`;
+    router.push(chapterNumber === 0 ? base : `${base}/chapter/${chapterNumber}`);
   };
 
   const navigateToNextChapter = () => {
@@ -191,8 +158,8 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
       {/* Responsive Mythoria logo: ensure it never overflows small mobile screens */}
       <div className="mythoria-logo-wrapper w-full flex justify-center px-2 sm:px-0">
         <Image
-          src={logoUrl}
-          alt="Mythoria Logo"
+          src={toAbsoluteImageUrl(logoUrl) ?? logoUrl}
+          alt="Mythoria"
           className="mythoria-logo max-w-full h-auto"
           width={400}
           height={200}
@@ -215,7 +182,7 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
           <div className="mythoria-front-cover">
             <Image
               src={toAbsoluteImageUrl(story.coverUri)!}
-              alt="Book Front Cover"
+              alt={tStoryReader('frontCover')}
               className="mythoria-cover-image"
               width={400}
               height={600}
@@ -293,10 +260,10 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
                   }
                   // Fallback
                   const slug = window.location.pathname.split('/p/')[1].split('/')[0];
-                  router.push(`/p/${slug}/listen`);
+                  router.push(`/${locale}/p/${slug}/listen`);
                 } else {
                   // Private story navigation
-                  router.push(`/stories/listen/${storyId}`);
+                  router.push(`/${locale}/stories/listen/${storyId}`);
                 }
               }}
               className="btn btn-outline btn-primary btn-lg flex items-center gap-2"
@@ -331,7 +298,13 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
     return (
       <div className="story-container">
         <div className="mythoria-chapter" id={`chapter-${currentChapterData.chapterNumber}`}>
-          <h2 className="mythoria-chapter-title">{currentChapterData.title}</h2>
+          <h2
+            ref={chapterHeadingRef}
+            tabIndex={focusChapterHeading ? -1 : undefined}
+            className="mythoria-chapter-title scroll-mt-24"
+          >
+            {currentChapterData.title}
+          </h2>
 
           {/* Chapter Image */}
           {currentChapterData.imageUri && toAbsoluteImageUrl(currentChapterData.imageUri) && (
@@ -356,14 +329,22 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
         <div className="mythoria-page-break"></div>
 
         {/* Navigation Controls */}
-        <div className="flex justify-between items-center py-2 px-4 md:px-2 gap-2">
+        <div className="flex justify-between items-center flex-wrap py-2 px-1 md:px-2 gap-2">
           <div className="flex-shrink-0">
             {(currentChapter && currentChapter > 1) || currentChapter === 1 ? (
               <button
                 onClick={navigateToPreviousChapter}
+                aria-label={
+                  currentChapter === 1
+                    ? tStoryReader('backToStory')
+                    : tStoryReader('chapter', { number: currentChapter - 1 })
+                }
                 className="btn btn-outline btn-sm text-xs md:text-sm"
               >
-                {currentChapter === 1 ? '← Back' : `← Ch. ${currentChapter - 1}`}
+                ←{' '}
+                {currentChapter === 1
+                  ? tStoryReader('back')
+                  : tStoryReader('shortChapter', { number: currentChapter - 1 })}
               </button>
             ) : (
               <div></div>
@@ -372,7 +353,7 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
 
           <div className="text-center flex-shrink-0 min-w-0">
             <span className="text-xs md:text-sm text-base-content/70 whitespace-nowrap">
-              Ch. {currentChapter} of {totalChapters}
+              {tStoryReader('position', { current: currentChapter ?? 0, total: totalChapters })}
             </span>
           </div>
 
@@ -380,9 +361,10 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
             {currentChapter && currentChapter < totalChapters ? (
               <button
                 onClick={navigateToNextChapter}
+                aria-label={tStoryReader('chapter', { number: currentChapter + 1 })}
                 className="btn btn-primary btn-sm text-xs md:text-sm"
               >
-                Ch. {currentChapter + 1} →
+                {tStoryReader('shortChapter', { number: currentChapter + 1 })} →
               </button>
             ) : (
               <div></div>
@@ -470,9 +452,11 @@ function ChapterStoryReader({ storyId, story, chapters, currentChapter }: StoryR
         <div className="w-full px-0 md:px-0 py-0">
           {!isContentLoaded ? (
             // Loading state
-            <div className="flex flex-col items-center justify-center py-16">
-              <div className="loading loading-spinner loading-lg mb-4"></div>
-              <p className="text-lg text-base-content/70">{tStoryReader('preparing')}</p>
+            <div role="status" className="flex flex-col items-center justify-center py-16">
+              <div aria-hidden="true" className="loading loading-spinner loading-lg mb-4"></div>
+              <p className="text-lg text-base-content/70">
+                {tStoryReader(isFirstPage ? 'preparing' : 'loadingChapter')}
+              </p>
             </div>
           ) : (
             // Story content

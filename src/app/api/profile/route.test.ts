@@ -63,3 +63,35 @@ describe('/api/profile experimental preference', () => {
     expect((await result.json()).author.experimentalFeaturesEnabled).toBe(false);
   });
 });
+
+describe('profile field saves', () => {
+  const patch = (data: unknown) => PATCH({ json: async () => data } as NextRequest);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getAuthor.mockResolvedValue(author);
+    returning.mockResolvedValue([author]);
+    clerk.mockResolvedValue({ users: { updateUser: jest.fn() } });
+  });
+  it('rejects a pending update after the account changes', async () => {
+    expect((await patch({ expectedAuthorId: 'b', mobilePhone: '123' })).status).toBe(409);
+    expect(set).not.toHaveBeenCalled();
+  });
+  it.each(['PT12', 'pt abc 123', 'PT1234567890'])(
+    'rejects malformed PT numbers (%s)',
+    async (fiscalNumber) => {
+      const result = await patch({ fiscalNumber });
+      expect(result.status).toBe(400);
+      expect(await result.json()).toMatchObject({ error: 'invalid_pt_fiscal_number' });
+      expect(set).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    [' pt 123 456 789 ', 'PT123456789'],
+    ['BE 123', 'BE 123'],
+    ['', null],
+    [null, null],
+  ])('only updates the requested field (%s)', async (fiscalNumber, expected) => {
+    expect((await patch({ expectedAuthorId: 'a', fiscalNumber })).status).toBe(200);
+    expect(set).toHaveBeenCalledWith({ fiscalNumber: expected });
+  });
+});

@@ -6,6 +6,7 @@
       "graphicalStyle": "Estilo Artístico",
       "storyLanguage": "Idioma",
       "clearAll": "Borrar Filtros",
+      "remove": "Quitar filtro {label}",
       "showingAll": "Mostrando Todas las Historias"
     },
     "targetAudience": {
@@ -46,7 +47,7 @@
       "science_fiction": "Ciencia Ficción",
       "historical": "Histórico",
       "contemporary": "Contemporáneo",
-      "fairy_tale": "Cuento de Hadas",
+      "fairy_tale": "Cuento de hadas",
       "comedy": "Comedia",
       "drama": "Drama",
       "horror": "Terror",

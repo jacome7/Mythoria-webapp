@@ -9,6 +9,7 @@ import { toAbsoluteImageUrl } from '../utils/image-url';
 import CropperModal from './ai-image-editor/Cropper';
 import { useImageEditJob } from './ai-image-editor/useImageEditJob';
 import PremiumEditorDialog from './PremiumEditorDialog';
+import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 
 interface Story {
   storyId: string;
@@ -23,10 +24,11 @@ interface PremiumImageEdit {
   canSubmit: boolean;
   maxLength: number;
   creditLabel?: string;
+  paymentDetails?: ReactNode;
   facingImageUri?: string;
   warning?: string;
   error?: string;
-  applyLabel: string;
+  applyLabel: React.ReactNode;
   busyLabel: string;
   onSubmit: (instructions: string) => Promise<void>;
 }
@@ -86,6 +88,8 @@ export default function AIImageEditor({
   onRevertUpdate,
 }: AIImageEditorProps) {
   const tAIImageEditor = useTranslations('AIImageEditor');
+  const directPayments = useDirectPayments();
+  const tDirect = useTranslations('DirectPayments');
   const tGraphicalStyles = useTranslations('GraphicalStyles');
   const tActions = useTranslations('Actions');
   const [userRequest, setUserRequest] = useState('');
@@ -773,9 +777,12 @@ export default function AIImageEditor({
                         <span className="text-primary">
                           {premiumEdit
                             ? premiumEdit.creditLabel
-                            : tAIImageEditor('helper.editUsesCredit')}
+                            : directPayments
+                              ? tDirect('oneImageEdit')
+                              : tAIImageEditor('helper.editUsesCredit')}
                         </span>
                       </div>
+                      {premiumEdit?.paymentDetails}
                       {premiumEdit?.warning && (
                         <p className="text-sm text-gray-600">{premiumEdit.warning}</p>
                       )}

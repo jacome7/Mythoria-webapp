@@ -6,7 +6,7 @@ import { cookiesFromHeaders } from '@/lib/openai-ads/context';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { db } from '@/db';
 import { stories, shareLinks, storyCollaborators, authors } from '@/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { authorService } from '@/db/services';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { toPremiumBookReaderData } from '@/lib/premium-children-book/reader';
@@ -191,52 +191,23 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
       }
     }
 
-    // Add user as collaborator if they have access and an author ID
     if (currentAuthorId) {
+      const membership = { storyId: link.storyId, userId: currentAuthorId };
+      const target = [storyCollaborators.storyId, storyCollaborators.userId];
       if (link.accessLevel === 'edit') {
-        // Check if user is already a collaborator
-        const existingCollaborator = await db
-          .select()
-          .from(storyCollaborators)
-          .where(
-            and(
-              eq(storyCollaborators.storyId, link.storyId),
-              eq(storyCollaborators.userId, currentAuthorId),
-            ),
-          )
-          .limit(1);
-
-        if (!existingCollaborator.length) {
-          // Add as editor collaborator
-          await db.insert(storyCollaborators).values({
-            storyId: link.storyId,
-            userId: currentAuthorId,
-            role: 'editor',
+        await db
+          .insert(storyCollaborators)
+          .values({ ...membership, role: 'editor' })
+          .onConflictDoUpdate({
+            target,
+            set: { role: 'editor' },
+            setWhere: eq(storyCollaborators.role, 'viewer'),
           });
-          console.log('Added user as editor collaborator:', currentAuthorId);
-        }
-      } else if (link.accessLevel === 'view') {
-        // For view links, add as viewer if not already a collaborator
-        const existingCollaborator = await db
-          .select()
-          .from(storyCollaborators)
-          .where(
-            and(
-              eq(storyCollaborators.storyId, link.storyId),
-              eq(storyCollaborators.userId, currentAuthorId),
-            ),
-          )
-          .limit(1);
-
-        if (!existingCollaborator.length) {
-          // Add as viewer collaborator
-          await db.insert(storyCollaborators).values({
-            storyId: link.storyId,
-            userId: currentAuthorId,
-            role: 'viewer',
-          });
-          console.log('Added user as viewer collaborator:', currentAuthorId);
-        }
+      } else {
+        await db
+          .insert(storyCollaborators)
+          .values({ ...membership, role: 'viewer' })
+          .onConflictDoNothing({ target });
       }
     }
 

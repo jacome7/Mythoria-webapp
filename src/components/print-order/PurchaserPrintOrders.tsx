@@ -41,6 +41,18 @@ function OrderStatus({ status }: { status: Summary['status'] }) {
   );
 }
 
+function formatEuros(locale: string, cents: number) {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(cents / 100);
+}
+
+function OrderPayment({ payment }: { payment: NonNullable<Summary['payment']> }) {
+  const locale = useLocale();
+  const t = useTranslations('PrintOrder.orders');
+  return 'cents' in payment
+    ? formatEuros(locale, payment.cents)
+    : t('payment.credits', { count: payment.credits });
+}
+
 function OrderList({ orders }: { orders: Summary[] }) {
   const locale = useLocale();
   const deliveryLabel = useTranslations('PrintOrder.delivery');
@@ -69,6 +81,11 @@ function OrderList({ orders }: { orders: Summary[] }) {
             <div className="flex flex-wrap justify-between gap-2 text-sm text-base-content/75">
               <span>{t(`product.${order.product}`)}</span>
               {order.deliveryPriority === 'faster' && <span>{deliveryLabel('faster')}</span>}
+              {order.payment && (
+                <span>
+                  {t('payment.total')} <OrderPayment payment={order.payment} />
+                </span>
+              )}
               <time dateTime={order.requestedAt}>
                 {formatDate(order.requestedAt, { locale, dateStyle: 'medium' })}
               </time>
@@ -91,6 +108,85 @@ function DetailCard({ title, children }: { title: string; children: ReactNode })
   );
 }
 
+function OrderSupport({ order, onChanged }: { order: Detail; onChanged: () => void }) {
+  const t = useTranslations('PrintOrder.orders');
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const supportLink = (subject: 'support.subject' | 'support.addressSubject') =>
+    `mailto:support@mythoria.pt?subject=${encodeURIComponent(t(subject, { reference: order.orderNumber }))}`;
+
+  async function sendRequest() {
+    setSending(true);
+    setFailed(false);
+    try {
+      const response = await fetch(`/api/print-orders/${order.id}/request-cancellation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true }),
+      });
+      if (!response.ok) throw new Error('cancellation_request_failed');
+      setSent(true);
+      setConfirming(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+      onChanged();
+    }
+  }
+
+  return (
+    <DetailCard title={t('support.title')}>
+      <div className="flex flex-wrap gap-2">
+        <a className="btn btn-outline" href={supportLink('support.subject')}>
+          {t('support.contact')}
+        </a>
+        {order.canRequestCancellation && !sent && (
+          <>
+            <a className="btn btn-outline" href={supportLink('support.addressSubject')}>
+              {t('support.address')}
+            </a>
+            {!confirming && (
+              <button type="button" className="btn btn-outline" onClick={() => setConfirming(true)}>
+                {t('support.requestCancellation')}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {confirming && order.canRequestCancellation && (
+        <div className="space-y-2 border-t border-base-300 pt-3">
+          <p>{t('support.confirmMessage')}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={sending}
+              onClick={sendRequest}
+            >
+              {t('support.sendRequest')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={sending}
+              onClick={() => setConfirming(false)}
+            >
+              {t('support.goBack')}
+            </button>
+          </div>
+        </div>
+      )}
+      {sent && order.status !== 'cancellation_requested' && order.status !== 'cancelled' && (
+        <p role="status">{t('support.requestSent')}</p>
+      )}
+      {failed && <p role="alert">{t('support.requestFailed')}</p>}
+    </DetailCard>
+  );
+}
+
 function OrderDetail({
   order,
   reviewLink,
@@ -105,6 +201,7 @@ function OrderDetail({
   const tTiming = useTranslations('PrintOrder.timing');
   const deliveryLabel = useTranslations('PrintOrder.delivery');
   const { delivery, proof, tracking } = order;
+  const refund = order.refund;
   const country = delivery?.countryCode;
   const countryName = country
     ? new Intl.DisplayNames([locale], { type: 'region' }).of(country)
@@ -128,60 +225,88 @@ function OrderDetail({
           <PrintOrderTiming order={order} />
         </DetailCard>
       )}
-
-      <DetailCard title={t('proof')}>
-        {proof ? (
-          <>
-            <p>{t('proofVersion', { version: proof.version })}</p>
-            {proof.addedBlankPages > 0 && (
-              <p>{t('proofBlankPages', { count: proof.addedBlankPages })}</p>
+      {refund &&
+        (refund.creditsReturned > 0 ||
+          refund.walletCentsReturned > 0 ||
+          refund.externalCentsReturned > 0 ||
+          refund.externalStatus) && (
+          <DetailCard title={t('payment.refund')}>
+            {refund.creditsReturned > 0 && (
+              <p>{t('payment.creditsReturned', { count: refund.creditsReturned })}</p>
             )}
-            {order.reviewDeadline &&
-              order.reviewStatus === 'awaiting_response' &&
-              order.status === 'proof_ready' && (
-                <p>
-                  {t('reviewDeadline', {
-                    deadline: formatDate(order.reviewDeadline, {
-                      locale,
-                      dateStyle: 'medium',
-                      timeStyle: 'long',
-                    }),
-                  })}
-                </p>
+            {refund.walletCentsReturned > 0 && (
+              <p>
+                {t('payment.walletReturned', {
+                  amount: formatEuros(locale, refund.walletCentsReturned),
+                })}
+              </p>
+            )}
+            {refund.externalCentsReturned > 0 && (
+              <p>
+                {t('payment.externalReturned', {
+                  amount: formatEuros(locale, refund.externalCentsReturned),
+                })}
+              </p>
+            )}
+            {refund.externalStatus && <p>{t(`payment.${refund.externalStatus}`)}</p>}
+          </DetailCard>
+        )}
+
+      {order.status !== 'cancelled' && (
+        <DetailCard title={t('proof')}>
+          {proof ? (
+            <>
+              <p>{t('proofVersion', { version: proof.version })}</p>
+              {proof.addedBlankPages > 0 && (
+                <p>{t('proofBlankPages', { count: proof.addedBlankPages })}</p>
               )}
-            <div className="flex flex-wrap gap-2">
-              <a
-                className="btn btn-outline"
-                href={`${proof.interiorUrl}?${proofQuery}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <FileText className="h-4 w-4" aria-hidden="true" />
-                {t('openInterior')}
-              </a>
-              <a
-                className="btn btn-outline"
-                href={`${proof.coverUrl}?${proofQuery}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <FileText className="h-4 w-4" aria-hidden="true" />
-                {t('openCover')}
-              </a>
-            </div>
-          </>
-        ) : (
-          <p>{t('proofUnavailable')}</p>
-        )}
-        {(proof || reviewLink) && (
-          <PrintProofReviewActions
-            key={reviewLink ? `${reviewLink.action}:${reviewLink.version}` : 'current'}
-            order={order}
-            reviewLink={reviewLink}
-            onChanged={onChanged}
-          />
-        )}
-      </DetailCard>
+              {order.reviewDeadline &&
+                order.reviewStatus === 'awaiting_response' &&
+                order.status === 'proof_ready' && (
+                  <p>
+                    {t('reviewDeadline', {
+                      deadline: formatDate(order.reviewDeadline, {
+                        locale,
+                        dateStyle: 'medium',
+                        timeStyle: 'long',
+                      }),
+                    })}
+                  </p>
+                )}
+              <div className="flex flex-wrap gap-2">
+                <a
+                  className="btn btn-outline"
+                  href={`${proof.interiorUrl}?${proofQuery}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  {t('openInterior')}
+                </a>
+                <a
+                  className="btn btn-outline"
+                  href={`${proof.coverUrl}?${proofQuery}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  {t('openCover')}
+                </a>
+              </div>
+            </>
+          ) : (
+            <p>{t('proofUnavailable')}</p>
+          )}
+          {(proof || reviewLink) && (
+            <PrintProofReviewActions
+              key={reviewLink ? `${reviewLink.action}:${reviewLink.version}` : 'current'}
+              order={order}
+              reviewLink={reviewLink}
+              onChanged={onChanged}
+            />
+          )}
+        </DetailCard>
+      )}
 
       <div className="grid items-start gap-4 md:grid-cols-2">
         <DetailCard title={t('orderDetails')}>
@@ -198,6 +323,14 @@ function OrderDetail({
               <dt className="text-sm text-base-content/75">{t('copies')}</dt>
               <dd>{order.copies}</dd>
             </div>
+            {order.payment && (
+              <div>
+                <dt className="text-sm text-base-content/75">{t('payment.total')}</dt>
+                <dd>
+                  <OrderPayment payment={order.payment} />
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-sm text-base-content/75">{deliveryLabel('title')}</dt>
               <dd>
@@ -233,6 +366,7 @@ function OrderDetail({
           )}
         </DetailCard>
       </div>
+      <OrderSupport order={order} onChanged={onChanged} />
 
       {tracking.length > 0 && (
         <DetailCard title={t('tracking')}>

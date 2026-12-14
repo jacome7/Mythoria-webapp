@@ -5,8 +5,9 @@
       "waitingToStart": "À espera de iniciar...",
       "inProgress": "Em progresso...",
       "completed": "Concluído com sucesso!",
-      "failed": "Falhado"
+      "failed": "Falha no pedido"
     },
+    "failureDetails": "Abra a sua história para verificar se foram guardadas alterações. Se precisar de ajuda, contacte o apoio ao cliente.",
     "labels": {
       "progress": "Progresso",
       "elapsed": "Decorrido",

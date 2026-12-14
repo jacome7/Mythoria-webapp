@@ -37,3 +37,4 @@ export * from './biographer';
 export * from './whisperer-voice';
 
 export * from './story-whisperer';
+export * from './direct-payments';

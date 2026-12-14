@@ -17,10 +17,11 @@ const withPWA = withPWAInit({
     disableDevLogs: true,
     runtimeCaching: [
       {
-        // Authorization must run again after a share is revoked or a story is made private.
+        // Account data and access-controlled stories must be checked on every request.
         urlPattern: ({ sameOrigin, url }) =>
           sameOrigin &&
-          (/^\/api\/stories\/[^/]+\/(premium\/|chapters$)/.test(url.pathname) ||
+          (/^\/api\/(profile|auth\/me)\/?$/.test(url.pathname) ||
+            /^\/api\/stories\/[^/]+\/(premium\/|(chapters|edit|share)\/?$)/.test(url.pathname) ||
             (url.searchParams.has('runId') &&
               /^\/api\/(stories|p)\/[^/]+\/audio\/[^/]+$/.test(url.pathname)) ||
             /^\/(?:api|[a-z]{2}-[A-Z]{2})\/print-orders(?:\/|$)/.test(url.pathname) ||
@@ -28,6 +29,7 @@ const withPWA = withPWAInit({
             url.pathname.startsWith('/api/share/') ||
             /^\/api\/p\/[^/]+$/.test(url.pathname)),
         handler: 'NetworkOnly',
+        options: { fetchOptions: { cache: 'no-store' } },
       },
       {
         urlPattern: ({ url }) =>

@@ -150,8 +150,10 @@ export default function SharedStoryPageClient() {
           setStoryPreview(result.storyPreview);
           setRequiresAuth(true);
           setAccessLevel(result.accessLevel || '');
-        } else if (result.error) {
-          setError(result.error);
+        } else if (response.status === 410) {
+          setError(tSharedStoryPage('errors.linkExpiredOrRevoked'));
+        } else if (!response.ok || result.error) {
+          setError(tSharedStoryPage('errors.failedToAccess'));
         }
       } catch (err) {
         if (controller.signal.aborted) return;

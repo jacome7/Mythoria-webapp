@@ -5,8 +5,9 @@
       "waitingToStart": "Waiting to start...",
       "inProgress": "In progress...",
       "completed": "Completed successfully!",
-      "failed": "Failed"
+      "failed": "Request failed"
     },
+    "failureDetails": "Open your story to check whether any changes were saved. If you need help, contact support.",
     "labels": {
       "progress": "Progress",
       "elapsed": "Elapsed",

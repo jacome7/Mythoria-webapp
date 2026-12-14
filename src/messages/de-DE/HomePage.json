@@ -149,7 +149,8 @@
       },
       "adults": {
         "title": "Erwachsene",
-        "description": "Erlebe eure Liebesgeschichte oder die Reise eures Lebens als beeindruckend illustrierte Memoiren neu."
+        "description": "Erlebe eure Liebesgeschichte oder die Reise eures Lebens als beeindruckend illustrierte Memoiren neu.",
+        "language": "Buch auf Englisch"
       },
       "companies": {
         "title": "Unternehmen",
@@ -326,6 +327,19 @@
       "audioAvailable": "Höre dir die verfügbare Hörprobe an.",
       "sampleChapter": "Beispielkapitel",
       "fictionalContext": "Über dieses fiktive Beispiel"
+    },
+    "literaryQuotes": {
+      "translation": "Aus dem Englischen übersetzt",
+      "dahl": "Wer nicht an Magie glaubt, wird sie nie finden.",
+      "dicamillo": "Geschichten sind Licht. Licht ist kostbar in einer so dunklen Welt.",
+      "rukeyser": "Das Universum besteht aus Geschichten, nicht aus Atomen.",
+      "martin": "Ein Leser lebt tausend Leben, bevor er stirbt.",
+      "rowling": "Keine Geschichte lebt, wenn niemand sie hören will.",
+      "alexander": "Fantasie ist kaum eine Flucht vor der Wirklichkeit. Sie ist eine Art, sie zu verstehen.",
+      "lewis": "Eines Tages wirst du alt genug sein, um wieder Märchen zu lesen.",
+      "didion": "Wir erzählen uns Geschichten, um zu leben.",
+      "leguin": "Es gab große Gesellschaften, die das Rad nicht nutzten, aber es gab nie Gesellschaften, die keine Geschichten erzählten.",
+      "sanderson": "Wer Geschichten erzählt, soll dir nicht sagen, wie du denken sollst, sondern dir Fragen zum Nachdenken geben."
     }
   }
 }

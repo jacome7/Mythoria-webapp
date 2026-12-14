@@ -40,6 +40,7 @@ import {
   proofSchema,
   providerSchema,
   quoteSchema,
+  readDirectPrintOrderId,
   readPrintDeliveryPriority,
   shippingSchema,
   vendorSchema,
@@ -77,7 +78,8 @@ import {
   squareLuluAuthorization,
   type PremiumSquareEdition,
 } from './premium-edition';
-import { hasPurchaserPrintPayment } from './purchaser-orders';
+import { getPurchaserPrintOrder, hasPurchaserPrintPayment } from './purchaser-orders';
+import { canCancelBeforeDispatch, readPrintCancellation } from './cancellation-state';
 import {
   getPrintProofReview,
   proofReviewIdentity,
@@ -117,6 +119,26 @@ async function readOrder(id: string) {
 }
 
 type Order = Awaited<ReturnType<typeof readOrder>>;
+// Hold the same wallet and order locks as refunds until the supplier reservation commits.
+async function assertDispatchPayment(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  order: Order,
+) {
+  const id = readDirectPrintOrderId(order.request.printingOptions);
+  if (!id) return;
+  const { lockDirectOrder, hasOpenDirectRefund } = await import('@/lib/direct-payments/orders');
+  const paid = await lockDirectOrder(tx, order.fulfillment.authorId, id);
+  if (
+    !paid ||
+    paid.product !== 'print' ||
+    paid.status !== 'consumed' ||
+    paid.actionId !== order.request.id ||
+    paid.targetId !== order.request.storyId ||
+    (await hasOpenDirectRefund(tx, id))
+  ) {
+    throw new PrintError('payment_not_confirmed', 'The print payment requires review.', 409);
+  }
+}
 type Changes = Partial<typeof printFulfillments.$inferInsert>;
 type LuluOffers = Awaited<ReturnType<typeof quoteLuluOrderOptions>>;
 
@@ -730,7 +752,8 @@ export async function processPrintProof(id: string) {
       if (!variables.proofEmailAttempted) {
         const row = order.fulfillment;
         const paid =
-          row.creditsSpent > 0 && (await hasPurchaserPrintPayment(row.authorId, order.request.id));
+          (row.creditsSpent > 0 || readDirectPrintOrderId(order.request.printingOptions)) &&
+          (await hasPurchaserPrintPayment(row.authorId, order.request.id));
         if (paid) {
           const settings = await getPrintSettings();
           const policy = receiptPolicySchema.safeParse(order.request.printingOptions).data
@@ -964,7 +987,7 @@ export async function hasPaidOrderForStory(storyId: string, requestedThrough?: D
 
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
-  const proof = readCompletedProof(row.proof);
+  const proof = row.status === 'cancelled' ? null : readCompletedProof(row.proof);
   const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
   const [interiorUrl, coverUrl] = proof
@@ -994,6 +1017,13 @@ export async function printOrderView(order: Order) {
         cancelable: LULU_CANCELABLE_STATUSES.has(parsedLuluVendor.data.status.toUpperCase()),
       }
     : row.vendor;
+  const { cancellation, cancellationRequestedAt } = readPrintCancellation(
+    order.request.printingOptions,
+  );
+  const cancelledPayment =
+    cancellation && readDirectPrintOrderId(order.request.printingOptions)
+      ? await getPurchaserPrintOrder(row.authorId, order.request.id)
+      : null;
   return {
     shippingAddress,
     purchaserEmail: isAdminOrder(order)
@@ -1010,6 +1040,15 @@ export async function printOrderView(order: Order) {
     ticketId: row.ticketId,
     provider: row.provider,
     status: row.status,
+    canCancelBeforeDispatch: canCancelBeforeDispatch({
+      requestStatus: order.request.status,
+      fulfillmentStatus: row.status,
+      vendor: row.vendor,
+      luluExternalId: row.luluExternalId,
+    }),
+    cancellationRequestedAt,
+    cancellation,
+    cancellationRefund: cancelledPayment?.refund,
     binding: row.binding,
     copies: row.copies,
     proofOnly: isStaffProof(order),
@@ -1106,6 +1145,12 @@ export async function preparePrintOrderNow(order: Order) {
 
 export async function setPrintHold(order: Order, reason: string | null) {
   requireEditable(order);
+  if (!reason && readPrintCancellation(order.request.printingOptions).cancellationRequestedAt)
+    throw new PrintError(
+      'print_cancellation_requested',
+      'The purchaser requested cancellation. Review and cancel this order before dispatch.',
+      409,
+    );
   const row = order.fulfillment;
   const edition = readSquareEdition(order.request.printingOptions);
   const proof = readCompletedProof(row.proof);
@@ -1323,7 +1368,7 @@ export async function recordPrintProofReply(
 ): Promise<ProofReplyResult> {
   const { fulfillment: row, request } = order;
   const variables = emailVariablesSchema.safeParse(row.emailVariables).data;
-  if (isAdminOrder(order) || row.creditsSpent <= 0 || row.authorId !== request.authorId) {
+  if (isAdminOrder(order) || row.authorId !== request.authorId) {
     return replyTriage('order_not_customer');
   }
   const sender = reply.senderEmail.toLowerCase();
@@ -1880,13 +1925,18 @@ export async function submitPrintOrder(
   const edition = readSquareEdition(order.request.printingOptions);
   const proofOnly = isStaffProof(order);
   const adminOrder = isAdminOrder(order);
+  const directOrderId = readDirectPrintOrderId(order.request.printingOptions);
   if (
+    order.request.status !== 'requested' ||
     row.provider !== 'lulu' ||
     row.status !== 'proof_ready' ||
     row.holdReason ||
     row.leaseId ||
     row.vendor ||
-    (!automatic && !adminOrder && row.creditsSpent > 0 && input.checkedInbox !== true) ||
+    (!automatic &&
+      !adminOrder &&
+      (row.creditsSpent > 0 || directOrderId) &&
+      input.checkedInbox !== true) ||
     (!row.proofSentAt && !adminOrder) ||
     (proofOnly && row.copies !== 1) ||
     !proof?.qaPassed ||
@@ -1916,7 +1966,6 @@ export async function submitPrintOrder(
       order.request.status !== 'requested' ||
       policy?.provider !== 'lulu' ||
       !policy.automaticFulfillment ||
-      row.creditsSpent <= 0 ||
       !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
     ) {
       throw new PrintError('automatic_print_unavailable', 'This order requires staff release.');
@@ -1924,6 +1973,13 @@ export async function submitPrintOrder(
     if (!luluConfigured()) {
       throw new PrintError('lulu_not_configured', 'Lulu is temporarily unavailable.', 503);
     }
+  }
+  if (
+    !automatic &&
+    directOrderId &&
+    !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
+  ) {
+    throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
   }
   const reviewStatus = requirePaidProofReview(order, proof, automatic);
   requireCurrentLuluProduct(order, quote, edition);
@@ -1964,6 +2020,7 @@ export async function submitPrintOrder(
   const [interiorUrl, coverUrl] = await proofLinks(order, proof, duration.supplier);
   const externalId = row.luluExternalId ?? printOrderNumber(order.request.id);
   order = await db.transaction(async (tx) => {
+    await assertDispatchPayment(tx, order);
     const [setting] = await tx
       .select({
         max: printFulfillmentSettings.maxEurPerCopy,
@@ -2451,6 +2508,7 @@ export async function reserveManualPrint(
   const adminOrder = isAdminOrder(order);
   const proof = readCompletedProof(row.proof);
   if (
+    order.request.status !== 'requested' ||
     row.provider !== 'manual' ||
     requiresGround(order) ||
     !input.checkedInbox ||
@@ -2468,6 +2526,12 @@ export async function reserveManualPrint(
         ? 'The current admin proof must pass QA before dispatch.'
         : 'The current emailed proof must pass QA before dispatch.',
     );
+  }
+  if (
+    readDirectPrintOrderId(order.request.printingOptions) &&
+    !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
+  ) {
+    throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
   }
   const reviewStatus = requirePaidProofReview(order, proof);
   const [provider] = await db
@@ -2500,6 +2564,7 @@ export async function reserveManualPrint(
       ? await proofLinks(order, proof, duration.customer)
       : null;
   const reserved = await db.transaction(async (tx) => {
+    await assertDispatchPayment(tx, order);
     const deliveryHold = await holdForProofEmailBounce(order, reviewStatus, tx);
     if (deliveryHold) return deliveryHold;
     return editableUpdate(

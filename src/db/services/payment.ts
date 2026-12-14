@@ -231,6 +231,30 @@ export function buildPaymentOrderPurchasePayload(
   const metadata = order.metadata as StripeCheckoutMetadata | null;
   const creditBundle = order.creditBundle as { credits: number; price: number };
   const grossAmountCents = metadata?.stripe?.amountTotal ?? order.amount;
+  const direct = (order.creditBundle as { directProduct?: string })?.directProduct;
+  if (direct) {
+    const tax =
+      metadata?.stripe?.totalDetails?.amount_tax ?? Math.round((grossAmountCents * 6) / 106);
+    const value = (grossAmountCents - tax) / 100;
+    return {
+      transaction_id: order.orderId,
+      currency: 'EUR',
+      value,
+      tax: tax / 100,
+      credits_purchased: 0,
+      customer_type: customerType,
+      items: [
+        {
+          item_id: 'direct_' + direct,
+          item_name: direct,
+          item_brand: 'Mythoria',
+          item_category: 'Services',
+          price: value,
+          quantity: 1,
+        },
+      ],
+    };
+  }
   const orderTotals: CalculatedOrderTotals = metadata?.orderTotals?.itemsBreakdown?.length
     ? metadata.orderTotals
     : {
@@ -1282,6 +1306,8 @@ export const paymentService = {
       paymentMethodData?: Record<string, unknown>;
     },
   ) {
+    if ((order.creditBundle as { directProduct?: string })?.directProduct)
+      throw new Error('Direct orders must use verified direct settlement');
     if (order.status === 'completed') {
       console.log(`Order ${order.orderId} already completed, skipping duplicate processing`);
       return;
@@ -1340,46 +1366,63 @@ export const paymentService = {
       );
 
       const creditBundle = updatedOrder.creditBundle as { credits: number; price: number };
-      await tx.insert(creditLedger).values({
-        authorId: updatedOrder.authorId,
-        amount: creditBundle.credits,
-        creditEventType: 'creditPurchase',
-        purchaseId: updatedOrder.orderId,
-        idempotencyKey: `purchase:${updatedOrder.orderId}`,
-      });
-      await tx
-        .insert(authorCreditBalances)
-        .values({
+      if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+        // A legacy session opened before cutover can complete after the snapshot.
+        const { lockDirectAuthor, applyWalletEntry } =
+          await import('@/lib/direct-payments/entitlements');
+        await lockDirectAuthor(tx, updatedOrder.authorId);
+        await applyWalletEntry(tx, {
           authorId: updatedOrder.authorId,
-          totalCredits: creditBundle.credits,
-          lastUpdated: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: authorCreditBalances.authorId,
-          set: {
-            totalCredits: sql`${authorCreditBalances.totalCredits} + ${creditBundle.credits}`,
-            lastUpdated: new Date(),
-          },
+          amountCents: creditBundle.credits * 100,
+          kind: 'grant',
+          idempotencyKey: 'legacy-payment:' + updatedOrder.orderId,
         });
-
-      await tx.insert(paymentEvents).values([
-        {
+        await tx.insert(paymentEvents).values({
           orderId: updatedOrder.orderId,
           eventType: 'payment_completed',
-          data: {
-            provider: options.source,
-          },
-        },
-        {
-          orderId: updatedOrder.orderId,
-          eventType: 'credits_added',
-          data: {
-            credits: creditBundle.credits,
-            provider: options.source,
-          },
-        },
-      ]);
+          data: { provider: options.source, walletCents: creditBundle.credits * 100 },
+        });
+      } else {
+        await tx.insert(creditLedger).values({
+          authorId: updatedOrder.authorId,
+          amount: creditBundle.credits,
+          creditEventType: 'creditPurchase',
+          purchaseId: updatedOrder.orderId,
+          idempotencyKey: `purchase:${updatedOrder.orderId}`,
+        });
+        await tx
+          .insert(authorCreditBalances)
+          .values({
+            authorId: updatedOrder.authorId,
+            totalCredits: creditBundle.credits,
+            lastUpdated: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: authorCreditBalances.authorId,
+            set: {
+              totalCredits: sql`${authorCreditBalances.totalCredits} + ${creditBundle.credits}`,
+              lastUpdated: new Date(),
+            },
+          });
 
+        await tx.insert(paymentEvents).values([
+          {
+            orderId: updatedOrder.orderId,
+            eventType: 'payment_completed',
+            data: {
+              provider: options.source,
+            },
+          },
+          {
+            orderId: updatedOrder.orderId,
+            eventType: 'credits_added',
+            data: {
+              credits: creditBundle.credits,
+              provider: options.source,
+            },
+          },
+        ]);
+      }
       const metadata = updatedOrder.metadata as StripeCheckoutMetadata | null;
       const analytics = metadata?.analytics;
       if (analytics?.analytics_storage === 'granted') {

@@ -6,6 +6,14 @@ import { db } from '@/db';
 import { getPendingImageJob, deletePendingImageJob } from '../image-edit-store';
 import { aiEdits } from '@/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
+import { getCurrentAuthor } from '@/lib/auth';
+import { isDirectPaymentsEnabled } from '@/lib/direct-payments';
+import {
+  directEditJobResponse,
+  finishDirectEditJob,
+  getDirectEditJob,
+  terminalEditJobSchema,
+} from '@/lib/direct-edit-jobs';
 
 export async function GET(
   request: NextRequest,
@@ -18,6 +26,18 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Job ID is required' }, { status: 400 });
     }
 
+    let direct = isDirectPaymentsEnabled() ? await getDirectEditJob(jobId) : undefined;
+    const authorize = async (authorId: string) => {
+      const author = await getCurrentAuthor();
+      return author?.authorId === authorId;
+    };
+    const notFound = () =>
+      NextResponse.json({ success: false, error: 'Job not found' }, { status: 404 });
+    if (direct) {
+      if (!(await authorize(direct.authorId))) return notFound();
+      if (direct.status !== 'pending') return directEditJobResponse(direct);
+    }
+
     // Forward the request to the story-generation-workflow service
     const response = await sgwFetch(`/api/jobs/${jobId}`, {
       method: 'GET',
@@ -25,6 +45,25 @@ export async function GET(
     });
 
     const data = await response.json();
+
+    if (!direct && data?.job?.direct === true) {
+      direct = await getDirectEditJob(jobId);
+      if (!direct || !(await authorize(direct.authorId))) return notFound();
+    }
+    if (direct) {
+      if (data?.job?.direct !== true || data.job.id !== direct.jobId)
+        return directEditJobResponse(direct);
+      const terminal = terminalEditJobSchema.safeParse({
+        jobId,
+        status: data.job?.status,
+        result: data.job?.result ?? undefined,
+      });
+      if (response.ok && terminal.success) {
+        const settled = await finishDirectEditJob(terminal.data);
+        if (settled) return directEditJobResponse(settled);
+      }
+      return directEditJobResponse(direct, response.ok ? data.job : undefined);
+    }
 
     if (!response.ok) {
       return NextResponse.json(

@@ -55,3 +55,7 @@
 Read the [Referral platform: operation and implementation guide](docs/referrals.md) to onboard owners and operate their automatic welcome emails, configure local and production environments, manage permissions, understand consent and attribution, review visits/registrations/revenue, operate commissions and settlements, configure background jobs, test the full journey, and troubleshoot errors.
 
 The repository's next-deployment defaults enable the program, capture, commissions and portal in live mode. Live commissions require an explicit owner UUID allowlist. These defaults do not establish what is currently deployed; the guide separates configuration, recorded migration results and production verification steps.
+
+## Direct payments
+
+The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.

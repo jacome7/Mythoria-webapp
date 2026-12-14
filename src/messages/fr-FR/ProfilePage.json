@@ -32,15 +32,19 @@
     "journey": {
       "title": "Votre parcours créatif",
       "description": "Nous aimons voir votre créativité s'épanouir ! Voici quelques-unes de vos statistiques incroyables.",
-      "booksCreated": "Histoires créées"
+      "booksCreated": "{count, plural, =1 {histoire terminée} other {histoires terminées}}",
+      "drafts": "{count, plural, =1 {# brouillon} other {# brouillons}}"
     },
     "actions": {
       "save": "Enregistrer les modifications",
-      "saving": "Enregistrement..."
+      "saving": "Enregistrement...",
+      "saved": "Enregistré",
+      "retry": "Réessayer"
     },
     "errors": {
       "loadFailed": "Oups ! Impossible de charger les données de votre profil. Veuillez réessayer plus tard.",
-      "saveFailed": "Oh non ! Impossible d'enregistrer vos modifications. Veuillez réessayer."
+      "saveFailed": "Oh non ! Impossible d'enregistrer vos modifications. Veuillez réessayer.",
+      "invalidFiscalNumber": "Saisissez les 9 chiffres du numéro fiscal après PT."
     },
     "success": {
       "saved": "Succès ! Votre profil a été mis à jour."

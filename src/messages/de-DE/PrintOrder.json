@@ -101,6 +101,7 @@
       "unavailable": "Der schnellere Versand ist für diese Bestellung nicht verfügbar."
     },
     "timing": {
+      "cancellationRequested": "Deine Bestellung bleibt pausiert, während wir deinen Stornierungswunsch prüfen.",
       "title": "So geht es weiter",
       "review": "Vor dem Druck",
       "reviewPending": "Sobald die Vorschau von Umschlag und Innenseiten fertig ist, schicken wir sie dir per E-Mail.",
@@ -127,6 +128,29 @@
       }
     },
     "orders": {
+      "payment": {
+        "total": "Bezahlt",
+        "credits": "{count, plural, one {# Guthabenpunkt} other {# Guthabenpunkte}}",
+        "refund": "Erstattung",
+        "creditsReturned": "{count, plural, one {# Guthabenpunkt wurde dir gutgeschrieben.} other {# Guthabenpunkte wurden dir gutgeschrieben.}}",
+        "walletReturned": "{amount} wurden deinem Mythoria-Guthaben gutgeschrieben.",
+        "externalReturned": "{amount} wurden über die ursprüngliche Zahlungsmethode erstattet.",
+        "pending": "Deine Erstattung steht noch aus.",
+        "review": "Unser Team prüft die ausstehende Erstattung."
+      },
+      "support": {
+        "title": "Hilfe zu deiner Bestellung",
+        "contact": "Support kontaktieren",
+        "address": "Adressänderung anfragen",
+        "requestCancellation": "Stornierung anfragen",
+        "confirmMessage": "Wir pausieren deine Bestellung und prüfen deine Anfrage. Sobald sie storniert ist, erhältst du eine E-Mail.",
+        "sendRequest": "Stornierungsanfrage senden",
+        "goBack": "Zurück",
+        "requestSent": "Deine Stornierungsanfrage wurde gesendet.",
+        "requestFailed": "Deine Anfrage konnte nicht gesendet werden. Versuche es erneut oder kontaktiere den Support.",
+        "subject": "Druckbestellung Nr. {reference}",
+        "addressSubject": "Adressänderung für Bestellung Nr. {reference}"
+      },
       "review": {
         "approve": "Jetzt freigeben",
         "report": "Um Korrektur bitten",
@@ -184,6 +208,7 @@
         "hardcover": "Fester Einband"
       },
       "status": {
+        "cancellation_requested": "Stornierung angefragt",
         "received": "Bestellung eingegangen",
         "preparing": "Dein Buch wird vorbereitet",
         "proof_ready": "Vorschau fertig",

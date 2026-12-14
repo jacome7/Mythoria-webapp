@@ -1,0 +1,21 @@
+{
+  "dispatchReady": "Nous n’avons pas pu confirmer le démarrage de votre demande. Reprenez avec les mêmes options que celles choisies au départ.",
+  "language": "Langue",
+  "chapters": "Chapitres",
+  "illustratedSpreads": "Doubles pages illustrées",
+  "illustrationStyle": "Style des illustrations",
+  "automatic": "Sélection automatique",
+  "ready": "Votre paiement est confirmé. Vous pouvez reprendre cette commande.",
+  "retryReady": "Votre demande a été interrompue. Vous pouvez réessayer avec le même achat.",
+  "retryPurchase": "Réessayer avec cet achat",
+  "reviewBook": "Vérifier votre livre",
+  "resumePurchase": "Reprendre cette commande",
+  "pdfPurchased": "Votre demande de PDF prêt à imprimer est enregistrée. Consultez son statut ou récupérez le fichier dès qu’il est prêt.",
+  "viewPdf": "Voir votre PDF",
+  "editsReady": "Votre lot de retouches est disponible. Vous pouvez utiliser ces retouches sur vos livres.",
+  "orderSelectionChanged": "Pour continuer, choisissez le même livre et les mêmes options que dans la commande initiale.",
+  "printSelection": "Choisissez {format}, {count, plural, one {# exemplaire} other {# exemplaires}} et la {delivery}.",
+  "mail": "livraison standard",
+  "ground": "livraison plus rapide",
+  "openOrder": "Voir la commande"
+}

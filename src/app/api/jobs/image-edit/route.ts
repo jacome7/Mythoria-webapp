@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { sgwFetch } from '@/lib/sgw-client';
-import { authorService, aiEditService, storyService } from '@/db/services';
+import { authorService, aiEditService } from '@/db/services';
 import { setPendingImageJob } from '../image-edit-store';
+import { AccessDeniedError, ensureStoryIdAccess } from '@/lib/authorization';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
+import { isDirectPaymentsEnabled } from '@/lib/direct-payments';
+import { startDirectEditJob } from '@/lib/direct-edit-jobs';
 
 // (Store moved to ../image-edit-store to avoid exporting non-route values from route module.)
 
@@ -34,13 +37,6 @@ export async function POST(request: NextRequest) {
     if (!storyId) {
       return NextResponse.json({ success: false, error: 'Story ID is required' }, { status: 400 });
     }
-    const story = await storyService.getStoryById(storyId);
-    if (hasPremiumBookMarker(story?.features)) {
-      return NextResponse.json(
-        { success: false, error: 'incompatible_book_features' },
-        { status: 422 },
-      );
-    }
     if (!imageUrl) {
       return NextResponse.json({ success: false, error: 'Image URL is required' }, { status: 400 });
     }
@@ -59,6 +55,17 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    if (isDirectPaymentsEnabled()) return await startDirectEditJob(request, body, 'image_edit');
+
+    const story = await ensureStoryIdAccess(storyId, author.authorId, 'edit');
+    if (hasPremiumBookMarker(story.features)) {
+      return NextResponse.json(
+        { success: false, error: 'incompatible_book_features' },
+        { status: 422 },
+      );
+    }
+    delete body.directJobId;
 
     // Permission / credit pre-check (do NOT deduct here)
     const permission = await aiEditService.checkEditPermission(author.authorId, 'imageEdit');
@@ -101,6 +108,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(data);
   } catch (error) {
+    if (error instanceof AccessDeniedError) {
+      return NextResponse.json({ success: false, error: 'Story not found' }, { status: 404 });
+    }
     console.error('Error proxying image edit job request:', error);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
   }

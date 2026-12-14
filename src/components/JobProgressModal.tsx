@@ -31,6 +31,7 @@ interface JobStatus {
   };
   result?: { [key: string]: unknown };
   error?: string;
+  errorCode?: string;
 }
 
 export default function JobProgressModal({
@@ -42,6 +43,7 @@ export default function JobProgressModal({
   onError,
 }: JobProgressModalProps) {
   const tJobProgressModal = useTranslations('JobProgressModal');
+  const failureDetails = tJobProgressModal('failureDetails');
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
   const [polling, setPolling] = useState(false);
   const [pollingInterval, setPollingInterval] = useState<NodeJS.Timeout | null>(null);
@@ -72,22 +74,31 @@ export default function JobProgressModal({
       if (response.ok) {
         const data = await response.json();
         if (data.success && data.job) {
-          setJobStatus(data.job);
+          const nextJob: JobStatus = data.job;
+          if (
+            nextJob.status === 'failed' &&
+            (!nextJob.error ||
+              nextJob.errorCode === 'edit_failed' ||
+              nextJob.error === 'Edit failed')
+          ) {
+            nextJob.error = failureDetails;
+          }
+          setJobStatus(nextJob);
 
           // Handle completion - only call once
-          if (data.job.status === 'completed' && !completedRef.current) {
+          if (nextJob.status === 'completed' && !completedRef.current) {
             console.log('✅ Job completed! Setting completion flag and stopping polling');
             completedRef.current = true; // Set flag first to prevent multiple calls
             stopPolling();
-            if (onComplete && data.job.result) {
-              onComplete(data.job.result);
+            if (onComplete && nextJob.result) {
+              onComplete(nextJob.result);
             }
-          } else if (data.job.status === 'failed' && !completedRef.current) {
+          } else if (nextJob.status === 'failed' && !completedRef.current) {
             console.log('❌ Job failed! Setting completion flag and stopping polling');
             completedRef.current = true; // Set flag first to prevent multiple calls
             stopPolling();
             if (onError) {
-              onError(data.job.error || 'Job failed');
+              onError(nextJob.error || failureDetails);
             }
           }
         }
@@ -97,7 +108,7 @@ export default function JobProgressModal({
     } catch (error) {
       console.error('Error polling job status:', error);
     }
-  }, [jobId, onComplete, onError, stopPolling]);
+  }, [failureDetails, jobId, onComplete, onError, stopPolling]);
 
   const startPolling = useCallback(() => {
     if (!jobId || completedRef.current) return; // Don't start polling if already completed
@@ -175,7 +186,7 @@ export default function JobProgressModal({
   };
 
   const getStatusText = () => {
-    if (!jobStatus) return 'Initializing...';
+    if (!jobStatus) return tJobProgressModal('status.waitingToStart');
 
     switch (jobStatus.status) {
       case 'pending':
@@ -184,8 +195,6 @@ export default function JobProgressModal({
         return tJobProgressModal('status.inProgress');
       case 'completed':
         return tJobProgressModal('status.completed');
-      case 'failed':
-        return jobStatus.error || tJobProgressModal('status.failed');
       default:
         return tJobProgressModal('status.inProgress');
     }
@@ -196,6 +205,7 @@ export default function JobProgressModal({
   };
 
   if (!isOpen) return null;
+  const failed = jobStatus?.status === 'failed';
 
   return (
     <ModalPortal>
@@ -207,9 +217,9 @@ export default function JobProgressModal({
               {getStatusIcon()}
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">
-                  {tJobProgressModal('title')}
+                  {tJobProgressModal(failed ? 'status.failed' : 'title')}
                 </h2>
-                <p className="text-sm text-gray-600">{getStatusText()}</p>
+                {!failed && <p className="text-sm text-gray-600">{getStatusText()}</p>}
               </div>
             </div>
             {canClose() && (
@@ -225,24 +235,22 @@ export default function JobProgressModal({
           {/* Content */}
           <div className="p-6">
             {/* Progress Bar */}
-            <div className="space-y-3">
-              <div className="flex justify-between text-sm text-gray-600">
-                <span>{tJobProgressModal('labels.progress')}</span>
-                <span>{Math.round(jobStatus?.progress || 0)}%</span>
+            {!failed && (
+              <div className="space-y-3">
+                <div className="flex justify-between text-sm text-gray-600">
+                  <span>{tJobProgressModal('labels.progress')}</span>
+                  <span>{Math.round(jobStatus?.progress || 0)}%</span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2">
+                  <div
+                    className={`h-2 rounded-full transition-all duration-300 ${
+                      jobStatus?.status === 'completed' ? 'bg-green-500' : 'bg-blue-500'
+                    }`}
+                    style={{ width: `${Math.min(100, jobStatus?.progress || 0)}%` }}
+                  />
+                </div>
               </div>
-              <div className="w-full bg-gray-200 rounded-full h-2">
-                <div
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    jobStatus?.status === 'completed'
-                      ? 'bg-green-500'
-                      : jobStatus?.status === 'failed'
-                        ? 'bg-red-500'
-                        : 'bg-blue-500'
-                  }`}
-                  style={{ width: `${Math.min(100, jobStatus?.progress || 0)}%` }}
-                />
-              </div>
-            </div>
+            )}
 
             {/* Time Information */}
             {jobStatus && jobStatus.status === 'processing' && (
@@ -260,11 +268,11 @@ export default function JobProgressModal({
             )}
 
             {/* Error Message */}
-            {jobStatus?.status === 'failed' && jobStatus.error && (
-              <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg">
+            {failed && (
+              <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg">
                 <div className="flex items-center space-x-2">
                   <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-                  <span className="text-sm text-red-600">{jobStatus.error}</span>
+                  <span className="text-sm text-red-600">{jobStatus.error || failureDetails}</span>
                 </div>
               </div>
             )}

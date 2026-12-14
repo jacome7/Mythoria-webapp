@@ -1,3 +1,4 @@
+import { directFaqEntries, euroCopy } from '@/lib/direct-content';
 import { db } from '../index';
 import { faqSections, faqEntries } from '../schema';
 import { eq, and, asc, sql, or, inArray } from 'drizzle-orm';
@@ -56,13 +57,23 @@ export const faqService = {
 
     // Group entries by section
     const sectionsWithEntries = activeSections
-      .map((section: any) => ({
+      .map((section) => ({
         ...section,
         entries: entries.filter((entry) => entry.sectionId === section.id),
       }))
-      .filter((section: any) => section.entries.length > 0); // Only include sections with entries
+      .filter((section) => section.entries.length > 0); // Only include sections with entries
 
-    return sectionsWithEntries;
+    if (process.env.DIRECT_PAYMENTS_ENABLED !== 'true') return sectionsWithEntries;
+    return sectionsWithEntries
+      .map((s) => ({
+        ...s,
+        ...(s.sectionKey === 'credits-pricing-and-payments' && {
+          defaultLabel: euroCopy(locale).title,
+          description: euroCopy(locale).intro,
+        }),
+        entries: directFaqEntries(s.entries, s.sectionKey, locale, searchQuery),
+      }))
+      .filter((s) => s.entries.length > 0);
   },
 
   /**
@@ -88,6 +99,19 @@ export const faqService = {
       );
 
     if (!entry) return null;
+    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+      const [updated] = directFaqEntries([entry.entry], entry.section.sectionKey, locale);
+      if (!updated) return null;
+      const section =
+        entry.section.sectionKey === 'credits-pricing-and-payments'
+          ? {
+              ...entry.section,
+              defaultLabel: euroCopy(locale).title,
+              description: euroCopy(locale).intro,
+            }
+          : entry.section;
+      return { ...updated, section };
+    }
 
     return {
       ...entry.entry,
@@ -103,6 +127,17 @@ export const faqService = {
       return [];
     }
 
+    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+      const sections = await faqService.getFaqData(locale);
+      const query = searchQuery.trim().toLocaleLowerCase();
+      return sections
+        .flatMap(({ entries, ...section }) =>
+          entries
+            .filter((e) => (e.title + ' ' + e.contentMdx).toLocaleLowerCase().includes(query))
+            .map((e) => ({ ...e, section, relevanceScore: 1 })),
+        )
+        .slice(0, 50);
+    }
     const rankExpression = sql<number>`ts_rank(to_tsvector('english', ${faqEntries.title} || ' ' || ${faqEntries.contentMdx}), plainto_tsquery('english', ${searchQuery}))`;
 
     const results = await db

@@ -1,25 +1,25 @@
 {
   "SelfPrintModal": {
-    "title": "Enviar PDF por email",
-    "subtitle": "Pronto para imprimir \"{title}\"? Geramos PDFs fresquinhos e enviamos os links assim que estiverem prontos.",
+    "title": "PDFs para impressão",
+    "subtitle": "Receba por email os PDFs da capa e do miolo de «{title}».",
     "loading": {
       "title": "A preparar o pedido",
-      "subtitle": "Só mais um instante para confirmar créditos e arrancar o workflow."
+      "subtitle": "A confirmar a disponibilidade e os dados da sua conta."
     },
     "errors": {
       "loadFailed": "Não conseguimos carregar o pedido de impressão. Feche e tente de novo, por favor.",
       "insufficientCredits": "Precisa de mais {shortfall} créditos para pedir este PDF.",
       "authRequired": "Inicie sessão novamente para continuar.",
       "generic": "Algo correu mal. Volte a tentar dentro de instantes.",
-      "workflowQueueFailed": "Não conseguimos colocar os ficheiros na fila de impressão. Os seus créditos foram devolvidos.",
+      "workflowQueueFailed": "Não conseguimos começar a preparar os PDFs. Devolvemos os seus créditos.",
       "invalidEmails": "Há emails com formato estranho: {emails}."
     },
     "costSection": {
-      "required": "Créditos necessários",
+      "required": "Custo em créditos",
       "credits": "créditos",
       "youHave": "Tem",
       "needMore": "Precisa de mais alguns créditos?",
-      "needMoreDescription": "Adicione {shortfall} créditos para avançar com o download."
+      "needMoreDescription": "Adicione {shortfall} créditos para pedir os PDFs."
     },
     "emailSection": {
       "label": "Adicionar emails em CC",
@@ -31,23 +31,41 @@
       "accountMissing": "Não encontrámos o email da sua conta. Atualize o perfil e tente outra vez."
     },
     "finePrint": {
-      "deduction": "Os créditos são deduzidos no momento em que coloca o PDF na fila.",
+      "deduction": "Combine e pague a impressão diretamente com a gráfica.",
       "support": "Se o email não chegar em poucos minutos, veja a pasta de spam. Se não estiver lá, mande-nos uma mensagem para <email>support@mythoria.pt</email>"
     },
     "actions": {
       "buyCredits": "Comprar créditos",
       "cancel": "Cancelar",
-      "confirm": "Enviar email de download",
+      "confirm": "Pedir PDFs por email",
       "close": "Fechar",
       "buyMoreCredits": "Adicionar créditos"
     },
     "success": {
-      "title": "Email a caminho!",
-      "description": "O pedido foi colocado na fila e vamos enviar os PDFs em breve.",
-      "recipientsHeading": "Vamos enviar os links para:",
+      "title": "Pedido de PDFs recebido",
+      "description": "Estamos a preparar os ficheiros. Consulte o estado do pedido ou aguarde pelo nosso email.",
+      "recipientsHeading": "Vamos enviar os PDFs para",
       "noRecipients": "Não encontrámos destinatários para este pedido.",
       "spamNotice": "Se não receber o email, verifique a pasta de Spam. Caso contrário,",
       "contactUs": "contacte-nos e ajudamo-lo"
+    },
+    "recovery": {
+      "title": "Os seus PDFs para impressão",
+      "ready": "Descarregue a capa e o miolo do seu pedido original sem voltar a pagar.",
+      "archival": "Os PDFs originais poderão estar no email que lhe enviámos. Se precisar de ajuda para os encontrar, contacte-nos.",
+      "unavailable": "De momento, não conseguimos carregar os seus PDFs. Experimente atualizar esta página.",
+      "preparing": "Estamos a preparar os seus PDFs.",
+      "empty": "Esta conta não tem um pedido de PDFs disponível para este livro.",
+      "previousPurchase": "Já pediu os PDFs deste livro. Consulte o pedido original para obter os mesmos ficheiros sem voltar a pagar.",
+      "requested": "Pedido de {date}",
+      "open": "Ver pedido de PDFs",
+      "newOrder": "Pedir novos PDFs",
+      "cover": "Descarregar capa em PDF",
+      "interior": "Descarregar miolo em PDF",
+      "support": "Pedir ajuda com os PDFs",
+      "refresh": "Atualizar estado",
+      "emailSent": "Enviámos o email para os destinatários que indicou no pedido.",
+      "emailFailed": "Não conseguimos enviar o email. Pode verificar aqui se os ficheiros estão disponíveis."
     }
   }
 }

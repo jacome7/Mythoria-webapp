@@ -23,7 +23,7 @@ import {
 import {
   buildFinalConsumerAuditData,
   buildKeyInvoiceDocumentPayload,
-  creditPackageDescription,
+  invoiceLineDescription,
   type KeyInvoiceCustomerSource,
   type KeyInvoiceOrderLine,
 } from '@/lib/keyinvoice/document-builder';
@@ -182,7 +182,7 @@ function creditPackagePayloadLine(
 
   return {
     IdProduct: productId,
-    ProductName: creditPackageDescription(line.credits),
+    ProductName: invoiceLineDescription(line),
     Qty: String(line.quantity),
     Price: Number(line.unitPrice).toFixed(2),
     IdTax: taxId,
@@ -342,8 +342,25 @@ export function adminRetryBlockReasonForDocument(params: {
   return retrySkipReasonForDocument(params.document, params.hasInsertDocumentRequestedEvent);
 }
 
-function lineItemsFromOrder(order: PaymentOrder): KeyInvoiceOrderLine[] {
+export function lineItemsFromOrder(order: PaymentOrder): KeyInvoiceOrderLine[] {
   const metadata = metadataForOrder(order);
+  const bundle = order.creditBundle as {
+    directProduct?: string;
+    directWalletCents?: number;
+    unitsAdded?: number;
+  } | null;
+  if (bundle?.directProduct)
+    return [
+      {
+        packageId: 0,
+        packageKey: 'direct_' + bundle.directProduct,
+        credits: 0,
+        quantity: 1,
+        unitPrice: order.amount / 100,
+        directUnits: bundle.unitsAdded,
+        stripeRemainder: (bundle.directWalletCents ?? 0) > 0,
+      },
+    ];
   const items = metadata.orderTotals?.itemsBreakdown;
   if (!items?.length) {
     const creditBundle = order.creditBundle as { credits?: number; price?: number };

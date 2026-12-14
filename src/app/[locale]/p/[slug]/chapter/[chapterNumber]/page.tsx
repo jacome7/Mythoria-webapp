@@ -53,7 +53,7 @@ export default function PublicChapterPage() {
   const locale = useLocale();
   const tPublicStoryPage = useTranslations('PublicStoryPage');
   const tPublicStoryChapter = useTranslations('PublicStoryChapter');
-  const tLoading = useTranslations('Loading');
+  const tStoryReader = useTranslations('StoryReader');
   const tActions = useTranslations('Actions');
   const slug = Array.isArray(params?.slug)
     ? (params?.slug[0] ?? '')
@@ -63,38 +63,51 @@ export default function PublicChapterPage() {
     : ((params?.chapterNumber as string | undefined) ?? '');
   const chapterNumber = parseInt(chapterParam || '0', 10);
 
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<PublicChapterData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const chapterKey = `${locale}/${slug}/${chapterNumber}`;
+  const hasChapter = !!slug && chapterNumber > 0;
+  const [result, setResult] = useState<{
+    key: string;
+    data?: PublicChapterData;
+    error?: string;
+  }>();
   const [showSelfPrintModal, setShowSelfPrintModal] = useState(false);
+  const { data, error } = (result?.key === chapterKey ? result : undefined) ?? {};
+  const loading = hasChapter && result?.key !== chapterKey;
 
   useEffect(() => {
+    if (!hasChapter) return;
+    const request = new AbortController();
     const fetchPublicChapter = async () => {
       try {
-        const response = await fetch(`/api/p/${slug}/chapter/${chapterNumber}`);
-        const result = await response.json();
-        if (result.redirectToReader) {
+        const response = await fetch(`/api/p/${slug}/chapter/${chapterNumber}`, {
+          signal: request.signal,
+        });
+        const chapter = await response.json();
+        if (request.signal.aborted) return;
+        if (chapter.redirectToReader) {
           window.location.replace(`/${locale}/p/${slug}`);
           return;
         }
 
-        if (result.success) {
-          setData(result);
+        if (response.ok && chapter.success) {
+          setResult({ key: chapterKey, data: chapter });
         } else {
-          setError(result.error || tPublicStoryChapter('errors.failedToLoadChapter'));
+          setResult({
+            key: chapterKey,
+            error: tPublicStoryChapter('errors.failedToLoadChapter'),
+          });
         }
       } catch (err) {
-        console.error('Error fetching public chapter:', err);
-        setError(tPublicStoryChapter('errors.failedToLoadChapter'));
-      } finally {
-        setLoading(false);
+        if (!request.signal.aborted) {
+          console.error('Error fetching public chapter:', err);
+          setResult({ key: chapterKey, error: tPublicStoryChapter('errors.failedToLoadChapter') });
+        }
       }
     };
 
-    if (slug && chapterNumber) {
-      fetchPublicChapter();
-    }
-  }, [slug, chapterNumber, tPublicStoryChapter, locale]);
+    void fetchPublicChapter();
+    return () => request.abort();
+  }, [chapterKey, hasChapter, slug, chapterNumber, tPublicStoryChapter, locale]);
 
   // Set page title when data is loaded
   useEffect(() => {
@@ -113,9 +126,9 @@ export default function PublicChapterPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-base-100 flex items-center justify-center">
-        <div className="flex flex-col items-center space-y-4">
-          <Loader2 className="animate-spin w-8 h-8 text-primary" />
-          <p className="text-lg">{tLoading('default')}...</p>
+        <div role="status" className="flex flex-col items-center space-y-4">
+          <Loader2 aria-hidden="true" className="animate-spin w-8 h-8 text-primary" />
+          <p className="text-lg">{tStoryReader('loadingChapter')}</p>
         </div>
       </div>
     );
@@ -174,6 +187,7 @@ export default function PublicChapterPage() {
         }}
         chapters={chapters}
         currentChapter={chapterNumber}
+        focusChapterHeading
       />
 
       <ReaderExperiment lastChapter={isLastChapter} arm={readerArm} />
@@ -225,7 +239,7 @@ export default function PublicChapterPage() {
                   className="btn btn-outline flex items-center gap-2"
                 >
                   <Download className="w-4 h-4" />
-                  {tPublicStoryPage('actions.downloadPdf')}
+                  {tPublicStoryPage('actions.signInToDownloadPdf')}
                 </a>
               </Show>
             </div>

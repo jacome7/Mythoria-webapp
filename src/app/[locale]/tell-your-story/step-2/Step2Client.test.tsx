@@ -406,12 +406,14 @@ describe('Step 2 template submission integration', () => {
     seedJourney();
     saveStep2Submission(saved(), true);
     localStorage.setItem('currentStoryId', draftId);
+    sessionStorage.setItem('currentStoryId', draftId);
     localStorage.setItem('step2RelocatedInputs', '{}');
     renderStep(true, false);
     fireEvent.click(screen.getByRole('button', { name: 'Start a new story' }));
     expect(sessionStorage.getItem(TEMPLATE_SESSION_KEY)).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(localStorage.getItem('currentStoryId')).toBe(draftId);
+    expect(sessionStorage.getItem('currentStoryId')).toBe(draftId);
     fireEvent.click(screen.getByRole('button', { name: 'Start a new story' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete and start' }));
     await waitFor(() =>
@@ -420,6 +422,7 @@ describe('Step 2 template submission integration', () => {
     expect(sessionStorage.getItem(TEMPLATE_SESSION_KEY)).toBeNull();
     expect(readStep2Submission(owner, true)).toBeNull();
     expect(localStorage.getItem('currentStoryId')).toBeNull();
+    expect(sessionStorage.getItem('currentStoryId')).toBeNull();
     expect(localStorage.getItem('step2RelocatedInputs')).toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
   });

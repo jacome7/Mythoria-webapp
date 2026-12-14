@@ -23,6 +23,8 @@ import {
   SELF_PRINTING_SERVICE_CODE,
 } from '@/constants/pricing';
 import FaqComponent from '@/components/faq/FaqComponent';
+import DirectPricing from '@/components/direct-payments/DirectPricing';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 
 interface CreditPackage {
   id: number;
@@ -45,6 +47,10 @@ interface Service {
 }
 
 export default function PricingPage() {
+  return useDirectPayments() ? <DirectPricing /> : <LegacyPricing />;
+}
+
+function LegacyPricing() {
   const tPricingPage = useTranslations('PricingPage');
   const tFaq = useTranslations('Faq');
   const [services, setServices] = useState<Service[]>([]);

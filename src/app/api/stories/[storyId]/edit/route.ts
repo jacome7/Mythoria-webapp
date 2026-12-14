@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { getCurrentAuthor } from '@/lib/auth';
 import { ensureStoryIdAccess, AccessDeniedError } from '@/lib/authorization';
+import { targetAudienceEnum } from '@/db/schema/enums';
 import { storyService, chapterService } from '@/db/services';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
+
+const storyMetadataSchema = z.object({
+  title: z.string().max(255).optional(),
+  synopsis: z.string().nullish(),
+  dedicationMessage: z.string().nullish(),
+  customAuthor: z.string().nullish(),
+  coverUri: z.string().nullish(),
+  backcoverUri: z.string().nullish(),
+  targetAudience: z
+    .union([z.enum(targetAudienceEnum.enumValues), z.literal('').transform(() => null)])
+    .nullish(),
+});
 
 export async function GET(
   request: NextRequest,
@@ -80,11 +94,9 @@ export async function PATCH(
     }
 
     const { storyId } = await params;
-    const updates = await request.json();
 
-    // Check if user has access (owner or collaborator)
     try {
-      const story = await ensureStoryIdAccess(storyId, author.authorId);
+      const story = await ensureStoryIdAccess(storyId, author.authorId, 'edit');
       if (hasPremiumBookMarker(story.features)) {
         return NextResponse.json({ error: 'incompatible_book_features' }, { status: 422 });
       }
@@ -95,15 +107,14 @@ export async function PATCH(
       throw e;
     }
 
+    const updates = storyMetadataSchema.safeParse(await request.json().catch(() => null));
+    if (!updates.success) {
+      return NextResponse.json({ error: 'Invalid story metadata' }, { status: 400 });
+    }
+
     // Update story metadata
     const updatedStory = await storyService.updateStory(storyId, {
-      title: updates.title,
-      synopsis: updates.synopsis,
-      dedicationMessage: updates.dedicationMessage,
-      customAuthor: updates.customAuthor,
-      coverUri: updates.coverUri,
-      backcoverUri: updates.backcoverUri,
-      targetAudience: updates.targetAudience,
+      ...updates.data,
       updatedAt: new Date(),
     });
 

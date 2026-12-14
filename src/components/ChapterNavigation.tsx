@@ -37,18 +37,18 @@ export default function ChapterNavigation({
   };
 
   return (
-    <div className="dropdown dropdown-end relative">
-      <div tabIndex={0} role="button" className="btn btn-ghost btn-sm">
+    <div className="dropdown dropdown-end max-sm:!static sm:relative">
+      <button type="button" className="btn btn-ghost btn-sm" aria-label={getCurrentChapterTitle()}>
         <BookOpen className="w-4 h-4" />
         <span className="hidden sm:inline ml-2">{getCurrentChapterTitle()}</span>
         <span className="sm:hidden ml-1">
           {currentChapter === 0 ? tChapterNavigation('info') : `${currentChapter}`}
         </span>
         <ChevronDown className="w-3 h-3 ml-1" />
-      </div>
+      </button>
       <ul
         tabIndex={0}
-        className="dropdown-content menu !absolute !right-0 !top-full z-[80] mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-8.5rem)] overflow-y-auto !bg-base-100 opacity-100 rounded-box p-2 shadow-xl border border-base-300"
+        className="dropdown-content menu !absolute !right-2 sm:!right-0 !top-full z-[80] mt-2 w-64 max-w-[calc(100%-1rem)] sm:max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-8.5rem)] overflow-y-auto !bg-base-100 opacity-100 rounded-box p-2 shadow-xl border border-base-300"
       >
         {/* Story Information */}
         <li className="w-full">
@@ -76,7 +76,7 @@ export default function ChapterNavigation({
                 currentChapter === chapter.chapterNumber ? 'bg-primary/20' : 'hover:bg-base-200'
               }`}
             >
-              <span className="min-w-0 flex-1 truncate font-medium text-sm">
+              <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] font-medium text-sm">
                 {chapter.chapterNumber}. {chapter.title}
               </span>
             </button>

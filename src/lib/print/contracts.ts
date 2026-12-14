@@ -12,9 +12,14 @@ export const bindingSchema = z.enum(['paperback', 'hardcover']);
 export const deliveryPrioritySchema = z.enum(['normal', 'faster']);
 export type PrintDeliveryPriority = z.infer<typeof deliveryPrioritySchema>;
 
+export function readDirectPrintOrderId(options: unknown) {
+  return z.object({ directOrderId: z.uuid() }).safeParse(options).data?.directOrderId;
+}
+
 const deliverySelectionSchema = z.object({
   deliveryPriority: deliveryPrioritySchema.optional().catch(undefined),
   fasterDeliveryCredits: z.number().int().positive().optional().catch(undefined),
+  fasterDeliveryCents: z.number().int().nonnegative().optional().catch(undefined),
 });
 
 export function readPrintDeliveryPriority(printingOptions: unknown) {
@@ -24,6 +29,9 @@ export function readPrintDeliveryPriority(printingOptions: unknown) {
     deliveryPriority,
     fasterDeliveryCredits:
       deliveryPriority === 'faster' ? (selection?.fasterDeliveryCredits ?? 0) : 0,
+    ...(selection?.fasterDeliveryCents !== undefined && {
+      fasterDeliveryCents: deliveryPriority === 'faster' ? selection.fasterDeliveryCents : 0,
+    }),
   };
 }
 
@@ -159,6 +167,7 @@ export const emailVariablesSchema = z.object({
   OrderNumber: z.string(),
   OrderDate: z.string(),
   CreditCost: z.number(),
+  PaidAmountCents: z.number().int().positive().optional(),
   numberOfCopies: z.number(),
   storyTitle: z.string(),
   CoverImageURL: z.string(),

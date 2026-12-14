@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getCurrentAuthor } from '@/lib/auth';
 import { resolveServerAnalyticsContext } from '@/lib/analytics/server-context';
 import { startStoryGeneration } from '@/lib/story-generation';
+import { DirectPaymentError } from '@/lib/direct-payments';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { adEventId } from '@/lib/openai-ads/events';
 import { bookTypeSchema, PremiumBookContractError } from '@/lib/premium-children-book/contract';
@@ -11,6 +12,7 @@ import { PremiumBookSelectionError } from '@/lib/premium-children-book/selection
 const completeStorySchema = z.object({
   storyId: z.string().uuid(),
   idempotencyKey: z.string().uuid(),
+  directOrderId: z.uuid().optional(),
   expectedBookType: bookTypeSchema.optional(),
   features: z.object({
     ebook: z.boolean(),
@@ -39,6 +41,7 @@ export async function POST(request: NextRequest) {
         if (
           field === 'storyId' ||
           field === 'idempotencyKey' ||
+          field === 'directOrderId' ||
           field === 'deliveryAddress' ||
           field === 'expectedBookType'
         ) {
@@ -80,6 +83,7 @@ export async function POST(request: NextRequest) {
       clerkUserId: author.clerkUserId,
       storyId: input.storyId,
       idempotencyKey: input.idempotencyKey,
+      ...(input.directOrderId && { directOrderId: input.directOrderId }),
       features: input.features,
       expectedBookType: input.expectedBookType,
       deliveryAddress: input.deliveryAddress,
@@ -101,6 +105,9 @@ export async function POST(request: NextRequest) {
       { status: 202 },
     );
   } catch (error) {
+    if (error instanceof DirectPaymentError) {
+      return NextResponse.json({ error: error.code }, { status: error.status });
+    }
     if (error instanceof PremiumBookSelectionError) {
       return NextResponse.json({ error: error.code }, { status: 422 });
     }

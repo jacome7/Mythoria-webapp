@@ -7,6 +7,7 @@ import remarkRehype from 'remark-rehype';
 import rehypeSlug from 'rehype-slug';
 import rehypeAutolinkHeadings from 'rehype-autolink-headings';
 import rehypeStringify from 'rehype-stringify';
+import { prepareFaqMarkdown } from './faq-content';
 
 // Mark this route as dynamic since it uses searchParams
 export const dynamic = 'force-dynamic';
@@ -33,15 +34,16 @@ async function compileMarkdownToHtml(markdown: string): Promise<string> {
   return String(file);
 }
 
-async function compileFaqSections(sections: any[]) {
+async function compileFaqSections(sections: Awaited<ReturnType<typeof faqService.getFaqData>>) {
   return Promise.all(
-    (sections || []).map(async (section) => ({
+    sections.map(async (section) => ({
       ...section,
       entries: await Promise.all(
-        section.entries.map(async (entry: any) => {
+        section.entries.map(async (entry) => {
+          const contentMdx = prepareFaqMarkdown({ ...entry, sectionKey: section.sectionKey });
           try {
-            const contentHtml = await compileMarkdownToHtml(entry.contentMdx);
-            return { ...entry, contentHtml };
+            const contentHtml = await compileMarkdownToHtml(contentMdx);
+            return { ...entry, contentMdx, contentHtml };
           } catch (error) {
             console.error('Failed to compile FAQ entry MDX', { entryId: entry.id }, error);
             return { ...entry, contentHtml: '<p>Content temporarily unavailable.</p>' };

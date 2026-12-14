@@ -74,7 +74,8 @@ All entry points open the same **Share Modal** dialog with consistent options.
 ### Revoking Access
 
 - **Public stories**: Uncheck "Make story public" and regenerate to remove public access
-- **Private links**: Use the DELETE endpoint `/api/stories/{storyId}/share?linkId={token}` or `?revokeAll=true`
+- Owners can open **Share → Manage links** to see active private links, a short identifier, permissions and expiry. Confirm **Deactivate** to prevent future use. The dialog clears the generated link if it was deactivated.
+- An authenticated reader who redeemed a standard link may already be a viewer or editor. Revoking or expiring that link leaves their membership intact. Premium viewing links grant no persistent collaborator access.
 
 ### Rating and Feedback on Public Stories
 
@@ -345,52 +346,15 @@ _Private link creation_:
 
 #### GET `/api/stories/{storyId}/share`
 
-**Purpose**: List all active private share links for a story
+Owners receive `success: true`, `canManagePrivateLinks: true` and an array of active `shareLinks` for the story. Each entry includes `id`, `accessLevel` (`view` or `edit`), `createdAt` and `expiresAt`. Expired and revoked links are excluded. Editors receive `canManagePrivateLinks: false` and an empty array. Both responses retain the consent-dependent analytics reference when applicable.
 
-**Authorization**: Owner or editor collaborator only
-
-**Query filters**: Automatically excludes revoked and expired links
-
-**Response**:
-
-```typescript
-{
-  success: true,
-  shareLinks: [
-    {
-      id: string,
-      storyId: string,
-      accessLevel: 'view' | 'edit',
-      expiresAt: string,
-      revoked: boolean,
-      createdAt: string,
-      updatedAt: string
-    }
-  ]
-}
-```
+Treat each link ID as a bearer token. Responses are private and uncached. The service worker uses NetworkOnly for the management endpoint. Never log the full link, put it in analytics, or include it in support screenshots.
 
 #### DELETE `/api/stories/{storyId}/share`
 
-**Purpose**: Revoke share links
+Only the owner can revoke links. The dialog sends a JSON body with `linkId` to avoid including the token in the request URL. Existing callers can still use `?linkId={uuid}` or `?revokeAll=true`.
 
-**Authorization**: Owner or editor collaborator only
-
-**Query parameters**:
-
-- `linkId={uuid}`: Revoke specific link
-- `revokeAll=true`: Revoke all links for the story
-
-**Response**:
-
-```typescript
-{
-  success: true,
-  message: 'Share link revoked' | 'All share links revoked'
-}
-```
-
-**Implementation**: Sets `share_links.revoked = true` and updates `updatedAt`
+A single-link request requires a valid UUID. The update matches both story and link, sets `revoked` and updates `updatedAt`. The response contains `success: true` and a message. Repeated requests leave the link inactive. Membership is unchanged.
 
 #### GET `/api/share/{token}`
 
@@ -401,6 +365,8 @@ _Private link creation_:
 **Response scenarios**:
 
 _Expired/revoked token_:
+
+The guest page uses the HTTP 410 status to show a translated explanation and suggest asking the owner for a new link. Other request failures use localized fallback text. Keep raw API messages out of the guest interface.
 
 ```typescript
 // Status: 410 Gone
@@ -660,14 +626,14 @@ _Valid token, authenticated user_:
 
 #### Story Access Control (`src/lib/authorization.ts`)
 
-**Function**: `ensureStoryIdAccess(storyId, requesterAuthorId)`
+**Function**: `ensureStoryIdAccess(storyId, requesterAuthorId, requiredPermission = 'view')`
 
 **Purpose**: Validates ID-based story access (not public routes)
 
 **Rules**:
 
 1. User is story owner (`story.authorId === requesterAuthorId`)
-2. OR user is collaborator (viewer/editor role in `story_collaborators`)
+2. Standard books also permit collaborators to read. Chapter saves, chapter history, story metadata changes and legacy AI editing jobs require the owner or an editor. Direct-payment AI edits remain owner-only.
 3. Public status does NOT grant ID-based access
 
 **Throws**: `AccessDeniedError` if access denied or story doesn't exist (obscures existence for security)
@@ -688,14 +654,14 @@ _Valid token, authenticated user_:
 
 - UUID tokens provide ~2^122 bits of entropy (unpredictable)
 - Expiration enforced on every access (30 days default)
-- Revocation flag enables instant access termination
+- Revocation prevents subsequent token use. Existing collaborator permissions remain in effect.
 - Token validation happens before revealing story existence
 
 **Collaborator creation**:
 
 - Uses Clerk authentication to prevent identity spoofing
 - `authorService.syncUserOnSignIn()` ensures consistent user records
-- Existing collaborators with higher permissions aren't downgraded
+- Opening a valid standard edit link upgrades a viewer to editor. A subsequent view link preserves editor access.
 
 #### Data Exposure
 

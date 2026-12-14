@@ -14,7 +14,7 @@ export async function chapterJobAccessError(storyId: unknown) {
   const author = await authorService.getAuthorByClerkId(userId);
   try {
     if (!author) throw new AccessDeniedError();
-    const story = await ensureStoryIdAccess(id.data, author.authorId);
+    const story = await ensureStoryIdAccess(id.data, author.authorId, 'edit');
     if (hasPremiumBookMarker(story.features)) {
       return NextResponse.json(
         { success: false, error: 'incompatible_book_features' },

@@ -1,4 +1,5 @@
-// Test file for image job status credit deduction idempotency
+// These jobs predate the direct-payment ledger and still use legacy settlement.
+jest.mock('@/lib/direct-payments', () => ({ isDirectPaymentsEnabled: () => false }));
 
 // Mock next/server to avoid relying on Web API Request in Jest environment
 jest.mock('next/server', () => ({

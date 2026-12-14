@@ -179,27 +179,43 @@ function StoryChapter({ storyId, chapterNumber }: { storyId: string; chapterNumb
   return (
     <div className="min-h-screen bg-base-100">
       {/* Action Bar */}
-      <div className="relative z-[80] overflow-visible bg-base-200 border-b border-base-300 p-4 print:hidden">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <button onClick={navigateToMyStories} className="btn btn-ghost btn-sm">
-            <ArrowLeft className="w-4 h-4 mr-2" />
+      <div className="relative z-[80] overflow-visible bg-base-200 border-b border-base-300 px-1 py-3 sm:px-4 print:hidden">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-1 sm:gap-2 max-sm:[&_.btn-sm]:px-2">
+          <button
+            aria-label={tActions('backToMyStories')}
+            onClick={navigateToMyStories}
+            className="btn btn-ghost btn-sm"
+          >
+            <ArrowLeft className="w-4 h-4 sm:mr-2" />
             <span className="hidden sm:inline">{tActions('backToMyStories')}</span>
           </button>
 
-          <div className="flex items-center gap-2">
-            <button onClick={navigateToListen} className="btn btn-ghost btn-sm">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
+            <button
+              aria-label={tActions('listen')}
+              onClick={navigateToListen}
+              className="btn btn-ghost btn-sm"
+            >
               <Volume2 className="w-4 h-4" />
               <span className="hidden sm:inline sm:ml-2">{tActions('listen')}</span>
             </button>
 
-            <button onClick={navigateToEdit} className="btn btn-ghost btn-sm">
+            <button
+              aria-label={tActions('edit')}
+              onClick={navigateToEdit}
+              className="btn btn-ghost btn-sm"
+            >
               <Edit3 className="w-4 h-4" />
               <span className="hidden sm:inline sm:ml-2">{tActions('edit')}</span>
             </button>
 
             <StoryPrintActions onPrint={handlePrint} onDownload={handleDownload} />
 
-            <button onClick={handleShare} className="btn btn-ghost btn-sm">
+            <button
+              aria-label={tActions('share')}
+              onClick={handleShare}
+              className="btn btn-ghost btn-sm"
+            >
               <Share2 className="w-4 h-4" />
               <span className="hidden sm:inline sm:ml-2">{tActions('share')}</span>
             </button>

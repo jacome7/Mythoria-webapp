@@ -13,11 +13,18 @@ const leftJoinMock: jest.Mock = jest.fn();
 leftJoinMock.mockImplementation(() => ({ leftJoin: leftJoinMock, where: whereMock }));
 const fromMock = jest.fn(() => ({ leftJoin: leftJoinMock, where: whereMock }));
 const selectMock = jest.fn(() => ({ from: fromMock }));
+const onConflictDoNothingMock = jest.fn();
+const onConflictDoUpdateMock = jest.fn();
+const valuesMock = jest.fn(() => ({
+  onConflictDoNothing: onConflictDoNothingMock,
+  onConflictDoUpdate: onConflictDoUpdateMock,
+}));
+const insertMock = jest.fn();
 
 jest.mock('@/db', () => ({
   db: {
     select: () => selectMock(),
-    insert: jest.fn(() => ({ values: jest.fn() })),
+    insert: (table: unknown) => insertMock(table),
   },
 }));
 
@@ -40,11 +47,11 @@ jest.mock('@/db/schema', () => ({
     expiresAt: 'expiresAt',
     revoked: 'revoked',
   },
-  storyCollaborators: { storyId: 'storyId', userId: 'userId' },
+  storyCollaborators: { storyId: 'storyId', userId: 'userId', role: 'role' },
   authors: { authorId: 'authorId', displayName: 'displayName', clerkUserId: 'clerkUserId' },
 }));
 
-jest.mock('drizzle-orm', () => ({ eq: jest.fn(() => ({})), and: jest.fn(() => ({})) }));
+jest.mock('drizzle-orm', () => ({ eq: (column: string, value: unknown) => ({ column, value }) }));
 jest.mock('@/db/services', () => ({ authorService: { syncUserOnSignIn: jest.fn() } }));
 
 const loadPremiumMock = jest.fn();
@@ -81,6 +88,7 @@ function premiumShareRequest(consent: 'granted' | 'denied', revoked: boolean) {
 describe('GET /api/share/[token]', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    insertMock.mockReturnValue({ values: valuesMock });
     currentUserMock.mockResolvedValue(null);
     loadPremiumMock.mockResolvedValue(premiumBook);
   });
@@ -132,6 +140,71 @@ describe('GET /api/share/[token]', () => {
       maxAge: 120,
     });
     expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['edit', 'view'] as const)('grants access from a valid %s link', async (accessLevel) => {
+    authMock.mockResolvedValue({ userId: 'reader' });
+    limitMock
+      .mockResolvedValueOnce([
+        {
+          storyId: 'story-1',
+          accessLevel,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          revoked: false,
+          story: { title: 'The Quest', authorId: 'owner-author' },
+        },
+      ])
+      .mockResolvedValueOnce([{ authorId: 'reader-author' }]);
+
+    const response = await GET(new Request(`https://mythoria.pt/api/share/${viewToken}`), {
+      params: Promise.resolve({ token: viewToken }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, accessLevel });
+    if (accessLevel === 'edit') {
+      expect(valuesMock).toHaveBeenCalledWith({
+        storyId: 'story-1',
+        userId: 'reader-author',
+        role: 'editor',
+      });
+      expect(onConflictDoUpdateMock).toHaveBeenCalledWith({
+        target: ['storyId', 'userId'],
+        set: { role: 'editor' },
+        setWhere: { column: 'role', value: 'viewer' },
+      });
+      expect(onConflictDoNothingMock).not.toHaveBeenCalled();
+    } else {
+      expect(valuesMock).toHaveBeenCalledWith({
+        storyId: 'story-1',
+        userId: 'reader-author',
+        role: 'viewer',
+      });
+      expect(onConflictDoNothingMock).toHaveBeenCalledWith({ target: ['storyId', 'userId'] });
+      expect(onConflictDoUpdateMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    { revoked: true, timeOffset: 60_000 },
+    { revoked: false, timeOffset: -60_000 },
+  ])('does not redeem a revoked or expired edit link (%j)', async ({ revoked, timeOffset }) => {
+    authMock.mockResolvedValue({ userId: 'reader' });
+    limitMock.mockResolvedValueOnce([
+      {
+        storyId: 'story-1',
+        accessLevel: 'edit',
+        expiresAt: new Date(Date.now() + timeOffset).toISOString(),
+        revoked,
+      },
+    ]);
+
+    const response = await GET(new Request(`https://mythoria.pt/api/share/${viewToken}`), {
+      params: Promise.resolve({ token: viewToken }),
+    });
+
+    expect(response.status).toBe(410);
+    expect(insertMock).not.toHaveBeenCalled();
   });
 
   it.each([

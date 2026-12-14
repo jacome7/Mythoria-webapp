@@ -229,14 +229,18 @@ function StoryCover({ storyId }: { storyId: string }) {
     <div className="min-h-screen bg-base-100">
       <QualifiedShareOpen storyId={storyId} />
       {/* Action Bar */}
-      <div className="relative z-[80] overflow-visible bg-base-200 border-b border-base-300 px-3 py-3 sm:px-4 print:hidden">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
-          <button onClick={navigateToMyStories} className="btn btn-ghost btn-sm shrink-0">
-            <ArrowLeft className="w-4 h-4 mr-2" />
+      <div className="relative z-[80] overflow-visible bg-base-200 border-b border-base-300 px-1 py-3 sm:px-4 print:hidden">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-1 sm:gap-2 max-sm:[&_.btn-sm]:px-2">
+          <button
+            aria-label={tActions('backToMyStories')}
+            onClick={navigateToMyStories}
+            className="btn btn-ghost btn-sm shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 sm:mr-2" />
             <span className="hidden sm:inline">{tActions('backToMyStories')}</span>
           </button>
 
-          <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <button
               type="button"
               onClick={premiumBook ? leavePremiumEditMode : undefined}
@@ -248,7 +252,11 @@ function StoryCover({ storyId }: { storyId: string }) {
               <span className="hidden sm:inline sm:ml-2">{tActions('read')}</span>
             </button>
 
-            <button onClick={navigateToListen} className="btn btn-ghost btn-sm">
+            <button
+              aria-label={tActions('listen')}
+              onClick={navigateToListen}
+              className="btn btn-ghost btn-sm"
+            >
               <Volume2 className="w-4 h-4" />
               <span className="hidden sm:inline sm:ml-2">{tActions('listen')}</span>
             </button>
@@ -292,7 +300,11 @@ function StoryCover({ storyId }: { storyId: string }) {
             )}
 
             {(!premiumBook || canSharePremiumBook) && (
-              <button onClick={handleDuplicate} className="btn btn-ghost btn-sm">
+              <button
+                aria-label={tActions('duplicate')}
+                onClick={handleDuplicate}
+                className="btn btn-ghost btn-sm"
+              >
                 <Copy className="w-4 h-4" />
                 <span className="hidden sm:inline sm:ml-2">{tActions('duplicate')}</span>
               </button>

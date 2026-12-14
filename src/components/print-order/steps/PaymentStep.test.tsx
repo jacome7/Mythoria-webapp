@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
+import { DirectPaymentsProvider } from '@/components/direct-payments/DirectPaymentsProvider';
+import type { DirectQuote } from '@/components/direct-payments/checkout-client';
 import PaymentStep from './PaymentStep';
 
 jest.mock('@clerk/nextjs', () => ({
@@ -28,6 +30,7 @@ type Settings = {
   squareLuluCustomerCountries?: string[];
   automaticLuluRelease?: boolean;
   fasterDeliveryCredits?: number | null;
+  directQuote?: DirectQuote;
 };
 async function show(
   settings: Settings,
@@ -53,6 +56,7 @@ async function show(
       ],
     },
     '/api/my-credits': { currentBalance: balance },
+    ...(settings.directQuote && { '/api/direct-payments/quote': settings.directQuote }),
   };
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/print-requests/options' && init?.method === 'POST') {
@@ -98,11 +102,49 @@ async function show(
     );
   }
   await act(async () => {
-    render(<Checkout />);
+    render(
+      <DirectPaymentsProvider enabled={Boolean(settings.directQuote)}>
+        <Checkout />
+      </DirectPaymentsProvider>,
+    );
   });
   const place = await screen.findByRole('button', { name: 'buttons.placeOrder' });
   return { onPlaceOrder, place, checkFasterDelivery };
 }
+
+it.each([
+  { status: undefined, due: '€17.00', label: 'payAndContinue' },
+  { status: 'ready' as const, due: '€0.00', label: 'resumeOrder' },
+])(
+  'confirms euros and due amount for a print quote in state $status',
+  async ({ status, due, label }) => {
+    const { place } = await show(
+      {
+        luluDefault: false,
+        hardcoverAvailable: false,
+        directQuote: {
+          status,
+          priceCents: 2700,
+          walletCents: 1000,
+          stripeCents: 1700,
+          balanceCents: 0,
+          isFree: false,
+        },
+      },
+      false,
+    );
+
+    await waitFor(() => expect(place).toBeEnabled());
+    fireEvent.click(place);
+    const confirmation = within(screen.getByRole('dialog', { name: 'payment.confirmOrder' }));
+    expect(confirmation.getByText('payment.total').parentElement).toHaveTextContent('€27.00');
+    expect(confirmation.getByText('balanceApplied').parentElement).toHaveTextContent('€10.00');
+    expect(confirmation.getByText('dueToday').parentElement).toHaveTextContent(due);
+    expect(confirmation.getByRole('button', { name: label })).toBeEnabled();
+    if (status === 'ready')
+      expect(confirmation.getByText('paymentReceived').parentElement).toHaveTextContent('€17.00');
+  },
+);
 
 it.each([
   { luluDefault: false, hardcoverAvailable: false, active: true },
@@ -401,9 +443,18 @@ it('keeps the proof email with the purchaser and requires deliberate gift recipi
   const role = screen.getByRole('combobox', { name: 'payment.deliveryRole' });
   fireEvent.change(role, { target: { value: 'purchaser' } });
   expect(screen.getByLabelText('payment.recipientEmail')).toHaveValue('reader@example.org');
+  fireEvent.change(screen.getByLabelText('payment.recipientName'), {
+    target: { value: 'My full name' },
+  });
+  fireEvent.change(role, { target: { value: 'someone_else' } });
+  fireEvent.change(screen.getByLabelText('payment.recipientName'), {
+    target: { value: 'Saved recipient' },
+  });
+  fireEvent.change(role, { target: { value: 'purchaser' } });
+  expect(screen.getByLabelText('payment.recipientName')).toHaveValue('My full name');
   fireEvent.change(role, { target: { value: 'someone_else' } });
   expect(screen.getByLabelText('payment.recipientEmail')).toHaveValue('');
-  expect(screen.getByLabelText('payment.recipientName')).toHaveValue('');
+  expect(screen.getByLabelText('payment.recipientName')).toHaveValue('Saved recipient');
   expect(place).toBeDisabled();
   fireEvent.change(screen.getByLabelText('payment.recipientName'), {
     target: { value: 'Gift Recipient' },

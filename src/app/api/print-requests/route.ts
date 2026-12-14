@@ -11,6 +11,7 @@ import {
   stories,
 } from '@/db/schema';
 import { getCurrentAuthor } from '@/lib/auth';
+import { DirectPaymentError } from '@/lib/direct-payments';
 import { printOrderRequestedOutboxEntry } from '@/lib/product-generation';
 import { resolveServerAnalyticsContext } from '@/lib/analytics/server-context';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
@@ -23,6 +24,8 @@ import {
   readPrintDeliveryPriority,
 } from '@/lib/print/contracts';
 import { sendDuePrintReceipt } from '@/lib/print/order-receipt';
+import { requireSameOrigin } from '@/lib/referrals/http';
+import { ReferralError } from '@/lib/referrals/policy';
 
 const statuses = z.enum([
   'requested',
@@ -37,11 +40,14 @@ const checkoutEnvelope = z.union([
   z.object({ checkout: checkoutSchema }).strict(),
   z
     .object({
-      recover: z.object({
-        storyId: z.uuid(),
-        intentId: z.uuid(),
-        analyticsContext: z.unknown().optional(),
-      }),
+      recover: z.union([
+        z.object({
+          storyId: z.uuid(),
+          intentId: z.uuid(),
+          analyticsContext: z.unknown().optional(),
+        }),
+        z.object({ directOrderId: z.uuid(), analyticsContext: z.unknown().optional() }).strict(),
+      ]),
     })
     .strict(),
 ]);
@@ -126,6 +132,7 @@ export async function POST(request: NextRequest) {
         'This checkout has been updated. If you already submitted an order, check your email. Reload the page to start a new order.',
       );
     const envelope = checkoutEnvelope.parse(body);
+    if ('recover' in envelope && 'directOrderId' in envelope.recover) requireSameOrigin(request);
     const order =
       'checkout' in envelope
         ? await startPrintCheckout(envelope.checkout, author)
@@ -208,6 +215,11 @@ export async function POST(request: NextRequest) {
       adEventId: adConversion.eventId,
     });
   } catch (error) {
+    if (error instanceof DirectPaymentError || error instanceof ReferralError)
+      return NextResponse.json(
+        { success: false, code: error.code, error: error.code },
+        { status: error.status },
+      );
     if (error instanceof PrintError)
       return NextResponse.json(
         { success: false, code: error.code, error: error.message },

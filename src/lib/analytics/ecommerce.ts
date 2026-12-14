@@ -84,7 +84,7 @@ export interface GA4EcommerceItem {
   item_id: string;
   item_name: string;
   item_brand: 'Mythoria';
-  item_category: 'Credits';
+  item_category: 'Credits' | 'Services';
   price: number;
   quantity: number;
   item_variant?: string;

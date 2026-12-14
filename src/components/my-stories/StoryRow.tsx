@@ -1,7 +1,7 @@
 'use client';
 
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Copy,
   Download,
@@ -54,6 +54,7 @@ export default function StoryRow({
   const router = useRouter();
   const premium = story.bookType === premiumBookType;
 
+  const trigger = useRef<HTMLButtonElement>(null);
   const [openMenu, setOpenMenu] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{
     top?: number;
@@ -69,6 +70,13 @@ export default function StoryRow({
         : null;
 
   useEffect(() => {
+    if (!openMenu) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenMenu(false);
+        trigger.current?.focus();
+      }
+    };
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Element;
       if (
@@ -81,7 +89,11 @@ export default function StoryRow({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', dismiss);
+    };
   }, [openMenu, story.storyId]);
 
   const desktopDateOptions: FormatOptions = {
@@ -189,11 +201,11 @@ export default function StoryRow({
       <td className="px-1 py-1 text-sm md:px-3 md:py-2">
         {formatDate(story.createdAt, isMobile ? mobileDateOptions : desktopDateOptions)}
       </td>
-      <td className="break-words px-2 py-1 font-medium leading-snug md:px-4 md:py-2">
+      <td className="[overflow-wrap:anywhere] px-2 py-1 font-medium leading-snug md:px-4 md:py-2">
         {story.status === 'published' ? (
           <Link
             href={`/${locale}/stories/${story.storyId}`}
-            className="inline-flex items-center gap-2 text-primary hover:text-primary-focus hover:underline cursor-pointer"
+            className="inline-flex max-w-full items-center gap-2 text-primary hover:text-primary-focus hover:underline cursor-pointer"
           >
             {premium && story.coverUri && (
               <Image
@@ -206,10 +218,19 @@ export default function StoryRow({
                 className="aspect-square shrink-0 rounded object-cover"
               />
             )}
-            {story.title}
+            <span className="min-w-0">{story.title}</span>
           </Link>
         ) : (
           <span>{story.title}</span>
+        )}
+        {story.isCopy && (
+          <span className="badge badge-sm badge-outline ml-1">{tMyStoriesPage('copyBadge')}</span>
+        )}
+        {story.status === 'published' && (
+          <span className="block text-xs font-normal text-base-content/75">
+            {tMyStoriesPage('status.published')}
+            {story.isPublic && <> · {tMyStoriesPage('publicBadge')}</>}
+          </span>
         )}
       </td>
       <td className="px-1 py-1 text-center md:px-2 md:py-2">
@@ -220,7 +241,7 @@ export default function StoryRow({
 
             return (
               <span
-                aria-label={label}
+                aria-hidden={story.status === 'published'}
                 className="inline-flex h-8 w-8 items-center justify-center"
                 title={label}
               >
@@ -372,13 +393,21 @@ export default function StoryRow({
         </div>
         <div className="md:hidden relative flex justify-end">
           <button
-            className="btn btn-ghost btn-sm min-h-9 w-10 px-0 mx-1"
+            ref={trigger}
+            type="button"
+            aria-label={tMyStoriesPage('actions.forStory', {
+              title: story.isCopy
+                ? story.title + ' (' + tMyStoriesPage('copyBadge') + ')'
+                : story.title,
+            })}
+            aria-expanded={openMenu}
+            aria-controls={openMenu ? 'story-menu-' + story.storyId : undefined}
+            className="btn btn-ghost btn-sm min-h-11 w-11 px-0"
             data-story-menu={story.storyId}
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const spaceBelow = window.innerHeight - rect.bottom;
-              // If less than 350px space below, open upwards
-              if (spaceBelow < 350) {
+              if (spaceBelow < 350 && rect.top > spaceBelow) {
                 setMenuPosition({
                   bottom: window.innerHeight - rect.top + 4,
                   right: window.innerWidth - rect.right,
@@ -398,17 +427,22 @@ export default function StoryRow({
             menuPosition &&
             createPortal(
               <div
+                id={'story-menu-' + story.storyId}
                 data-story-menu-panel={story.storyId}
-                className="fixed z-[10000] bg-base-100 border border-base-300 rounded-lg shadow-xl min-w-48"
+                className="fixed z-[10000] bg-base-100 border border-base-300 rounded-lg shadow-xl min-w-48 max-w-[calc(100vw-2rem)] overflow-y-auto [overflow-wrap:anywhere]"
                 style={{
                   top: menuPosition.top ? `${menuPosition.top}px` : 'auto',
                   bottom: menuPosition.bottom ? `${menuPosition.bottom}px` : 'auto',
                   right: `${menuPosition.right}px`,
+                  maxHeight: Math.max(
+                    0,
+                    window.innerHeight - (menuPosition.bottom ?? menuPosition.top ?? 0) - 8,
+                  ),
                   backgroundColor: 'var(--color-base-100)',
                   isolation: 'isolate',
                 }}
               >
-                <div className="p-2 space-y-1">
+                <div className="p-2 space-y-1 [&>button]:min-h-11 [&>a]:min-h-11">
                   {(!premium || story.premiumAudiobookAvailable) &&
                     (story.status === 'published' ? (
                       <Link

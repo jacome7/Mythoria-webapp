@@ -1,7 +1,16 @@
 /** @jest-environment node */
+import { createHash } from 'node:crypto';
 
 const transactionMock = jest.fn();
 const enqueueAdConversionMock = jest.fn();
+const consumeDirectOrderMock = jest.fn();
+const restoreDirectOrderByActionMock = jest.fn();
+
+jest.mock('@/lib/direct-payments', () => ({
+  ...jest.requireActual('@/lib/direct-payments'),
+  consumeDirectOrder: (...args: unknown[]) => consumeDirectOrderMock(...args),
+  restoreDirectOrderByAction: (...args: unknown[]) => restoreDirectOrderByActionMock(...args),
+}));
 
 jest.mock('@/lib/openai-ads/outbox', () => ({
   enqueueAdConversion: (...args: unknown[]) => enqueueAdConversionMock(...args),
@@ -123,6 +132,123 @@ describe('product generation requests', () => {
     ).rejects.toThrow('unavailable for paid printing');
     expect(tx.insert).not.toHaveBeenCalled();
     expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('uses a fresh run for a restored order and retains the author credit balance', async () => {
+    const failed = { ...input, runId: 'old-run', status: 'failed' };
+    const directOrderId = 'ad915b13-e8fd-4a51-b7ac-5e1e98db6c76';
+    const selectRows = [[failed], [], [{ totalCredits: 1 }]];
+    const insertValues = jest.fn((values: Record<string, unknown>) => ({
+      returning: jest.fn().mockResolvedValue([{ ...values, status: 'pending' }]),
+    }));
+    const tx = {
+      execute: jest.fn(),
+      select: jest.fn(() => ({
+        from: jest.fn(() => ({
+          where: jest.fn(() => {
+            const result = selectRows.shift();
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          }),
+        })),
+      })),
+      insert: jest.fn(() => ({ values: insertValues })),
+      update: jest.fn(),
+    };
+    transactionMock.mockImplementation(async (callback) => callback(tx));
+
+    const started = await startProductGeneration({ ...input, directOrderId });
+
+    expect(consumeDirectOrderMock).toHaveBeenCalledWith(
+      {
+        authorId: input.authorId,
+        orderId: directOrderId,
+        targetId: input.storyId,
+        product: 'audiobook',
+        actionId: started.request.runId,
+      },
+      tx,
+    );
+    expect(started.request.runId).not.toBe(failed.runId);
+    expect(started).toMatchObject({
+      duplicate: false,
+      remainingCredits: 1,
+      request: { creditsSpent: 0, fundingSource: 'direct_payment' },
+    });
+    expect(tx.insert).toHaveBeenCalledTimes(1);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('only resumes a pending direct request with the same order and launch options', async () => {
+    const directOrderId = 'c5b2c9ce-5c0e-4544-9387-9070446809bd';
+    const directOptions = { voice: 'Sulafat', includeBackgroundMusic: false };
+    const fingerprint = createHash('sha256').update(JSON.stringify(directOptions)).digest('hex');
+    const pending = {
+      ...input,
+      runId: 'pending-run',
+      status: 'pending',
+      fundingSource: 'direct_payment',
+      idempotencyKey: `direct:${directOrderId}:pending-run:${fingerprint}`,
+    };
+    const selectRows = [[], [pending], [pending], [pending], [{ totalCredits: 1 }]];
+    const tx = {
+      execute: jest.fn(),
+      select: () => ({
+        from: () => ({
+          where: () => {
+            const result = selectRows.shift();
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          },
+        }),
+      }),
+    };
+    transactionMock.mockImplementation(async (callback) => callback(tx));
+
+    await expect(
+      startProductGeneration({
+        ...input,
+        directOrderId: 'ad915b13-e8fd-4a51-b7ac-5e1e98db6c76',
+        directOptions,
+      }),
+    ).rejects.toMatchObject({ code: 'product_generation_in_progress' });
+    await expect(
+      startProductGeneration({ ...input, directOrderId, directOptions: { voice: 'Other' } }),
+    ).rejects.toMatchObject({ code: 'product_launch_options_changed' });
+    expect(consumeDirectOrderMock).not.toHaveBeenCalled();
+
+    await expect(
+      startProductGeneration({ ...input, directOrderId, directOptions }),
+    ).resolves.toMatchObject({ duplicate: true, request: pending });
+    expect(consumeDirectOrderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: pending.runId, orderId: directOrderId }),
+      tx,
+    );
+  });
+
+  it('restores a direct order after a confirmed queue rejection', async () => {
+    const run = {
+      ...input,
+      runId: 'direct-run',
+      status: 'pending',
+      creditsSpent: 0,
+      fundingSource: 'direct_payment',
+      consent: null,
+    };
+    const tx = {
+      select: () => ({ from: () => ({ where: () => ({ for: async () => [run] }) }) }),
+      update: jest.fn(() => ({ set: () => ({ where: async () => undefined }) })),
+      insert: jest.fn(),
+    };
+    transactionMock.mockImplementation(async (callback) => callback(tx));
+    await expect(compensateProductGeneration(run.runId, 'queue', 'rejected')).resolves.toBe(true);
+    expect(restoreDirectOrderByActionMock).toHaveBeenCalledWith(
+      { authorId: input.authorId, actionId: run.runId, product: 'audiobook' },
+      tx,
+    );
+    expect(tx.insert).not.toHaveBeenCalled();
   });
 
   it('returns an existing request without a second debit', async () => {

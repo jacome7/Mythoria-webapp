@@ -1,9 +1,11 @@
+import { publicEuroPrices } from '@/lib/direct-payments/public-pricing';
 import { NextResponse, NextRequest } from 'next/server';
 import { pricingService, storyService } from '@/db/services';
 import { getCurrentAuthor } from '@/lib/auth';
 import { PRINTED_FASTER_DELIVERY_SERVICE_CODE } from '@/constants/pricing';
 
 export async function GET(request: NextRequest) {
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') return publicEuroPrices();
   try {
     const { searchParams } = new URL(request.url);
     const serviceCode = searchParams.get('serviceCode');

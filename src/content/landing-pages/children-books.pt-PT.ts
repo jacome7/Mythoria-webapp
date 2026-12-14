@@ -56,7 +56,7 @@ export const childrenBooksLandingPage: LandingPageContent = {
     headline:
       'Transforme nomes, interesses, pessoas, animais, lugares, memórias ou desenhos numa história que parece ter sido feita só para ela.',
     subheadline:
-      'Escolhe os detalhes, o tom e o estilo. O custo atual em créditos aparece antes de confirmares; áudio, PDF e impressão são opções à parte.',
+      'Escolha os detalhes, o tom e o estilo. Veja o preço antes de confirmar. O audiolivro, os PDFs e a impressão são opcionais.',
     imageSrc: `${landingBase}/hero/hero.jpeg`,
     imageAlt:
       'Livro infantil Mia e a Pastelaria da Lua num cenário de leitura noturna, criado com a Mythoria',
@@ -76,7 +76,7 @@ export const childrenBooksLandingPage: LandingPageContent = {
   whyThisFits: {
     title: 'Uma história criada e revista por um adulto.',
     body: [
-      'Não precisas de saber escrever uma história inteira. Começa com os detalhes que conheces e escolhe uma direção narrativa e visual.',
+      'Não precisa de escrever uma história inteira. Comece pelos detalhes que conhece e escolha o estilo da história e das ilustrações.',
       'Antes de o livro sair do espaço privado, o adulto deve confirmar nomes, texto, imagens, pessoas identificáveis e tudo o que prefere retirar.',
     ],
   },

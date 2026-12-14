@@ -14,6 +14,7 @@ export default async function SignUpPage({ params }: { params: Promise<{ locale:
   // Extract all needed translations
   const translations = {
     title: tSignUpPage('title'),
+    requiredChoice: tSignUpPage('requiredChoice'),
     subtitle: tSignUpPage('subtitle'),
     pageTitle: tSignUpPage('pageTitle'),
     pageSubtitle: tSignUpPage('pageSubtitle'),

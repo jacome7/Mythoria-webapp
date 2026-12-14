@@ -7,7 +7,8 @@
     "redirecting": "Redirigiendo...",
     "errors": {
       "unableToAccess": "No se puede acceder a la historia compartida",
-      "failedToAccess": "Error al acceder a la historia compartida"
+      "failedToAccess": "Error al acceder a la historia compartida",
+      "linkExpiredOrRevoked": "Este enlace ha caducado o se ha revocado. Pide un enlace nuevo a la persona que compartió la historia."
     },
     "auth": {
       "signInToEdit": "Inicia sesión para colaborar en esta historia",

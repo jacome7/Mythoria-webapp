@@ -1,7 +1,12 @@
+import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
 import { useState } from 'react';
 import CreditConfirmationModal from '../CreditConfirmationModal';
 import JobProgressModal from '../JobProgressModal';
 import { createImageEditJob } from '@/utils/async-job-api';
+import { useTranslations } from 'next-intl';
+import ModalPortal from '../ModalPortal';
+import { useDirectPayments } from '../direct-payments/DirectPaymentsProvider';
+import { DirectEditPrice, useEditPurchase } from '../direct-payments/DirectEditPrice';
 
 interface CreditInfo {
   canEdit: boolean;
@@ -30,9 +35,13 @@ interface UseImageEditJobOptions {
 }
 
 export function useImageEditJob({ onComplete, onError }: UseImageEditJobOptions) {
+  const directPayments = useDirectPayments();
+  const tDirect = useTranslations('DirectPayments');
   const [creditInfo, setCreditInfo] = useState<CreditInfo | null>(null);
   const [showCreditConfirmation, setShowCreditConfirmation] = useState(false);
   const [pendingParams, setPendingParams] = useState<JobParams | null>(null);
+  const editPurchase = useEditPurchase(directPayments && Boolean(pendingParams), 'image_edits', 1);
+  const [starting, setStarting] = useState(false);
   const [showJobProgress, setShowJobProgress] = useState(false);
   const [currentJobId, setCurrentJobId] = useState<string | null>(null);
 
@@ -71,6 +80,11 @@ export function useImageEditJob({ onComplete, onError }: UseImageEditJobOptions)
   };
 
   const requestJob = async (params: JobParams) => {
+    if (directPayments) {
+      setPendingParams(params);
+      setShowCreditConfirmation(true);
+      return null;
+    }
     const credits = await checkCredits(params.storyId);
     if (!credits) {
       return 'Unable to check credits';
@@ -90,8 +104,71 @@ export function useImageEditJob({ onComplete, onError }: UseImageEditJobOptions)
     }
   };
 
+  const confirmDirectEdit = async () => {
+    if (!pendingParams || starting) return;
+    if (editPurchase.packs > 0) {
+      await editPurchase.checkout.purchase({
+        kind: 'image_edit',
+        storyId: pendingParams.storyId,
+        body: { ...pendingParams },
+      });
+      return;
+    }
+    setStarting(true);
+    const error = await startJob(pendingParams);
+    setStarting(false);
+    if (error) {
+      onError(error);
+      editPurchase.refresh();
+    } else {
+      setShowCreditConfirmation(false);
+    }
+  };
+
   const CreditConfirmation =
-    showCreditConfirmation && creditInfo ? (
+    directPayments && showCreditConfirmation && pendingParams ? (
+      <ModalPortal>
+        <div
+          className="modal modal-open"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tDirect('imageEdit')}
+        >
+          <div className="modal-box space-y-4">
+            <h2 className="text-lg font-semibold">{tDirect('imageEdit')}</h2>
+            <DirectEditPrice offer={editPurchase} />
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={starting || editPurchase.checkout.busy}
+                onClick={() => {
+                  setShowCreditConfirmation(false);
+                  setPendingParams(null);
+                }}
+              >
+                {tDirect('back')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={starting || !editPurchase.ready}
+                onClick={confirmDirectEdit}
+              >
+                {editPurchase.packs > 0 ? (
+                  <CheckoutActionLabel
+                    quote={editPurchase.checkout.quote}
+                    fallback={tDirect('addEditsAndContinue')}
+                  />
+                ) : (
+                  tDirect('continue')
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </ModalPortal>
+    ) : showCreditConfirmation && creditInfo ? (
       <CreditConfirmationModal
         isOpen={showCreditConfirmation}
         onClose={() => setShowCreditConfirmation(false)}

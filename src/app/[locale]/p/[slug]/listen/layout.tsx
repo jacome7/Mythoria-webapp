@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { storyService } from '@/db/services';
-import { buildLocalizedPath, buildLocalizedUrl } from '@/lib/seo';
+import { buildLocalizedUrl } from '@/lib/seo';
 import { isSearchIndexableStory } from '@/lib/story-seo';
 import { normalizeLocale } from '@/utils/locale-utils';
 
@@ -25,12 +25,8 @@ export default async function PublicListenLayout({
   children,
   params,
 }: Readonly<{ children: React.ReactNode; params: Promise<Params> }>) {
-  const { locale, slug } = await params;
+  const { slug } = await params;
   const story = await storyService.getPublicStorySeoData(slug);
   if (!story || !isSearchIndexableStory(story)) notFound();
-  const canonicalLocale = normalizeLocale(story.storyLanguage);
-  if (locale !== canonicalLocale) {
-    permanentRedirect(buildLocalizedPath(canonicalLocale, `/p/${story.slug}/listen`));
-  }
   return children;
 }

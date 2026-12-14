@@ -44,6 +44,9 @@ export default function PrintOrderTiming({ timing, order }: Props) {
       <p className="text-sm">{t(review === 'objection' ? 'reviewStatus.objection' : 'onHold')}</p>
     );
   }
+  if (status === 'cancellation_requested') {
+    return <p className="text-sm">{t('cancellationRequested')}</p>;
+  }
 
   return (
     <dl className="space-y-3 text-sm">

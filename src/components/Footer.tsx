@@ -30,13 +30,6 @@ const socialLinks = [
     width: 160,
     height: 155,
   },
-  {
-    href: 'https://youtube.com',
-    label: 'Mythoria on YouTube',
-    icon: homepageAsset('youtube_icon.webp'),
-    width: 160,
-    height: 150,
-  },
 ] as const;
 
 const Footer = () => {

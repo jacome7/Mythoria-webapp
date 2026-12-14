@@ -12,6 +12,12 @@ import {
   storyFeatureRecord,
 } from '@/lib/premium-children-book/contract';
 import { sgwFetch } from '@/lib/sgw-client';
+import {
+  DirectPaymentError,
+  getDirectBalance,
+  isDirectPaymentsEnabled,
+  spendDirectEntitlement,
+} from '@/lib/direct-payments';
 
 export const maxDuration = 600;
 
@@ -46,9 +52,16 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
   )
     return conflict();
   const noCredit = () => NextResponse.json({ error: 'insufficient_credits' }, { status: 402 });
+  const direct = isDirectPaymentsEnabled();
   if (marker.revision !== edit.correctionId) {
-    const permission = await aiEditService.checkEditPermission(author.authorId, 'imageEdit');
-    if (!permission.canEdit || permission.requiredCredits > maximumCredits) return noCredit();
+    if (direct) {
+      const { freeImageEdits, purchasedImageEdits } = await getDirectBalance(author.authorId);
+      if (freeImageEdits + purchasedImageEdits === 0)
+        return NextResponse.json({ error: 'image_edits_required' }, { status: 402 });
+    } else {
+      const permission = await aiEditService.checkEditPermission(author.authorId, 'imageEdit');
+      if (!permission.canEdit || permission.requiredCredits > maximumCredits) return noCredit();
+    }
   }
   const result = await sgwFetch(`/internal/premium/stories/${storyId}/corrections/prepare`, {
     method: 'POST',
@@ -70,72 +83,91 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
     .parse(await result.json());
   if (prepared.manifest.key !== premiumRevisionPrefix(storyId, edit.correctionId) + 'manifest.json')
     return conflict();
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${author.authorId}, 0))`);
-    const [record] = await tx
-      .select({ features: stories.features })
-      .from(stories)
-      .where(
-        and(
-          eq(stories.storyId, storyId),
-          eq(stories.authorId, author.authorId),
-          eq(stories.status, 'published'),
-        ),
-      )
-      .for('update');
-    const current = readPremiumBookMarker(record?.features);
-    if (current?.state !== 'published') return conflict();
-    if (
-      current.revision === edit.correctionId &&
-      current.manifest.sha256 === prepared.manifest.sha256
-    )
-      return NextResponse.json({ revision: current.revision });
-    if (current.revision !== edit.expectedRevision) return conflict();
-    const cost = await aiEditService.calculateRequiredCredits(author.authorId, 'imageEdit', tx);
-    if (cost > maximumCredits) return noCredit();
-    if (cost > 0) {
-      const debited = await tx
-        .update(authorCreditBalances)
-        .set({
-          totalCredits: sql`${authorCreditBalances.totalCredits} - ${cost}`,
-          lastUpdated: new Date(),
-        })
+  return db
+    .transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${author.authorId}, 0))`);
+      const [record] = await tx
+        .select({ features: stories.features })
+        .from(stories)
         .where(
           and(
-            eq(authorCreditBalances.authorId, author.authorId),
-            gte(authorCreditBalances.totalCredits, cost),
+            eq(stories.storyId, storyId),
+            eq(stories.authorId, author.authorId),
+            eq(stories.status, 'published'),
           ),
         )
-        .returning({ id: authorCreditBalances.authorId });
-      if (!debited.length) return noCredit();
-      await tx.insert(creditLedger).values({
-        authorId: author.authorId,
-        storyId,
-        amount: -cost,
-        creditEventType: 'imageEdit',
-        idempotencyKey: `premium-edit:${storyId}:${edit.correctionId}`,
-      });
-    }
-    await tx.insert(aiEdits).values({
-      authorId: author.authorId,
-      storyId,
-      action: 'imageEdit',
-      metadata: {
-        spreadId: edit.spreadId,
-        targetSide: edit.targetSide,
-        revision: edit.correctionId,
-      },
+        .for('update');
+      const current = readPremiumBookMarker(record?.features);
+      if (current?.state !== 'published') return conflict();
+      if (
+        current.revision === edit.correctionId &&
+        current.manifest.sha256 === prepared.manifest.sha256
+      )
+        return NextResponse.json({ revision: current.revision });
+      if (current.revision !== edit.expectedRevision) return conflict();
+      if (direct) {
+        await spendDirectEntitlement(
+          {
+            authorId: author.authorId,
+            product: 'image_edit',
+            actionId: `premium:${storyId}:${edit.correctionId}`,
+          },
+          tx,
+        );
+      }
+      const cost = direct
+        ? 0
+        : await aiEditService.calculateRequiredCredits(author.authorId, 'imageEdit', tx);
+      if (cost > maximumCredits) return noCredit();
+      if (cost > 0) {
+        const debited = await tx
+          .update(authorCreditBalances)
+          .set({
+            totalCredits: sql`${authorCreditBalances.totalCredits} - ${cost}`,
+            lastUpdated: new Date(),
+          })
+          .where(
+            and(
+              eq(authorCreditBalances.authorId, author.authorId),
+              gte(authorCreditBalances.totalCredits, cost),
+            ),
+          )
+          .returning({ id: authorCreditBalances.authorId });
+        if (!debited.length) return noCredit();
+        await tx.insert(creditLedger).values({
+          authorId: author.authorId,
+          storyId,
+          amount: -cost,
+          creditEventType: 'imageEdit',
+          idempotencyKey: `premium-edit:${storyId}:${edit.correctionId}`,
+        });
+      }
+      if (!direct)
+        await tx.insert(aiEdits).values({
+          authorId: author.authorId,
+          storyId,
+          action: 'imageEdit',
+          metadata: {
+            spreadId: edit.spreadId,
+            targetSide: edit.targetSide,
+            revision: edit.correctionId,
+          },
+        });
+      await tx
+        .update(stories)
+        .set({
+          features: {
+            ...storyFeatureRecord(record.features),
+            premiumBook: { ...current, ...prepared },
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(stories.storyId, storyId));
+      return NextResponse.json({ revision: prepared.revision });
+    })
+    .catch((error: unknown) => {
+      if (error instanceof DirectPaymentError)
+        return NextResponse.json({ error: error.code }, { status: error.status });
+      throw error;
     });
-    await tx
-      .update(stories)
-      .set({
-        features: {
-          ...storyFeatureRecord(record.features),
-          premiumBook: { ...current, ...prepared },
-        },
-        updatedAt: new Date(),
-      })
-      .where(eq(stories.storyId, storyId));
-    return NextResponse.json({ revision: prepared.revision });
-  });
 }

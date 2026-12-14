@@ -1,4 +1,5 @@
 import { FINAL_CONSUMER_VATIN } from './config';
+import { DIRECT_EDIT_PACK_UNITS } from '@/lib/direct-payments/catalog';
 
 export interface KeyInvoiceAddress {
   line1?: string | null;
@@ -21,6 +22,8 @@ export interface KeyInvoiceOrderLine {
   quantity: number;
   credits: number;
   unitPrice: number;
+  directUnits?: number;
+  stripeRemainder?: boolean;
 }
 
 export interface BuildKeyInvoiceDocumentPayloadInput {
@@ -96,6 +99,24 @@ function buildReference(input: BuildKeyInvoiceDocumentPayloadInput): string {
   return `Stripe ${providerRef} / Mythoria ${input.orderId}`;
 }
 
+export function invoiceLineDescription(line: KeyInvoiceOrderLine): string {
+  const names: Record<string, string> = {
+    direct_ebook: 'Livro digital',
+    direct_premium_ebook: 'Livro digital infantil premium',
+    direct_audiobook: 'Audiolivro',
+    direct_self_print: 'PDF para impressão',
+    direct_print: 'Livro impresso e entrega',
+    direct_image_edits: `${line.directUnits ?? DIRECT_EDIT_PACK_UNITS.image_edits} edições de imagem com IA`,
+    direct_text_edits: `${line.directUnits ?? DIRECT_EDIT_PACK_UNITS.text_edits} edições de texto com IA`,
+  };
+  if (line.packageKey?.startsWith('direct_')) {
+    const name = names[line.packageKey];
+    if (!name) throw new Error('Unsupported direct product');
+    return line.stripeRemainder ? `${name} (parcela paga via Stripe)` : name;
+  }
+  return creditPackageDescription(line.credits);
+}
+
 export function creditPackageDescription(credits: number): string {
   return `Geração de Livros - ${credits} créditos`;
 }
@@ -112,7 +133,7 @@ export function buildKeyInvoiceDocumentPayload(
 
     return {
       IdProduct: productId,
-      ProductName: creditPackageDescription(line.credits),
+      ProductName: invoiceLineDescription(line),
       Qty: String(line.quantity),
       Price: decimal(line.unitPrice),
       IdTax: input.taxId,

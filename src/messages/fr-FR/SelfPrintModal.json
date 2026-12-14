@@ -1,25 +1,25 @@
 {
   "SelfPrintModal": {
-    "title": "Envoyer le PDF par email",
-    "subtitle": "Prêt à imprimer \"{title}\" ? On génère des PDFs tout frais et on t'envoie les liens dès qu'ils sont prêts.",
+    "title": "PDF pour impression",
+    "subtitle": "Reçois la couverture et l’intérieur de « {title} » en PDF par e-mail.",
     "loading": {
       "title": "Préparation de ta demande",
-      "subtitle": "Encore un instant : on vérifie tes crédits et on lance le workflow."
+      "subtitle": "Nous vérifions la disponibilité et les informations de ton compte."
     },
     "errors": {
       "loadFailed": "Impossible de charger la demande d'impression. Ferme et réessaie, s'il te plaît.",
       "insufficientCredits": "Il te manque {shortfall} crédits pour lancer ce PDF.",
       "authRequired": "Reconnecte-toi pour continuer.",
       "generic": "Un souci est survenu. Réessaie dans un instant.",
-      "workflowQueueFailed": "Nous n'avons pas pu mettre les fichiers en file d'attente. Tes crédits ont été remboursés.",
+      "workflowQueueFailed": "Nous n’avons pas pu lancer la préparation des PDF. Tes crédits t’ont été rendus.",
       "invalidEmails": "Certaines adresses semblent incorrectes : {emails}."
     },
     "costSection": {
-      "required": "Crédits nécessaires",
+      "required": "Coût en crédits",
       "credits": "crédits",
       "youHave": "Tu as",
       "needMore": "Il te manque quelques crédits ?",
-      "needMoreDescription": "Ajoute {shortfall} crédits pour envoyer la demande."
+      "needMoreDescription": "Ajoute {shortfall} crédits pour demander les PDF."
     },
     "emailSection": {
       "label": "Ajouter des destinataires en CC",
@@ -31,23 +31,41 @@
       "accountMissing": "Impossible de trouver l'email de ton compte. Mets ton profil à jour et réessaie."
     },
     "finePrint": {
-      "deduction": "Les crédits sont débités dès que tu mets le PDF en file d'attente.",
+      "deduction": "Tu organises et paies l’impression directement auprès de ton imprimeur.",
       "support": "Si l'e-mail n'arrive pas dans quelques minutes, vérifie tes spams. Sinon, envoie un petit message à <email>support@mythoria.pt</email>"
     },
     "actions": {
       "buyCredits": "Acheter des crédits",
       "cancel": "Annuler",
-      "confirm": "Envoyer l'email de téléchargement",
+      "confirm": "Demander les PDF par e-mail",
       "close": "Fermer",
       "buyMoreCredits": "Ajouter des crédits"
     },
     "success": {
-      "title": "Email en route !",
-      "description": "Ton PDF est en file d'attente. Les liens arrivent dans ta boîte très bientôt.",
-      "recipientsHeading": "Nous enverrons les liens à :",
+      "title": "Demande de PDF reçue",
+      "description": "Nous préparons les fichiers. Consulte l’état de ta demande ou attends notre e-mail.",
+      "recipientsHeading": "Nous enverrons les PDF à",
       "noRecipients": "Aucun destinataire n'a été trouvé pour cette demande.",
       "spamNotice": "Si tu ne reçois pas l'email, vérifie ton dossier Spam. Sinon,",
       "contactUs": "contacte-nous et on t'aide"
+    },
+    "recovery": {
+      "title": "Tes PDF pour impression",
+      "ready": "Télécharge la couverture et l’intérieur de ta demande d’origine sans payer à nouveau.",
+      "archival": "Les PDF d’origine se trouvent peut-être dans l’e-mail que nous t’avons envoyé. Contacte-nous si tu as besoin d’aide pour les retrouver.",
+      "unavailable": "Nous n’avons pas pu charger tes PDF pour le moment. Essaie d’actualiser cette page.",
+      "preparing": "Nous préparons tes PDF.",
+      "empty": "Ce compte n’a aucune demande de PDF disponible pour ce livre.",
+      "previousPurchase": "Tu as déjà demandé les PDF de ce livre. Consulte ta demande d’origine pour retrouver les mêmes fichiers sans payer à nouveau.",
+      "requested": "Demande du {date}",
+      "open": "Voir la demande de PDF",
+      "newOrder": "Demander de nouveaux PDF",
+      "cover": "Télécharger la couverture en PDF",
+      "interior": "Télécharger l’intérieur en PDF",
+      "support": "Obtenir de l’aide avec les PDF",
+      "refresh": "Actualiser le statut",
+      "emailSent": "Nous avons envoyé l’e-mail aux destinataires indiqués dans la demande.",
+      "emailFailed": "L’e-mail n’a pas pu être envoyé. Tu peux vérifier ici si les fichiers sont disponibles."
     }
   }
 }

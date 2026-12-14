@@ -16,6 +16,9 @@
     "auth": {
       "signIn": "Se connecter"
     },
-    "logoAlt": "Logo Mythoria"
+    "logoAlt": "Logo Mythoria",
+    "openMenu": "Ouvrir le menu",
+    "closeMenu": "Fermer le menu",
+    "languageSelector": "Choisir la langue, {language}"
   }
 }

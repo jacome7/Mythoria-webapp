@@ -149,7 +149,8 @@
       },
       "adults": {
         "title": "Adults",
-        "description": "Relive your love story or a once-in-a-lifetime trip as a stunning illustrated memoir."
+        "description": "Relive your love story or a once-in-a-lifetime trip as a stunning illustrated memoir.",
+        "language": "Book in English"
       },
       "companies": {
         "title": "Companies",
@@ -326,6 +327,19 @@
       "audioAvailable": "Listen to the available audio teaser.",
       "sampleChapter": "Sample chapter",
       "fictionalContext": "About this fictional example"
+    },
+    "literaryQuotes": {
+      "translation": "Original in English",
+      "dahl": "Those who don't believe in magic will never find it.",
+      "dicamillo": "Stories are light. Light is precious in a world so dark.",
+      "rukeyser": "The universe is made of stories, not of atoms.",
+      "martin": "A reader lives a thousand lives before he dies.",
+      "rowling": "No story lives unless someone wants to listen.",
+      "alexander": "Fantasy is hardly an escape from reality. It's a way of understanding it.",
+      "lewis": "Some day you will be old enough to start reading fairy tales again.",
+      "didion": "We tell ourselves stories in order to live.",
+      "leguin": "There have been great societies that did not use the wheel, but there have been no societies that did not tell stories.",
+      "sanderson": "The purpose of a storyteller is not to tell you how to think, but to give you questions to think upon."
     }
   }
 }

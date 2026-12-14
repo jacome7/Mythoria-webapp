@@ -159,12 +159,12 @@ describe('landing page content registry', () => {
     expect(page?.books).toHaveLength(5);
   });
 
-  it('explains current credit pricing without promising a static offer on the Portuguese children page', () => {
+  it('explains the price review without promising a static offer on the Portuguese children page', () => {
     const page = getLandingPage('pt-PT', 'livro-personalizado-crianca');
 
     expect(page?.primaryCta).toBe('Criar um livro para uma criança');
-    expect(page?.hero.subheadline).toContain('custo atual em créditos');
-    expect(page?.hero.subheadline).toContain('antes de confirmares');
+    expect(page?.hero.subheadline).toContain('Veja o preço antes de confirmar');
+    expect(page?.hero.subheadline).toContain('O audiolivro, os PDFs e a impressão são opcionais.');
     expect(page?.trustBadges).toContain('Custo antes de confirmar');
   });
 

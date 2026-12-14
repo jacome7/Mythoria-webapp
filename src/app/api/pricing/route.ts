@@ -1,7 +1,9 @@
+import { publicEuroPrices } from '@/lib/direct-payments/public-pricing';
 import { NextResponse } from 'next/server';
 import { pricingService } from '@/db/services';
 
 export async function GET() {
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') return publicEuroPrices();
   try {
     const pricingData = await pricingService.getDeliveryOptionsPricing();
 

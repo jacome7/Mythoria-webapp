@@ -19,6 +19,7 @@ interface StoryStepProps {
 
 export default function StoryStep({ story, onNext }: StoryStepProps) {
   const tPrintOrder = useTranslations('PrintOrder');
+  const reader = useTranslations('StoryReader');
 
   return (
     <div>
@@ -36,7 +37,7 @@ export default function StoryStep({ story, onNext }: StoryStepProps) {
             >
               <Image
                 src={story.frontCoverImageUrl}
-                alt={`Front cover of ${story.title}`}
+                alt={`${reader('frontCover')} · ${story.title}`}
                 unoptimized={story.bookType === 'premium_children'}
                 fill
                 className="object-cover"

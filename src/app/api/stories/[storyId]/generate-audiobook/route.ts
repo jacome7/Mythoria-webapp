@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { getCurrentAuthor } from '@/lib/auth';
 import { pricingService, storyService } from '@/db/services';
 import { getRecommendedVoice, getTTSProvider, isValidVoice } from '@/lib/voice-options';
@@ -10,6 +11,7 @@ import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { adEventId } from '@/lib/openai-ads/events';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { loadPublishedPremiumBook } from '@/lib/premium-children-book/storage';
+import { DirectPaymentError, isDirectPaymentsEnabled } from '@/lib/direct-payments';
 
 export async function POST(
   request: NextRequest,
@@ -24,7 +26,16 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { voice: requestedVoice, includeBackgroundMusic = true, analyticsContext } = body;
+    const {
+      voice: requestedVoice,
+      includeBackgroundMusic = true,
+      analyticsContext,
+      directOrderId,
+    } = body;
+    const direct = isDirectPaymentsEnabled() || directOrderId !== undefined;
+    if (directOrderId !== undefined && !z.uuid().safeParse(directOrderId).success) {
+      return NextResponse.json({ error: 'invalid_order' }, { status: 400 });
+    }
 
     // Validate that the story belongs to the user and get story data
     const story = await storyService.getStoryById(storyId);
@@ -58,6 +69,9 @@ export async function POST(
       }
       premiumRevision = edition.revision;
     }
+    if (direct && typeof includeBackgroundMusic !== 'boolean') {
+      return NextResponse.json({ error: 'Invalid background music preference' }, { status: 400 });
+    }
 
     const ttsProvider = getTTSProvider();
     const hasRequestedVoice = typeof requestedVoice === 'string' && requestedVoice.trim() !== '';
@@ -75,12 +89,14 @@ export async function POST(
       : getRecommendedVoice(ttsProvider, story.targetAudience);
 
     // Get audiobook pricing
-    const audiobookPricing = await pricingService.getPricingByServiceCode(
-      (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
-        ? 'biographerAudioBookGeneration'
-        : 'audioBookGeneration',
-    );
-    if (!audiobookPricing) {
+    const audiobookPricing = direct
+      ? null
+      : await pricingService.getPricingByServiceCode(
+          (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
+            ? 'biographerAudioBookGeneration'
+            : 'audioBookGeneration',
+        );
+    if (!direct && !audiobookPricing) {
       return NextResponse.json({ error: 'Audiobook pricing not configured' }, { status: 500 });
     }
 
@@ -104,7 +120,8 @@ export async function POST(
       idempotencyKey: premiumRevision
         ? `premium-audiobook:${premiumRevision}:${createHash('sha256').update(requestKey).digest('hex')}`
         : requestKey,
-      creditsSpent: audiobookPricing.credits,
+      creditsSpent: audiobookPricing?.credits ?? 0,
+      ...(directOrderId && { directOrderId, directOptions: { voice, includeBackgroundMusic } }),
       creditEventType: 'audioBookGeneration',
       attributionId: analytics.attributionId,
       analyticsContext: analytics.context,
@@ -139,7 +156,7 @@ export async function POST(
           runId,
           voice,
           status: started.request.status,
-          creditsDeducted: audiobookPricing.credits,
+          creditsDeducted: started.request.creditsSpent,
           newBalance: started.remainingCredits,
           adEventId: adEventId.audiobook(runId),
         },
@@ -153,11 +170,15 @@ export async function POST(
       voice,
       includeBackgroundMusic,
       premiumRevision,
+      ...(direct && { preserveAmbiguous: true, retry: started.duplicate }),
     });
     if (!launched.ok) {
       return NextResponse.json(
-        { error: 'Failed to start audiobook generation workflow' },
-        { status: 500 },
+        {
+          error: 'Failed to start audiobook generation workflow',
+          ...(launched.retryable && { retryable: true }),
+        },
+        { status: launched.retryable ? 503 : 500 },
       );
     }
 
@@ -170,13 +191,16 @@ export async function POST(
         runId: runId,
         voice: voice,
         status: 'queued',
-        creditsDeducted: audiobookPricing.credits,
+        creditsDeducted: started.request.creditsSpent,
         newBalance: started.remainingCredits,
         adEventId: adEventId.audiobook(runId),
       },
       { status: 202 },
     );
   } catch (error) {
+    if (error instanceof DirectPaymentError) {
+      return NextResponse.json({ error: error.code }, { status: error.status });
+    }
     if (error instanceof InsufficientProductCreditsError) {
       const pricing = await pricingService.getPricingByServiceCode(
         (await pricingService.getStoryProductProfile(storyId)) === 'biographer'

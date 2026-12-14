@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getEnvironmentConfig } from '@/config/environment';
 import { db } from '@/db';
 import { printFulfillments, printRequests } from '@/db/schema';
+import { readPrintCancellation } from './cancellation-state';
 import {
   emailVariablesSchema,
   printReceiptPolicySchema,
@@ -17,6 +18,7 @@ const recipientAndReceipt = emailVariablesSchema.pick({
   storyTitle: true,
   numberOfCopies: true,
   CreditCost: true,
+  PaidAmountCents: true,
 });
 
 export async function sendDuePrintReceipt(printRequestId: string) {
@@ -37,22 +39,27 @@ export async function sendDuePrintReceipt(printRequestId: string) {
     .select({ options: printRequests.printingOptions })
     .from(printRequests)
     .where(eq(printRequests.id, printRequestId));
-  const { receiptPolicy: policy } = z
-    .object({ receiptPolicy: printReceiptPolicySchema })
-    .parse(order?.options);
-  const { email, name, language, OrderNumber, storyTitle, numberOfCopies, CreditCost } =
-    recipientAndReceipt.parse(claim.variables);
+  const { cancellation } = readPrintCancellation(order?.options);
+  const recipientSchema = recipientAndReceipt.pick({ email: true, name: true, language: true });
+  const recipient = recipientSchema.parse(claim.variables);
+  const endpoint = cancellation ? 'print-order-cancelled' : 'print-order-received';
+  const payload = cancellation
+    ? { printRequestId, recipient }
+    : {
+        printRequestId,
+        ...z.object({ receiptPolicy: printReceiptPolicySchema }).parse(order?.options)
+          .receiptPolicy,
+        ...readPrintDeliveryPriority(order?.options),
+        recipient,
+        variables: recipientAndReceipt
+          .omit({ email: true, name: true, language: true })
+          .parse(claim.variables),
+      };
   const { notification } = getEnvironmentConfig();
-  const response = await fetch(new URL('/email/print-order-received', notification.engineUrl), {
+  const response = await fetch(new URL(`/email/${endpoint}`, notification.engineUrl), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': notification.apiKey },
-    body: JSON.stringify({
-      printRequestId,
-      ...policy,
-      ...readPrintDeliveryPriority(order.options),
-      recipient: { email, name, language },
-      variables: { OrderNumber, storyTitle, numberOfCopies, CreditCost },
-    }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(45_000),
   });
   const body: unknown = await response.json().catch(() => null);

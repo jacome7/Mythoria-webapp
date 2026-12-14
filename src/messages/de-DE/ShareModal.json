@@ -27,6 +27,21 @@
     "publicUrl": "Öffentliche URL",
     "makePrivate": "Story privat machen",
     "makePrivateDesc": "Öffentlichen Zugriff entfernen und die Story privat machen",
+    "management": {
+      "title": "Links verwalten",
+      "linkEnding": "Link mit der Endung {ending}",
+      "view": "Nur lesen",
+      "edit": "Lesen und bearbeiten",
+      "expires": "Gültig bis {date}",
+      "deactivate": "Deaktivieren",
+      "deactivateLink": "Link mit der Endung {ending} deaktivieren",
+      "confirmDeactivate": "Diesen Link deaktivieren? Er funktioniert dann nicht mehr. Personen, die bereits als Mitwirkende hinzugefügt wurden, behalten ihren Zugriff.",
+      "empty": "Es gibt keine aktiven privaten Links.",
+      "deactivated": "Link deaktiviert.",
+      "loadError": "Deine privaten Links konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "revokeError": "Der Link konnte nicht deaktiviert werden. Bitte versuche es erneut."
+    },
     "errors": {
       "createLinkFailed": "Fehler beim Erstellen des Freigabelinks: Bitte versuche es später erneut.",
       "shareLinkCreationFailed": "Freigabelink konnte nicht erstellt werden. Bitte versuche es noch einmal."

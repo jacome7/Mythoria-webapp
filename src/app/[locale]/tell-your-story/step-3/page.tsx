@@ -40,7 +40,10 @@ function Step3Page() {
   const tMyCharactersPage = useTranslations('MyCharactersPage');
   const [characters, setCharacters] = useState<Character[]>([]);
   const [availableCharacters, setAvailableCharacters] = useState<Character[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [characterLoadStatus, setCharacterLoadStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
+  const characterLoadController = useRef<AbortController | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showAddOptions, setShowAddOptions] = useState(false);
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
@@ -58,103 +61,92 @@ function Step3Page() {
   const [isInEditMode, setIsInEditMode] = useState(false); // Helper function to format role names for display
   const sessionStoryId = useStorySessionGuard({ enabled: !editStoryId });
 
-  const fetchStoryCharacters = useCallback(
-    async (storyId?: string) => {
-      const targetStoryId = storyId || currentStoryId;
-      if (!targetStoryId) return;
+  const fetchStoryCharacters = useCallback(async (storyId: string, signal: AbortSignal) => {
+    setCharacterLoadStatus('loading');
+    try {
+      const response = await fetch(`/api/stories/${storyId}/characters`, { signal });
 
-      try {
-        setLoading(true);
-        const response = await fetch(`/api/stories/${targetStoryId}/characters`);
-
-        if (!response.ok) {
-          throw new Error('Failed to fetch story characters');
-        }
-
-        const data = await response.json();
-        // Transform the data structure to match our expected format
-        const transformedCharacters =
-          data.characters?.map((item: { character: Character; role: string }) => ({
-            ...item.character,
-            role: item.role, // Use the role from the story-character relationship
-          })) || [];
-
-        setCharacters(transformedCharacters);
-      } catch (error) {
-        console.error('Error fetching story characters:', error);
-        alert(tStoryStepsStep3('alerts.failedToLoadStoryCharacters'));
-      } finally {
-        setLoading(false);
+      if (!response.ok) {
+        throw new Error('Failed to fetch story characters');
       }
-    },
-    [currentStoryId, tStoryStepsStep3],
-  );
 
-  const fetchAvailableCharacters = useCallback(
-    async (storyId?: string) => {
-      const targetStoryId = storyId || currentStoryId;
-      if (!targetStoryId) return;
+      const data = await response.json();
+      // Use the roles from the story-character relationship.
+      const transformedCharacters =
+        data.characters?.map((item: { character: Character; role: string }) => ({
+          ...item.character,
+          role: item.role,
+        })) || [];
 
-      try {
-        const response = await fetch(`/api/stories/${targetStoryId}/available-characters`);
+      if (signal.aborted) return;
+      setCharacters(transformedCharacters);
+      setCharacterLoadStatus('ready');
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error('Error fetching story characters:', error);
+      setCharacterLoadStatus('error');
+    }
+  }, []);
 
-        if (!response.ok) {
-          throw new Error('Failed to fetch available characters');
-        }
+  const fetchAvailableCharacters = useCallback(async (storyId: string, signal: AbortSignal) => {
+    try {
+      const response = await fetch(`/api/stories/${storyId}/available-characters`, { signal });
 
-        const data = await response.json();
-        setAvailableCharacters(data.characters || []);
-      } catch (error) {
-        console.error('Error fetching available characters:', error);
-        // Don't show alert for this as it's not critical
+      if (!response.ok) {
+        throw new Error('Failed to fetch available characters');
       }
-    },
-    [currentStoryId],
-  );
+
+      const data = await response.json();
+      if (!signal.aborted) setAvailableCharacters(data.characters || []);
+    } catch (error) {
+      if (!signal.aborted) console.error('Error fetching available characters:', error);
+    }
+  }, []);
+
   useEffect(() => {
+    const storyId = editStoryId ?? sessionStoryId;
+    if (!storyId) return;
+
+    const controller = new AbortController();
+    characterLoadController.current = controller;
+    const { signal } = controller;
     const initializeStoryData = async () => {
+      setCharacterLoadStatus('loading');
+      setCharacters([]);
+      setAvailableCharacters([]);
       if (editStoryId) {
         try {
-          setLoading(true);
           setIsInEditMode(true);
           setEditMode(true);
 
-          // Load existing story data
           const success = await loadExistingStoryData(editStoryId);
+          if (signal.aborted) return;
           if (!success) {
             alert(tStoryStepsStep3('alerts.failedToLoadStoryData'));
             router.push('/my-stories');
             return;
           }
-
-          // Set the current story ID
-          setCurrentStoryId(editStoryId);
-
-          // Fetch the story's characters
-          await fetchStoryCharacters(editStoryId);
-          await fetchAvailableCharacters(editStoryId);
         } catch (error) {
+          if (signal.aborted) return;
           console.error('Error initializing edit mode:', error);
           alert(tStoryStepsStep3('alerts.failedToLoadStoryForEditing'));
           router.push('/my-stories');
           return;
-        } finally {
-          setLoading(false);
         }
-        return;
+      } else {
+        setIsInEditMode(isEditMode());
       }
 
-      if (!sessionStoryId) return;
-
-      setCurrentStoryId(sessionStoryId);
-      setIsInEditMode(isEditMode());
-
-      fetchStoryCharacters(sessionStoryId);
-      fetchAvailableCharacters(sessionStoryId);
-      setLoading(false);
+      setCurrentStoryId(storyId);
+      void fetchAvailableCharacters(storyId, signal);
+      void fetchStoryCharacters(storyId, signal);
     };
 
-    initializeStoryData();
+    void initializeStoryData();
+    return () => {
+      characterLoadController.current = null;
+      controller.abort();
+    };
   }, [
     router,
     editStoryId,
@@ -331,6 +323,8 @@ function Step3Page() {
   };
 
   const handleNextStep = async () => {
+    if (characterLoadStatus !== 'ready') return;
+
     try {
       setIsNavigating(true);
       // Save step 3 data to localStorage
@@ -379,12 +373,27 @@ function Step3Page() {
                 <div className="prose max-w-none mb-6">
                   <p className="text-gray-600 text-lg">{tStoryStepsStep3('intro')}</p>
                 </div>
-                {loading ? (
-                  <div className="text-center py-12">
-                    <span className="loading loading-spinner loading-lg"></span>
+                {characterLoadStatus === 'loading' ? (
+                  <div className="text-center py-12" role="status">
+                    <span className="loading loading-spinner loading-lg" aria-hidden="true" />
                     <p className="text-lg text-gray-600 mt-4">
                       {tStoryStepsStep3('loadingCharacters')}
                     </p>
+                  </div>
+                ) : characterLoadStatus === 'error' ? (
+                  <div className="space-y-4 py-8 text-center">
+                    <p role="alert">{tStoryStepsStep3('alerts.failedToLoadStoryCharacters')}</p>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => {
+                        const signal = characterLoadController.current?.signal;
+                        if (currentStoryId && signal)
+                          void fetchStoryCharacters(currentStoryId, signal);
+                      }}
+                    >
+                      {tActions('tryAgain')}
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-6">
@@ -424,6 +433,11 @@ function Step3Page() {
                           </button>
                         ) : (
                           <div className="space-y-4">
+                            {characters.length === 0 && (
+                              <p className="text-sm text-base-content/70">
+                                {tStoryStepsStep3('emptyCharacters')}
+                              </p>
+                            )}
                             {/* Create New Character Option */}
                             <button
                               className="btn btn-primary btn-lg w-full"
@@ -471,7 +485,7 @@ function Step3Page() {
                   totalSteps={5}
                   nextHref={null} // We'll handle navigation programmatically
                   prevHref={isInEditMode ? '/my-stories' : '/tell-your-story/step-2'} // In edit mode, allow going back to my-stories
-                  nextDisabled={isNavigating}
+                  nextDisabled={characterLoadStatus !== 'ready' || isNavigating}
                   onNext={handleNextStep}
                   nextLabel={
                     isNavigating ? tStoryStepsStep3('continuing') : tStoryStepsStep3('next')

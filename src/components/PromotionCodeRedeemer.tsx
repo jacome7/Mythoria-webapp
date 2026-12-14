@@ -2,10 +2,11 @@
 import { Ticket } from 'lucide-react';
 import React, { useState } from 'react';
 // Using next-intl directly (pattern consistent with other components like BillingInformation/CreditsDisplay)
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { trackEvent } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
+import { formatEuros } from './direct-payments/checkout-client';
 
 interface Props {
   onRedeemed?: (delta: number, newBalance: number) => void;
@@ -14,6 +15,8 @@ interface Props {
 
 export const PromotionCodeRedeemer: React.FC<Props> = ({ onRedeemed, compact }) => {
   const tVoucher = useTranslations('Voucher');
+  const tDirect = useTranslations('DirectPayments');
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [code, setCode] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -41,17 +44,26 @@ export const PromotionCodeRedeemer: React.FC<Props> = ({ onRedeemed, compact }) 
       }
       setStatus('success');
       // Always localize success client-side to respect current locale.
-      setMessage(tVoucher('success', { credits: data.creditsGranted, code: data.code }));
-      trackEvent('earn_virtual_currency', {
-        virtual_currency_name: 'credits',
-        promo_code: data.code,
-        credits_granted: data.creditsGranted,
-        new_balance: data.newBalance,
-      });
+      const direct = typeof data.amountCents === 'number';
+      setMessage(
+        direct
+          ? tDirect('promoApplied', { amount: formatEuros(data.amountCents, locale) })
+          : tVoucher('success', { credits: data.creditsGranted, code: data.code }),
+      );
+      if (!direct)
+        trackEvent('earn_virtual_currency', {
+          virtual_currency_name: 'credits',
+          promo_code: data.code,
+          credits_granted: data.creditsGranted,
+          new_balance: data.newBalance,
+        });
       if (typeof data.adEventId === 'string' && data.adEventId) {
         trackOpenAiAdsEvent({ ...conversions.promoCodeRedeemed(''), eventId: data.adEventId });
       }
-      onRedeemed?.(data.creditsGranted, data.newBalance);
+      onRedeemed?.(
+        direct ? data.amountCents : data.creditsGranted,
+        direct ? data.balanceCents : data.newBalance,
+      );
     } catch {
       setStatus('error');
       setMessage(tVoucher('invalid'));

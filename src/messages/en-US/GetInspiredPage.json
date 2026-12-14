@@ -6,6 +6,7 @@
       "graphicalStyle": "Art Style",
       "storyLanguage": "Language",
       "clearAll": "Clear Filters",
+      "remove": "Remove filter {label}",
       "showingAll": "Showing All Stories"
     },
     "targetAudience": {

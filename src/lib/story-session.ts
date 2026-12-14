@@ -34,12 +34,15 @@ export interface StorySessionData {
   };
 }
 
+type Step1Data = NonNullable<StorySessionData['step1Data']>;
+const step1StorageTypes = ['sessionStorage', 'localStorage'] as const;
+
 /**
  * Get the current story ID from localStorage
  */
 export function getCurrentStoryId(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem('currentStoryId');
+  return sessionStorage.getItem('currentStoryId') ?? localStorage.getItem('currentStoryId');
 }
 
 /**
@@ -47,32 +50,48 @@ export function getCurrentStoryId(): string | null {
  */
 export function setCurrentStoryId(storyId: string): void {
   if (typeof window === 'undefined') return;
+  sessionStorage.setItem('currentStoryId', storyId);
   localStorage.setItem('currentStoryId', storyId);
 }
 
-/**
- * Set step 1 data in localStorage
- */
-export function setStep1Data(data: StorySessionData['step1Data']): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem('step1Data', JSON.stringify(data));
+export function setStep1Data(data: Step1Data, userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+
+  const savedData = JSON.stringify({ ...data, userId });
+  let saved = false;
+  for (const storageType of step1StorageTypes) {
+    try {
+      window[storageType].setItem('step1Data', savedData);
+      saved = true;
+    } catch {
+      // One storage area can still work if the browser blocks the other.
+    }
+  }
+  return saved;
 }
 
-/**
- * Get step 1 data from localStorage
- */
-export function getStep1Data(): StorySessionData['step1Data'] | null {
-  if (typeof window === 'undefined') return null;
+export function getStep1Data(userId: string | null | undefined): Step1Data | null {
+  if (!userId || typeof window === 'undefined') return null;
 
-  const data = localStorage.getItem('step1Data');
-  if (!data) return null;
+  for (const storageType of step1StorageTypes) {
+    try {
+      const savedData = window[storageType].getItem('step1Data');
+      if (!savedData) continue;
 
-  try {
-    return JSON.parse(data);
-  } catch (error) {
-    console.error('Error parsing step1Data:', error);
-    return null;
+      const data = JSON.parse(savedData) as (Partial<Step1Data> & { userId?: string }) | null;
+      // Older entries have no owner and cannot be associated with the signed-in account.
+      if (
+        data?.userId === userId &&
+        typeof data.customAuthor === 'string' &&
+        typeof data.dedicationMessage === 'string'
+      ) {
+        return { customAuthor: data.customAuthor, dedicationMessage: data.dedicationMessage };
+      }
+    } catch {
+      // Another storage area can still contain a usable draft.
+    }
   }
+  return null;
 }
 
 /**
@@ -172,7 +191,9 @@ export function clearStorySession(): void {
   if (typeof window === 'undefined') return;
 
   localStorage.removeItem('currentStoryId');
+  sessionStorage.removeItem('currentStoryId');
   localStorage.removeItem('step1Data');
+  sessionStorage.removeItem('step1Data');
   localStorage.removeItem('step2Data');
   sessionStorage.removeItem('step2Data');
   sessionStorage.removeItem('storyTemplateJourney');

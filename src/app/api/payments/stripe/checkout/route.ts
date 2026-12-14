@@ -13,6 +13,7 @@ import { readEmailCampaignAttribution } from '@/lib/email-campaign-attribution';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
+import { isDirectPaymentsEnabled } from '@/lib/direct-payments/flags';
 
 export const runtime = 'nodejs';
 
@@ -67,6 +68,9 @@ async function validateCreditPackages(
 }
 
 export async function POST(request: NextRequest) {
+  if (isDirectPaymentsEnabled()) {
+    return NextResponse.json({ error: 'credit_topups_retired' }, { status: 410 });
+  }
   try {
     const author = await getCurrentAuthor();
     if (!author) {

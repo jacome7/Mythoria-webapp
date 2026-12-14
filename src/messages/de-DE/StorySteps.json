@@ -14,7 +14,7 @@
       "heading": "Die Autor*innen",
       "intro": "Willkommen, Geschichtenerzähler*in! Bevor wir in dein magisches Abenteuer eintauchen, lass uns die Autor*innenangaben für deine Geschichte festlegen. Du kannst deinen eigenen Namen verwenden oder einen speziellen Autor*innennamen für dieses Märchen erfinden.",
       "fields": {
-        "authorName": "Autor*innenname(n) *",
+        "authorName": "Name, der im Buch stehen soll",
         "authorNameHelp": "Wer soll als Autor*in dieser Geschichte genannt werden?",
         "authorNamePlaceholder": "z. B. André und Matilde",
         "dedication": "Widmungstext",
@@ -186,9 +186,9 @@
         "failedToCreateStory": "Geschichte konnte nicht erstellt werden: {errorMessage}. Bitte versuch es erneut."
       },
       "loadingModal": {
-        "title": "✨ Deine Geschichte wird erstellt",
-        "message": "Unsere magischen Oompa Loompas arbeiten fleißig an deiner Geschichte! Das kann einen Moment dauern...",
-        "pleaseWait": "Bitte hab einen Moment Geduld, während wir unsere Magie wirken lassen! ✨"
+        "title": "Deine Idee wird analysiert",
+        "message": "Wir suchen nach Figuren in deiner Idee. Im nächsten Schritt kannst du diese Figuren bearbeiten.",
+        "cost": "Dieser Schritt ist kostenlos."
       },
       "errors": {
         "failedGetUser": "Benutzerinformationen konnten nicht abgerufen werden.",
@@ -316,6 +316,7 @@
       "orChooseExisting": "Oder wähle aus deinen vorhandenen Figuren:",
       "cancel": "Abbrechen",
       "loadingCharacters": "Deine Figuren werden geladen...",
+      "emptyCharacters": "Diese Geschichte hat noch keine Figuren.",
       "continuing": "Es geht weiter...",
       "progress": {
         "stepLabel": "Schritt {currentStep} von {totalSteps}"
@@ -338,14 +339,14 @@
       "intro": "Jetzt legen wir die Kernelemente deiner Geschichte fest. Erzähl uns, welche Welt du erschaffen willst, für wen du schreibst und wie deine Geschichte aussehen soll.",
       "templateIntro": "Prüfen Sie die Details Ihrer Geschichte und passen Sie sie vor dem Fortfahren nach Wunsch an.",
       "fields": {
-        "title": "Buchtitel *",
+        "title": "Buchtitel",
         "titleHelp": "Wähle einen fesselnden Titel für deine Geschichte",
         "place": "Schauplatz/Ort",
         "placeHelp": "Wo spielt deine Geschichte? (real oder ausgedacht)",
         "audience": "Zielgruppe",
         "audienceHelp": "Für wen ist diese Geschichte geschrieben?",
-        "novelStyle": "Romanstil",
-        "novelStyleHelp": "Welches Genre bzw. welcher Stil soll deine Geschichte haben?",
+        "novelStyle": "Genre der Geschichte",
+        "novelStyleHelp": "Wähle das Genre, das am besten zu deiner Geschichte passt.",
         "graphicStyle": "Grafikstil",
         "graphicStyleHelp": "Wähle den künstlerischen Stil für die Illustrationen deiner Geschichte",
         "literaryPersona": "Erzähl-Persona",
@@ -363,7 +364,7 @@
       },
       "placeholders": {
         "selectAudience": "Zielgruppe auswählen...",
-        "selectNovelStyle": "Romanstil auswählen...",
+        "selectNovelStyle": "Genre auswählen...",
         "selectGraphicStyle": "Grafikstil auswählen...",
         "selectLiteraryPersona": "Literarische Persona auswählen...",
         "imageInstructions": "Beschreibe, wie die Figuren aussehen sollen, welche visuellen Elemente, Farben oder künstlerischen Details du dir für die Bilder wünschst...",
@@ -538,7 +539,7 @@
       "errors": {
         "titleRequired": "Vor dem nächsten Schritt benötigst du einen Titel.",
         "audienceRequired": "Vor dem nächsten Schritt brauchst du eine Zielgruppe.",
-        "novelStyleRequired": "Vor dem nächsten Schritt brauchst du einen Romanstil. Bitte öffne den Bereich \"Stil & Setting\".",
+        "novelStyleRequired": "Öffne den Bereich „Stil & Setting“ und wähle ein Genre, um fortzufahren.",
         "graphicStyleRequired": "Vor dem nächsten Schritt brauchst du einen Grafikstil. Bitte öffne den Bereich \"Stil & Setting\".",
         "noStoryFound": "Keine Geschichte gefunden. Bitte beginne bei Schritt 1.",
         "saveFailed": "Geschichtsdaten konnten nicht gespeichert werden",

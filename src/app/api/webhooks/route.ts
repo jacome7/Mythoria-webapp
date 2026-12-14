@@ -258,6 +258,8 @@ async function handleUserCreated(evt: WebhookEvent) {
 }
 
 async function ensureInitialCredits(authorId: string) {
+  // A replay or a relinked account must never receive a second registration gift.
+  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') return;
   // Check if initialCredit already exists
   const existingInitial = await db
     .select({ id: creditLedger.id })

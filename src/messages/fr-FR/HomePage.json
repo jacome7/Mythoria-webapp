@@ -149,7 +149,8 @@
       },
       "adults": {
         "title": "Adultes",
-        "description": "Revivez votre histoire d'amour ou un voyage unique dans une vie comme un superbe mémoire illustré."
+        "description": "Revivez votre histoire d'amour ou un voyage unique dans une vie comme un superbe mémoire illustré.",
+        "language": "Livre en anglais"
       },
       "companies": {
         "title": "Entreprise",
@@ -326,6 +327,19 @@
       "audioAvailable": "Écoutez l’extrait audio disponible.",
       "sampleChapter": "Chapitre d’exemple",
       "fictionalContext": "À propos de cet exemple fictif"
+    },
+    "literaryQuotes": {
+      "translation": "Traduit de l’anglais",
+      "dahl": "Qui ne croit pas en la magie ne la trouvera jamais.",
+      "dicamillo": "Les histoires sont lumière. La lumière est précieuse dans un monde si sombre.",
+      "rukeyser": "L’univers est fait d’histoires, pas d’atomes.",
+      "martin": "Un lecteur vit mille vies avant de mourir.",
+      "rowling": "Aucune histoire ne vit sans quelqu’un qui veuille l’écouter.",
+      "alexander": "L’imagination n’est guère un moyen de fuir la réalité. C’est une façon de la comprendre.",
+      "lewis": "Un jour, vous aurez l’âge de reprendre la lecture des contes de fées.",
+      "didion": "Nous nous racontons des histoires pour vivre.",
+      "leguin": "Il y a eu de grandes sociétés qui ne se servaient pas de la roue, mais jamais de sociétés qui ne racontaient pas d’histoires.",
+      "sanderson": "Le but de la personne qui raconte une histoire n’est pas de vous dire comment penser, mais de vous donner des questions à méditer."
     }
   }
 }

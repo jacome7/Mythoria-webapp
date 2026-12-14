@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { authorService, aiEditService } from '@/db/services';
+import { getDirectBalance, isDirectPaymentsEnabled } from '@/lib/direct-payments';
 
 export async function POST(request: NextRequest) {
   try {
@@ -38,6 +39,23 @@ export async function POST(request: NextRequest) {
     if (!storyId) {
       console.log('❌ Credit check failed: Missing storyId');
       return NextResponse.json({ success: false, error: 'Story ID is required' }, { status: 400 });
+    }
+
+    if (isDirectPaymentsEnabled()) {
+      const balance = await getDirectBalance(author.authorId);
+      const image = action === 'imageEdit';
+      const freeEdits = image ? balance.freeImageEdits : balance.freeTextEdits;
+      const purchasedEdits = image ? balance.purchasedImageEdits : balance.purchasedTextEdits;
+      return NextResponse.json({
+        success: true,
+        canEdit: freeEdits + purchasedEdits > 0,
+        requiredCredits: 0,
+        currentBalance: 0,
+        editCount: 0,
+        isFree: freeEdits > 0,
+        freeEdits,
+        purchasedEdits,
+      });
     }
 
     // Check edit permission

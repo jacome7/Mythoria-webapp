@@ -3,24 +3,30 @@
     "title": "Traduzir história completa",
     "currentLanguage": "Atual: {lang}",
     "targetLanguage": "Idioma de destino",
-    "duplicateLabel": "Duplicar história",
-    "duplicateOff": "A sua história será sobrescrita com a nova tradução.",
-    "duplicateOn": "A sua história original será preservada. Será criada uma nova história com a nova tradução.",
+    "duplicateLabel": "Criar uma cópia traduzida",
+    "duplicateOff": "A tradução vai substituir o texto do livro original.",
+    "duplicateOn": "O livro original fica inalterado.",
     "cost": {
       "title": "Custo estimado",
       "freeEdits": "• {count} edições gratuitas de capítulos",
       "paidEdits": "• {count} edições de capítulos pagas",
-      "balance": "• Saldo atual: {credits} créditos"
+      "balance": "• Saldo atual: {credits} créditos",
+      "total": "{count, plural, one {# capítulo} other {# capítulos}} · {credits, plural, one {# crédito} other {# créditos}}"
     },
     "cancel": "Cancelar",
-    "translate": "Traduzir",
+    "translate": "Traduzir cópia",
     "processing": "A iniciar...",
     "buyCredits": "Comprar créditos",
     "errors": {
-      "unableToCheckCredits": "Não foi possível verificar os créditos.",
+      "unableToCheckCredits": "Não foi possível verificar o custo da tradução. Tente novamente.",
       "selectDifferentLanguage": "Por favor, selecione um idioma diferente.",
       "unableToStart": "Não foi possível iniciar a tradução.",
       "failed": "A tradução falhou. Tente novamente."
-    }
+    },
+    "chooseLanguage": "Escolha um idioma",
+    "destination": "Onde guardar a tradução?",
+    "replaceLabel": "Substituir o original",
+    "replaceAction": "Traduzir e substituir",
+    "chapterCost": "{count, plural, one {# capítulo} other {# capítulos}}. Cada capítulo traduzido usa uma edição de texto."
   }
 }

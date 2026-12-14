@@ -126,6 +126,10 @@ async function copyImageAndRewriteUri(
   const parts = originalPath.split('/');
   const idx = parts.indexOf(oldStoryId);
   const hasStoryFolder = idx >= 0;
+  // Shared site artwork has a root-relative URL, not a bucket object key.
+  if (!hasStoryFolder && uri.startsWith('/') && !uri.startsWith('//') && !uri.includes('\\')) {
+    return uri;
+  }
   const newPath = hasStoryFolder
     ? (() => {
         const cp = parts.slice();
@@ -338,6 +342,7 @@ export async function POST(
         .values({
           authorId: original.authorId,
           title: newTitle,
+          features: { isCopy: true },
           plotDescription: original.plotDescription ?? null,
           // Keep original language on duplicate so translation job can change it later.
           storyLanguage: original.storyLanguage,

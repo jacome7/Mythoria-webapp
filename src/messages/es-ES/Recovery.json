@@ -1,0 +1,21 @@
+{
+  "dispatchReady": "No hemos podido confirmar que tu solicitud haya empezado. Continúa con las mismas opciones que elegiste al principio.",
+  "language": "Idioma",
+  "chapters": "Capítulos",
+  "illustratedSpreads": "Dobles páginas ilustradas",
+  "illustrationStyle": "Estilo de las ilustraciones",
+  "automatic": "Selección automática",
+  "ready": "Tu pago está confirmado. Puedes continuar con este pedido.",
+  "retryReady": "Tu solicitud se ha interrumpido. Puedes volver a intentarlo con la misma compra.",
+  "retryPurchase": "Volver a intentar con esta compra",
+  "reviewBook": "Revisar tu libro",
+  "resumePurchase": "Continuar con este pedido",
+  "pdfPurchased": "La solicitud de tu PDF listo para imprimir está guardada. Consulta su estado o descarga el archivo cuando esté listo.",
+  "viewPdf": "Ver tu PDF",
+  "editsReady": "Tu paquete de ediciones está disponible. Puedes usar estas ediciones en tus libros.",
+  "orderSelectionChanged": "Elige el mismo libro y las mismas opciones que en el pedido original para continuar.",
+  "printSelection": "Elige {format}, {count, plural, one {# ejemplar} other {# ejemplares}} y {delivery}.",
+  "mail": "entrega estándar",
+  "ground": "entrega más rápida",
+  "openOrder": "Ver pedido"
+}

@@ -13,15 +13,14 @@
       "italic": "Itálico",
       "underline": "Sublinhado",
       "textSize": "Tamanho do Texto",
-      "aiEdit": "Edição IA",
-      "edit": "Editar",
+      "aiEdit": "Rever com IA",
       "image": "Imagem"
     },
     "textSizes": {
-      "small": "P",
-      "medium": "M",
-      "large": "G",
-      "xlarge": "XG"
+      "small": "Pequeno",
+      "medium": "Médio",
+      "large": "Grande",
+      "xlarge": "Muito grande"
     },
     "errors": {
       "failedToLoadStoryData": "Falha ao carregar dados da história"

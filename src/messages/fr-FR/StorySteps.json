@@ -14,7 +14,7 @@
       "heading": "L’auteur",
       "intro": "Bienvenue, conteur ! Avant de plonger dans votre aventure magique, configurons les informations sur l’auteur de votre histoire. Vous pouvez utiliser votre propre nom ou créer un nom d'auteur personnalisé pour ce récit.",
       "fields": {
-        "authorName": "Nom(s) de l’auteur *",
+        "authorName": "Nom à afficher dans le livre",
         "authorNameHelp": "Qui doit être crédité comme auteur de cette histoire ?",
         "authorNamePlaceholder": "ex., André et Matilde",
         "dedication": "Message de dédicace",
@@ -186,9 +186,9 @@
         "failedToCreateStory": "Échec de la création de l’histoire : {errorMessage}. Veuillez réessayer."
       },
       "loadingModal": {
-        "title": "✨ Création de votre histoire",
-        "message": "Nos Oompa Loompas magiques préparent votre histoire ! Cela peut prendre un instant...",
-        "pleaseWait": "Veuillez patienter pendant que nous faisons notre magie ! ✨"
+        "title": "Analyse de votre idée",
+        "message": "Nous identifions les personnages. Vous pourrez les modifier à l’étape suivante.",
+        "cost": "Cette étape est gratuite."
       },
       "errors": {
         "failedGetUser": "Échec de l’obtention des informations utilisateur.",
@@ -316,6 +316,7 @@
       "orChooseExisting": "Ou choisissez parmi vos personnages existants :",
       "cancel": "Annuler",
       "loadingCharacters": "Chargement de vos personnages...",
+      "emptyCharacters": "Cette histoire n’a pas encore de personnages.",
       "continuing": "Continuation...",
       "progress": {
         "stepLabel": "Étape {currentStep} sur {totalSteps}"
@@ -338,14 +339,14 @@
       "intro": "Définissons maintenant les éléments essentiels de votre histoire. Parlez-nous du monde que vous voulez créer, pour qui vous écrivez et comment vous imaginez votre histoire.",
       "templateIntro": "Vérifiez les détails de votre histoire et modifiez-les si vous le souhaitez avant de continuer.",
       "fields": {
-        "title": "Titre du livre *",
+        "title": "Titre du livre",
         "titleHelp": "Choisissez un titre captivant pour votre histoire",
         "place": "Lieu / Décor",
         "placeHelp": "Où se déroule votre histoire ? (réel ou imaginaire)",
         "audience": "Public cible",
         "audienceHelp": "Pour qui cette histoire est-elle écrite ?",
-        "novelStyle": "Style du roman",
-        "novelStyleHelp": "Quel genre / style pour votre histoire ?",
+        "novelStyle": "Genre de l’histoire",
+        "novelStyleHelp": "Choisissez le genre qui correspond le mieux à votre histoire.",
         "graphicStyle": "Style graphique",
         "graphicStyleHelp": "Choisissez le style artistique des illustrations de votre histoire",
         "literaryPersona": "Persona narrative",
@@ -363,7 +364,7 @@
       },
       "placeholders": {
         "selectAudience": "Sélectionnez le public cible...",
-        "selectNovelStyle": "Sélectionnez le style du roman...",
+        "selectNovelStyle": "Sélectionnez un genre...",
         "selectGraphicStyle": "Sélectionnez le style graphique...",
         "selectLiteraryPersona": "Sélectionner une persona littéraire...",
         "imageInstructions": "Décrivez l’apparence souhaitée des personnages, éléments visuels spécifiques, couleurs ou détails artistiques pour les images de votre histoire...",
@@ -538,7 +539,7 @@
       "errors": {
         "titleRequired": "Le titre est requis avant de passer à l’étape suivante.",
         "audienceRequired": "Le public cible est requis avant de passer à l’étape suivante.",
-        "novelStyleRequired": "Le style du roman est requis avant de passer à l’étape suivante. Veuillez ouvrir la section « Style & Décor ».",
+        "novelStyleRequired": "Ouvrez la section « Style & Décor » et choisissez un genre pour continuer.",
         "graphicStyleRequired": "Le style graphique est requis avant de passer à l’étape suivante. Veuillez ouvrir la section « Style & Décor ».",
         "noStoryFound": "Aucune histoire trouvée. Veuillez commencer à l’étape 1.",
         "saveFailed": "Échec de l’enregistrement des détails de l’histoire",

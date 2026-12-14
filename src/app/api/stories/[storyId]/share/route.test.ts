@@ -3,6 +3,8 @@ const mockAuth = jest.fn();
 const mockGetAuthorByClerkId = jest.fn();
 const mockSetPublicVisibility = jest.fn();
 const mockEnqueueAdConversion = jest.fn();
+const mockUpdate = jest.fn(() => mockChain());
+const mockWhere = jest.fn();
 const mockResults: unknown[] = [];
 const mockAdContext = {
   adConsent: 'denied',
@@ -21,6 +23,12 @@ function mockChain(): unknown {
           return (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
             Promise.resolve(result).then(resolve, reject);
         }
+        if (prop === 'where') {
+          return (...args: unknown[]) => {
+            mockWhere(...args);
+            return proxy;
+          };
+        }
         return () => proxy;
       },
     },
@@ -28,7 +36,7 @@ function mockChain(): unknown {
   return proxy;
 }
 
-const mockDb = { select: () => mockChain(), insert: () => mockChain(), update: () => mockChain() };
+const mockDb = { select: () => mockChain(), insert: () => mockChain(), update: mockUpdate };
 
 jest.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }));
 jest.mock('@/i18n/routing', () => ({
@@ -54,12 +62,14 @@ jest.mock('@/lib/openai-ads/context', () => ({
 }));
 
 import { analyticsReference } from '@/lib/analytics/reference';
-import { POST } from './route';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { DELETE, GET, POST } from './route';
 
 const storyId = '11111111-1111-4111-8111-111111111111';
 const shareLinkId = '22222222-2222-4222-8222-222222222222';
+const shareSettingsUrl = `https://mythoria.pt/api/stories/${storyId}/share`;
 const request = (body: Record<string, unknown>) =>
-  new Request(`https://mythoria.pt/api/stories/${storyId}/share`, {
+  new Request(shareSettingsUrl, {
     method: 'POST',
     headers: { 'x-locale': 'en-US' },
     body: JSON.stringify(body),
@@ -124,5 +134,89 @@ describe('POST /api/stories/[storyId]/share (OpenAI Ads)', () => {
 
     expect(await response.json()).toMatchObject({ linkType: 'private', url: '' });
     expect(mockEnqueueAdConversion).not.toHaveBeenCalled();
+  });
+});
+
+describe('private share link management', () => {
+  const dialect = new PgDialect();
+  const ownerId = 'owner';
+  const editorId = 'editor';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockResults.length = 0;
+    mockAuth.mockResolvedValue({ userId: 'clerk-1' });
+  });
+
+  it('only serves active links to the owner and disallows caching the response', async () => {
+    const activeLink = {
+      id: shareLinkId,
+      storyId,
+      accessLevel: 'view',
+      expiresAt: '2027-01-30T12:00:00.000Z',
+    };
+    mockResults.push([{ authorId: ownerId }], [{ storyId, authorId: ownerId }], [activeLink]);
+
+    const response = await GET(new Request(shareSettingsUrl), params);
+
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.json()).toMatchObject({
+      canManagePrivateLinks: true,
+      shareLinks: [activeLink],
+    });
+    const filter = dialect.sqlToQuery(mockWhere.mock.lastCall![0]);
+    expect(filter.sql).toMatch(/"share_links"\."revoked" = .*"share_links"\."expires_at" > /);
+    expect(filter.params).toEqual([storyId, false, expect.any(String)]);
+  });
+
+  it('denies unauthenticated callers and withholds private links from editors', async () => {
+    mockAuth.mockResolvedValueOnce({ userId: null });
+    const request = new Request(shareSettingsUrl);
+
+    expect((await GET(request, params)).status).toBe(401);
+
+    mockResults.push([{ authorId: editorId }], [{ storyId, authorId: ownerId }]);
+    const response = await GET(request, params);
+
+    expect(await response.json()).toMatchObject({
+      canManagePrivateLinks: false,
+      shareLinks: [],
+    });
+    expect(mockWhere).toHaveBeenCalledTimes(2);
+  });
+
+  it('scopes revocation to the owning author, story, and selected link', async () => {
+    mockResults.push([{ authorId: ownerId }], [{ storyId }], []);
+    const request = new Request(shareSettingsUrl, {
+      method: 'DELETE',
+      body: JSON.stringify({ linkId: shareLinkId }),
+    });
+
+    const response = await DELETE(request, params);
+
+    expect(await response.json()).toMatchObject({ success: true });
+    expect(dialect.sqlToQuery(mockWhere.mock.calls[1][0]).params).toEqual([storyId, ownerId]);
+    expect(dialect.sqlToQuery(mockWhere.mock.calls[2][0]).params).toEqual([shareLinkId, storyId]);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 404 without a mutation when the caller does not own the story', async () => {
+    mockResults.push([{ authorId: editorId }], []);
+    const request = new Request(`${shareSettingsUrl}?linkId=${shareLinkId}`, {
+      method: 'DELETE',
+    });
+
+    expect((await DELETE(request, params)).status).toBe(404);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('still accepts the existing owner revocation query parameter', async () => {
+    mockResults.push([{ authorId: ownerId }], [{ storyId }], []);
+    const request = new Request(`${shareSettingsUrl}?linkId=${shareLinkId}`, {
+      method: 'DELETE',
+    });
+
+    expect((await DELETE(request, params)).status).toBe(200);
+    expect(dialect.sqlToQuery(mockWhere.mock.calls[2][0]).params).toEqual([shareLinkId, storyId]);
   });
 });

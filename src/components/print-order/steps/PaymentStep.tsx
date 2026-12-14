@@ -14,6 +14,17 @@ import {
 } from '@/lib/print/lulu-shipping';
 import { subdivisionOptions } from '@/lib/print/delivery-regions';
 import PrintOrderTiming from '../PrintOrderTiming';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
+import { CheckoutPrice } from '@/components/direct-payments/DirectPrice';
+import { useDirectCheckout } from '@/components/direct-payments/useDirectCheckout';
+import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
+import { formatEuros } from '@/components/direct-payments/checkout-client';
+import {
+  DIRECT_PRINT_EXTRA_CHAPTER_CENTS,
+  DIRECT_PRINT_GROUND_CENTS,
+  DIRECT_PRINT_PRICES,
+  type DirectPrintOptions,
+} from '@/lib/direct-payments/catalog';
 
 interface Story {
   storyId: string;
@@ -109,8 +120,11 @@ export default function PaymentStep({
   showDeliveryRoles = false,
 }: PaymentStepProps) {
   const tPrintOrder = useTranslations('PrintOrder');
+  const tDirect = useTranslations('DirectPayments');
+  const directPayments = useDirectPayments();
   const locale = useLocale();
   const deliveryId = useId();
+  const confirmationId = useId();
   const [extraChapterCost, setExtraChapterCost] = useState<number>(0);
   const [extraBookCopyCost, setExtraBookCopyCost] = useState<number>(0);
   const [shippingCost, setShippingCost] = useState<number>(0);
@@ -129,15 +143,36 @@ export default function PaymentStep({
   const [options, setOptions] = useState<PrintingOption[]>([]);
   const [settings, setSettings] = useState<PrintOptionsResponse>();
   const isSquare = Boolean(selectedPrintingOption?.editionRevision);
+  const [contacts, setContacts] = useState<
+    Partial<Record<'purchaser' | 'someone_else', { name?: string; email?: string; phone?: string }>>
+  >({});
   const [recipientName, setRecipientName] = useState<string>();
   const [recipientEmail, setRecipientEmail] = useState<string>();
   const [recipientPhone, setRecipientPhone] = useState<string>();
   const [recipientSource, setRecipientSource] = useState<'' | 'purchaser' | 'someone_else'>('');
   const [taxId, setTaxId] = useState('');
   const purchaserEmail = user?.primaryEmailAddress?.emailAddress ?? '';
-  const purchaserName = user?.fullName ?? purchaserEmail;
+  const [profileName, setProfileName] = useState<{ id: string; name: string }>();
+  useEffect(() => {
+    if (!user?.id || user.fullName?.trim() || !showDeliveryRoles) return;
+    const controller = new AbortController();
+    const id = user.id;
+    void fetch('/api/profile', { signal: controller.signal, cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        const name = data?.author?.displayName?.trim();
+        if (name && !controller.signal.aborted) setProfileName({ id, name });
+      })
+      .catch(() => {
+        /* The purchaser can still fill in their name. */
+      });
+    return () => controller.abort();
+  }, [user?.id, user?.fullName, showDeliveryRoles]);
+  const knownName =
+    user?.fullName?.trim() || (profileName && profileName.id === user?.id ? profileName.name : '');
+  const purchaserName = knownName || purchaserEmail;
   const usePurchaser = !showDeliveryRoles || recipientSource === 'purchaser';
-  const defaultName = usePurchaser ? (user?.fullName ?? '') : '';
+  const defaultName = usePurchaser ? knownName : '';
   const defaultEmail = usePurchaser ? purchaserEmail : '';
   const defaultPhone = usePurchaser ? (address.phone ?? '') : '';
   const name = (recipientName ?? defaultName).trim();
@@ -223,21 +258,44 @@ export default function PaymentStep({
   const deliveryPriority = currentQuote?.credits === null ? 'normal' : preferredDeliveryPriority;
   const selectedFasterDeliveryCredits =
     deliveryPriority === 'faster' ? (fasterDeliveryCredits ?? advertisedDeliveryCredits ?? 0) : 0;
+  const directFormat = isSquare
+    ? 'square'
+    : selectedPrintingOption?.serviceCode === 'printedHardCover'
+      ? 'hardcover'
+      : 'softcover';
+  const directPrintOptions: DirectPrintOptions = {
+    format: directFormat,
+    copies: numberOfCopies,
+    delivery: deliveryPriority === 'faster' ? 'ground' : 'mail',
+  };
+  const checkout = useDirectCheckout(
+    directPayments && selectedPrintingOption && !loadingData
+      ? {
+          product: 'print',
+          targetId: story.storyId,
+          options: directPrintOptions,
+        }
+      : null,
+  );
+  const printPrice = DIRECT_PRINT_PRICES[directFormat];
+  const euros = (cents: number) => formatEuros(cents, locale);
 
   const fetchPrintingOptions = useCallback(
     async (signal: AbortSignal) => {
       try {
         const [response, availability] = await Promise.all([
-          fetch('/api/pricing/services', { cache: 'no-store', signal }),
+          directPayments ? null : fetch('/api/pricing/services', { cache: 'no-store', signal }),
           fetch('/api/print-requests/options?' + new URLSearchParams({ storyId: story.storyId }), {
             signal,
           }),
         ]);
-        if (!response.ok || !availability.ok) {
+        if ((response && !response.ok) || !availability.ok) {
           throw new Error('Failed to fetch pricing data');
         }
 
-        const data: ServicesApiResponse = await response.json();
+        const data: ServicesApiResponse = response
+          ? await response.json()
+          : { success: true, services: [] };
 
         const settings: PrintOptionsResponse = await availability.json();
         if (signal.aborted) return;
@@ -255,7 +313,7 @@ export default function PaymentStep({
           ...(settings.hardcoverAvailable ? ['printedHardCover'] : []),
         ].flatMap((serviceCode) => {
           const service = data.services.find((s) => s.isActive && s.serviceCode === serviceCode);
-          if (!service) return [];
+          if (!directPayments && !service) return [];
           const title = tPrintOrder(
             isSquare
               ? 'payment.squareHardcoverTitle'
@@ -267,7 +325,7 @@ export default function PaymentStep({
             {
               serviceCode,
               title,
-              credits: service.cost,
+              credits: service?.cost ?? 0,
               isActive: true,
               description: title,
               editionRevision: settings.squareEditionRevision,
@@ -281,6 +339,7 @@ export default function PaymentStep({
         }
         if (!formats.length) throw new Error('No active print formats');
         if (
+          !directPayments &&
           isSquare &&
           !['shippingCost', 'extraBookCopy'].every((serviceCode) =>
             data.services.some(
@@ -321,7 +380,14 @@ export default function PaymentStep({
         setError(tPrintOrder('errors.loadPricingFailed'));
       }
     },
-    [tPrintOrder, story.storyId, onSelectPrintingOption, onSelectDeliveryPriority, country],
+    [
+      directPayments,
+      tPrintOrder,
+      story.storyId,
+      onSelectPrintingOption,
+      onSelectDeliveryPriority,
+      country,
+    ],
   );
 
   const fetchUserCredits = useCallback(
@@ -349,14 +415,14 @@ export default function PaymentStep({
     const fetchData = async () => {
       await Promise.all([
         fetchPrintingOptions(controller.signal),
-        fetchUserCredits(controller.signal),
+        directPayments ? null : fetchUserCredits(controller.signal),
       ]);
       if (!controller.signal.aborted) setLoadingData(false);
     };
 
     fetchData();
     return () => controller.abort();
-  }, [fetchPrintingOptions, fetchUserCredits, refreshVersion]);
+  }, [directPayments, fetchPrintingOptions, fetchUserCredits, refreshVersion]);
 
   useEffect(() => {
     setDeliveryQuote(undefined);
@@ -444,7 +510,7 @@ export default function PaymentStep({
       contactValid &&
       (deliveryPriority === 'normal' || fasterDeliveryCredits !== null) &&
       options.some((option) => option.serviceCode === selectedPrintingOption?.serviceCode) &&
-      !hasInsufficientCredits() &&
+      (directPayments ? Boolean(checkout.quote) && !checkout.busy : !hasInsufficientCredits()) &&
       !loading
     );
   };
@@ -461,6 +527,25 @@ export default function PaymentStep({
       return;
     }
     setShowConfirmModal(false);
+    if (directPayments && selectedPrintingOption) {
+      void checkout.purchase({
+        kind: 'print',
+        storyId: story.storyId,
+        body: {
+          storyId: story.storyId,
+          shippingId: address.addressId,
+          recipient,
+          recipientSource: recipientSource || undefined,
+          printingOption: {
+            serviceCode: selectedPrintingOption.serviceCode,
+            editionRevision: selectedPrintingOption.editionRevision,
+          },
+          deliveryPriority,
+          numberOfCopies,
+        },
+      });
+      return;
+    }
     onPlaceOrder({
       numberOfCopies,
       totalCost: calculateTotalCost(),
@@ -548,10 +633,21 @@ export default function PaymentStep({
                     value={recipientSource}
                     required
                     onChange={(event) => {
-                      setRecipientSource(event.target.value as typeof recipientSource);
-                      setRecipientName(undefined);
-                      setRecipientEmail(undefined);
-                      setRecipientPhone(undefined);
+                      const next = event.target.value as typeof recipientSource;
+                      if (recipientSource)
+                        setContacts((prev) => ({
+                          ...prev,
+                          [recipientSource]: {
+                            name: recipientName,
+                            email: recipientEmail,
+                            phone: recipientPhone,
+                          },
+                        }));
+                      const previous = next ? contacts[next] : undefined;
+                      setRecipientSource(next);
+                      setRecipientName(previous?.name);
+                      setRecipientEmail(previous?.email);
+                      setRecipientPhone(previous?.phone);
                       setTaxId('');
                     }}
                   >
@@ -661,9 +757,11 @@ export default function PaymentStep({
                       </span>
                       {priority === 'faster' && (
                         <span id={`${deliveryId}-price`} className="text-sm font-medium">
-                          {tPrintOrder('delivery.extraCredits', {
-                            count: fasterDeliveryCredits ?? advertisedDeliveryCredits,
-                          })}
+                          {directPayments
+                            ? `+${euros(DIRECT_PRINT_GROUND_CENTS)}`
+                            : tPrintOrder('delivery.extraCredits', {
+                                count: fasterDeliveryCredits ?? advertisedDeliveryCredits,
+                              })}
                         </span>
                       )}
                     </span>
@@ -723,8 +821,10 @@ export default function PaymentStep({
                   {tPrintOrder('payment.basePrice')}
                   {!isSquare && ` (${tPrintOrder('payment.includesFourChapters')})`}:
                 </span>
-                <span>
-                  {selectedPrintingOption.credits} {tPrintOrder('payment.credits')}
+                <span className="whitespace-nowrap">
+                  {directPayments
+                    ? euros(printPrice.firstCopy)
+                    : `${selectedPrintingOption.credits} ${tPrintOrder('payment.credits')}`}
                 </span>
               </div>
               {numberOfCopies > 1 && (
@@ -732,8 +832,10 @@ export default function PaymentStep({
                   <span>
                     {tPrintOrder('payment.extraBookCopies')} ({numberOfCopies - 1}):
                   </span>
-                  <span>
-                    {calculateExtraCopiesCost()} {tPrintOrder('payment.credits')}
+                  <span className="whitespace-nowrap">
+                    {directPayments
+                      ? euros(printPrice.extraCopy * (numberOfCopies - 1))
+                      : `${calculateExtraCopiesCost()} ${tPrintOrder('payment.credits')}`}
                   </span>
                 </div>
               )}
@@ -746,89 +848,106 @@ export default function PaymentStep({
                       : ''}
                     ):
                   </span>
-                  <span>
-                    {calculateExtraChapters() * extraChapterCost * numberOfCopies}{' '}
-                    {tPrintOrder('payment.credits')}
+                  <span className="whitespace-nowrap">
+                    {directPayments
+                      ? euros(
+                          calculateExtraChapters() *
+                            DIRECT_PRINT_EXTRA_CHAPTER_CENTS *
+                            numberOfCopies,
+                        )
+                      : `${calculateExtraChapters() * extraChapterCost * numberOfCopies} ${tPrintOrder('payment.credits')}`}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span>{tPrintOrder('payment.shippingCost')}:</span>
-                <span>
-                  {shippingCost} {tPrintOrder('payment.credits')}
-                </span>
-              </div>
+              {!directPayments && (
+                <div className="flex justify-between">
+                  <span>{tPrintOrder('payment.shippingCost')}:</span>
+                  <span>
+                    {shippingCost} {tPrintOrder('payment.credits')}
+                  </span>
+                </div>
+              )}
               {selectedFasterDeliveryCredits > 0 && (
                 <div className="flex justify-between gap-2">
                   <span>{tPrintOrder('delivery.faster')}</span>
-                  <span>
-                    {selectedFasterDeliveryCredits} {tPrintOrder('payment.credits')}
+                  <span className="whitespace-nowrap">
+                    {directPayments
+                      ? euros(DIRECT_PRINT_GROUND_CENTS)
+                      : `${selectedFasterDeliveryCredits} ${tPrintOrder('payment.credits')}`}
                   </span>
                 </div>
               )}
-              <div className="divider"></div>
-              <div className="flex justify-between font-bold text-lg">
-                <span>{tPrintOrder('payment.total')}:</span>
-                <span>
-                  {calculateTotalCost()} {tPrintOrder('payment.credits')}
-                </span>
-              </div>
+              {!directPayments && (
+                <>
+                  <div className="divider"></div>
+                  <div className="flex justify-between font-bold text-lg">
+                    <span>{tPrintOrder('payment.total')}:</span>
+                    <span>
+                      {calculateTotalCost()} {tPrintOrder('payment.credits')}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
           {/* Credits Information */}
           <div>
             <h3 className="text-lg font-semibold mb-4">{tPrintOrder('payment.method')}</h3>
-            <div className="space-y-4">
-              <div className="alert alert-info">
-                <CreditCard className="w-5 h-5" />
-                <span>{tPrintOrder('payment.creditsInfo')}</span>
-              </div>{' '}
-              {/* Credits Balance */}
-              <div className="card bg-base-200 p-4">
-                <div className="flex justify-center items-center gap-8">
-                  <div className="text-center">
-                    <span className="text-sm text-gray-600 block mb-1">
-                      {tPrintOrder('payment.cost')}
-                    </span>
-                    <div className="text-2xl font-bold text-primary">
-                      {calculateTotalCost()} {tPrintOrder('payment.credits')}
+            {directPayments ? (
+              <CheckoutPrice {...checkout} totalLabel={tPrintOrder('payment.total')} />
+            ) : (
+              <div className="space-y-4">
+                <div className="alert alert-info">
+                  <CreditCard className="w-5 h-5" />
+                  <span>{tPrintOrder('payment.creditsInfo')}</span>
+                </div>{' '}
+                {/* Credits Balance */}
+                <div className="card bg-base-200 p-4">
+                  <div className="flex justify-center items-center gap-8">
+                    <div className="text-center">
+                      <span className="text-sm text-gray-600 block mb-1">
+                        {tPrintOrder('payment.cost')}
+                      </span>
+                      <div className="text-2xl font-bold text-primary">
+                        {calculateTotalCost()} {tPrintOrder('payment.credits')}
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-center">
-                    <span className="text-sm text-gray-600 block mb-1">
-                      {tPrintOrder('payment.yourCredits')}
-                    </span>
-                    <div
-                      className={`text-2xl font-bold ${hasInsufficientCredits() ? 'text-error' : 'text-success'}`}
-                    >
-                      {userCredits} {tPrintOrder('payment.credits')}
+                    <div className="text-center">
+                      <span className="text-sm text-gray-600 block mb-1">
+                        {tPrintOrder('payment.yourCredits')}
+                      </span>
+                      <div
+                        className={`text-2xl font-bold ${hasInsufficientCredits() ? 'text-error' : 'text-success'}`}
+                      >
+                        {userCredits} {tPrintOrder('payment.credits')}
+                      </div>
                     </div>
                   </div>
                 </div>
+                {/* Insufficient Credits Warning */}
+                {hasInsufficientCredits() && (
+                  <div className="alert alert-warning">
+                    <div className="flex flex-col items-center">
+                      <span className="font-semibold">
+                        {tPrintOrder('payment.insufficientCreditsTitle')}
+                      </span>
+                      <span className="text-sm mt-2">
+                        {tPrintOrder('payment.needMoreCredits', {
+                          count: calculateTotalCost() - userCredits,
+                        })}
+                      </span>
+                      <a
+                        href={`/${locale}/pricing#buy-credits`}
+                        className="btn btn-outline btn-sm mt-2"
+                      >
+                        {tPrintOrder('payment.getMoreCredits')}
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
-              {/* Insufficient Credits Warning */}
-              {hasInsufficientCredits() && (
-                <div className="alert alert-warning">
-                  <div className="flex flex-col items-center">
-                    <span className="font-semibold">
-                      {tPrintOrder('payment.insufficientCreditsTitle')}
-                    </span>
-                    <span className="text-sm mt-2">
-                      {tPrintOrder('payment.needMoreCredits', {
-                        count: calculateTotalCost() - userCredits,
-                      })}
-                    </span>
-                    <a
-                      href={`/${locale}/pricing#buy-credits`}
-                      className="btn btn-outline btn-sm mt-2"
-                    >
-                      {tPrintOrder('payment.getMoreCredits')}
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -857,19 +976,40 @@ export default function PaymentStep({
       {/* Confirmation Modal */}
       {showConfirmModal && (
         <ModalPortal>
-          <div className="modal modal-open">
+          <div
+            className="modal modal-open"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={confirmationId}
+          >
             <div className="modal-box">
-              <h3 className="font-bold text-lg mb-4">{tPrintOrder('payment.confirmOrder')}</h3>
-              <p className="text-sm text-base-content/70 mb-6">
-                {tPrintOrder('payment.confirmOrderDescription', { count: calculateTotalCost() })}
-              </p>
+              <h3 id={confirmationId} className="font-bold text-lg mb-4">
+                {tPrintOrder('payment.confirmOrder')}
+              </h3>
+              {directPayments ? (
+                <div className="space-y-3">
+                  <p className="font-medium">
+                    {story.title} · {numberOfCopies} × {selectedPrintingOption?.title}
+                  </p>
+                  {deliveryPriority === 'normal' && (
+                    <p className="text-sm">{tDirect('pricing.printShipping')}</p>
+                  )}
+                  <CheckoutPrice {...checkout} totalLabel={tPrintOrder('payment.total')} />
+                </div>
+              ) : (
+                <p className="text-sm text-base-content/70 mb-6">
+                  {tPrintOrder('payment.confirmOrderDescription', { count: calculateTotalCost() })}
+                </p>
+              )}
               {advertisedDeliveryCredits !== null && (
                 <p className="font-semibold">{tPrintOrder(`delivery.${deliveryPriority}`)}</p>
               )}
-              {showDeliveryRoles && (
+              {(showDeliveryRoles || directPayments) && (
                 <address className="mt-3 not-italic">
                   <p className="font-semibold">{tPrintOrder('payment.shipTo')}</p>
                   <p>{name}</p>
+                  {email && <p className="break-all">{email}</p>}
+                  {phone && <p>{phone}</p>}
                   <p>{address.line1}</p>
                   {address.line2 && <p>{address.line2}</p>}
                   <p>
@@ -878,9 +1018,20 @@ export default function PaymentStep({
                   <p>{countryLabel}</p>
                 </address>
               )}
-              <div className="modal-action">
-                <button className="btn btn-primary" onClick={handleConfirmOrder}>
-                  {tPrintOrder('buttons.confirm')}
+              <div className="modal-action flex-wrap gap-y-2">
+                <button
+                  className="btn btn-primary"
+                  onClick={handleConfirmOrder}
+                  disabled={!canPlaceOrder()}
+                >
+                  {directPayments ? (
+                    <CheckoutActionLabel
+                      quote={checkout.quote}
+                      fallback={tPrintOrder('buttons.confirm')}
+                    />
+                  ) : (
+                    tPrintOrder('buttons.confirm')
+                  )}
                 </button>
                 <button className="btn btn-ghost" onClick={() => setShowConfirmModal(false)}>
                   {tPrintOrder('buttons.cancel')}

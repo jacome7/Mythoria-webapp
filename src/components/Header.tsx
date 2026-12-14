@@ -6,7 +6,7 @@ import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
 import { UserButton, useUser } from '@clerk/nextjs';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from 'next-intl';
 import { BookOpen, Feather, Printer, Users, WalletCards } from 'lucide-react';
@@ -14,13 +14,139 @@ import { usePrintOrderNavigation } from '@/components/print-order/PrintOrderNavi
 import { printOrdersPath } from '@/lib/print/order-links';
 import styles from './Header.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
+import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 
-const dropdownMenuClassName = `dropdown-content ${styles.dropdownMenu}`;
-const mobileMenuClassName = `dropdown dropdown-bottom ${styles.mobileMenu}`;
+function MobileNavigation({ showPartners }: { showPartners: boolean }) {
+  const t = useTranslations('Header');
+  const locale = useLocale();
+  const panelId = useId();
+  const navigationRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !navigationRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
+  }, [isOpen]);
+
+  const closeAndRestoreFocus = () => {
+    setIsOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  };
+
+  return (
+    <div
+      ref={navigationRef}
+      className={styles.mobileMenu}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && isOpen) {
+          event.preventDefault();
+          closeAndRestoreFocus();
+        }
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        className={styles.mobileMenuButton}
+        aria-label={t(isOpen ? 'closeMenu' : 'openMenu')}
+        aria-controls={panelId}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((open) => !open)}
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          className="h-5 w-5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M4 6h16M4 12h16m-7 6h7"
+          />
+        </svg>
+      </button>
+      <ul id={panelId} className={styles.dropdownMenu} hidden={!isOpen}>
+        <li>
+          <Link
+            href={`/${locale}`}
+            className={styles.mobileMenuLink}
+            onClick={closeAndRestoreFocus}
+          >
+            {t('navigation.homepage')}
+          </Link>
+        </li>
+        <li>
+          <Link
+            href={`/${locale}/get-inspired`}
+            className={styles.mobileMenuLink}
+            onClick={closeAndRestoreFocus}
+          >
+            {t('navigation.getInspired')}
+          </Link>
+        </li>
+        <li>
+          <LandingCreationLink
+            onlyOnLanding
+            href={`/${locale}/tell-your-story`}
+            className={styles.mobileMenuLink}
+            onClick={closeAndRestoreFocus}
+          >
+            {t('navigation.tellYourStory')}
+          </LandingCreationLink>
+        </li>
+        <li>
+          <Link
+            href={`/${locale}/blog`}
+            className={styles.mobileMenuLink}
+            onClick={closeAndRestoreFocus}
+          >
+            {t('navigation.blog')}
+          </Link>
+        </li>
+        <li>
+          <Link
+            href={`/${locale}/pricing`}
+            className={styles.mobileMenuLink}
+            onClick={closeAndRestoreFocus}
+          >
+            {t('navigation.pricing')}
+          </Link>
+        </li>
+        {showPartners && (
+          <li>
+            <Link
+              href={`/${locale}/partners`}
+              className={styles.mobileMenuLink}
+              onClick={closeAndRestoreFocus}
+            >
+              {t('navigation.partners')}
+            </Link>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
 
 const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
   const tCommonHeader = useTranslations('Header');
   const tPrintOrder = useTranslations('PrintOrder');
+  const tDirect = useTranslations('DirectPayments');
+  const directPayments = useDirectPayments();
   const { hasPrintOrders } = usePrintOrderNavigation();
   const { isLoaded, isSignedIn, user } = useUser();
   const [referralUserId, setReferralUserId] = useState<string | null>(null);
@@ -52,72 +178,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
     return (
       <header className={`${styles.header} ${compactWizard ? styles.compactWizard : ''}`}>
         <div className={styles.headerStart}>
-          <div className={mobileMenuClassName}>
-            <label tabIndex={0} className={styles.mobileMenuButton}>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-5 w-5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M4 6h16M4 12h16m-7 6h7"
-                />
-              </svg>
-            </label>
-            <ul tabIndex={0} className={dropdownMenuClassName}>
-              <li>
-                <Link
-                  href={`/${locale}`}
-                  className={styles.mobileMenuLink}
-                  onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                >
-                  {tCommonHeader('navigation.homepage')}
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href={`/${locale}/get-inspired`}
-                  className={styles.mobileMenuLink}
-                  onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                >
-                  {tCommonHeader('navigation.getInspired')}
-                </Link>
-              </li>
-              <li>
-                <LandingCreationLink
-                  onlyOnLanding
-                  href={`/${locale}/tell-your-story`}
-                  className={styles.mobileMenuLink}
-                  onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                >
-                  {tCommonHeader('navigation.tellYourStory')}
-                </LandingCreationLink>
-              </li>
-              <li>
-                <Link
-                  href={`/${locale}/blog`}
-                  className={styles.mobileMenuLink}
-                  onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                >
-                  {tCommonHeader('navigation.blog')}
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href={`/${locale}/pricing`}
-                  className={styles.mobileMenuLink}
-                  onClick={() => (document.activeElement as HTMLElement)?.blur()}
-                >
-                  {tCommonHeader('navigation.pricing')}
-                </Link>
-              </li>
-            </ul>
-          </div>
+          <MobileNavigation showPartners={false} />
           <div className="flex items-center">
             <Link
               href={`/${locale}`}
@@ -177,81 +238,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
   return (
     <header className={`${styles.header} ${compactWizard ? styles.compactWizard : ''}`}>
       <div className={styles.headerStart}>
-        <div className={mobileMenuClassName}>
-          <label tabIndex={0} className={styles.mobileMenuButton}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M4 6h16M4 12h16m-7 6h7"
-              />
-            </svg>
-          </label>
-          <ul tabIndex={0} className={dropdownMenuClassName}>
-            <li>
-              <Link
-                href={`/${locale}`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.homepage')}
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={`/${locale}/get-inspired`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.getInspired')}
-              </Link>
-            </li>
-            <li>
-              <LandingCreationLink
-                onlyOnLanding
-                href={`/${locale}/tell-your-story`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.tellYourStory')}
-              </LandingCreationLink>
-            </li>
-            <li>
-              <Link
-                href={`/${locale}/blog`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.blog')}
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={`/${locale}/pricing`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.pricing')}
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={`/${locale}/partners`}
-                className={styles.mobileMenuLink}
-                onClick={() => (document.activeElement as HTMLElement)?.blur()}
-              >
-                {tCommonHeader('navigation.partners')}
-              </Link>
-            </li>
-          </ul>
-        </div>
+        <MobileNavigation showPartners={true} />
         <div className="flex items-center">
           <Link
             href={`/${locale}`}
@@ -345,7 +332,11 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
                 labelIcon={<Feather className="w-4 h-4" />}
               />
               <UserButton.Link
-                label={tCommonHeader('navigation.creditsAndPayments')}
+                label={
+                  directPayments
+                    ? tDirect('paymentHistory')
+                    : tCommonHeader('navigation.creditsAndPayments')
+                }
                 href={`/${locale}/credits-and-payments`}
                 labelIcon={<WalletCards className="w-4 h-4" />}
               />

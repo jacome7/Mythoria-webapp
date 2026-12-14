@@ -5,8 +5,9 @@
       "waitingToStart": "Esperando para empezar...",
       "inProgress": "En marcha...",
       "completed": "¡Completado con éxito!",
-      "failed": "Ha fallado"
+      "failed": "La solicitud ha fallado"
     },
+    "failureDetails": "Abre tu historia para comprobar si se han guardado cambios. Si necesitas ayuda, ponte en contacto con el servicio de atención al cliente.",
     "labels": {
       "progress": "Progreso",
       "elapsed": "Transcurrido",

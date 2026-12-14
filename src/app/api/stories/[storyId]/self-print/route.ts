@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   PremiumBookContractError,
   hasPremiumBookMarker,
@@ -19,6 +20,8 @@ import { InsufficientProductCreditsError, startProductGeneration } from '@/lib/p
 import { launchSelfPrintWorkflow } from '@/lib/product-launch';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { adEventId } from '@/lib/openai-ads/events';
+import { DirectPaymentError, isDirectPaymentsEnabled } from '@/lib/direct-payments';
+import { findSelfPrintPurchase, loadSelfPrintFiles } from '@/lib/print/self-print-downloads';
 
 interface SelfPrintRequestBody {
   email?: string;
@@ -26,9 +29,52 @@ interface SelfPrintRequestBody {
   ccAccountEmail?: boolean;
   generateCMYK?: boolean;
   analyticsContext?: unknown;
+  directOrderId?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const privateHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' };
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ storyId: string }> },
+) {
+  const author = await getCurrentAuthor();
+  if (!author) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { storyId } = await params;
+  const run = request.nextUrl.searchParams.get('run');
+  const part = request.nextUrl.searchParams.get('part');
+  if (
+    !z.uuid().safeParse(storyId).success ||
+    (run && !z.uuid().safeParse(run).success) ||
+    (part && (!run || !['cover', 'interior'].includes(part)))
+  ) {
+    return NextResponse.json({ error: 'Invalid PDF request' }, { status: 400 });
+  }
+  try {
+    const purchase = await findSelfPrintPurchase(author.authorId, storyId, run ?? undefined);
+    if (!part) {
+      return NextResponse.json(
+        { purchase: purchase && { runId: purchase.runId, status: purchase.status } },
+        { headers: privateHeaders },
+      );
+    }
+    if (purchase?.status === 'completed') {
+      const files = await loadSelfPrintFiles(author.authorId, storyId, purchase.runId);
+      const file = files?.find((item) => item.part === part);
+      if (file) return NextResponse.redirect(file.href, { headers: privateHeaders });
+    }
+    return NextResponse.json(
+      { error: 'PDF unavailable' },
+      { status: 404, headers: privateHeaders },
+    );
+  } catch {
+    return NextResponse.json(
+      { error: 'PDF unavailable' },
+      { status: 503, headers: privateHeaders },
+    );
+  }
+}
 
 export async function POST(
   request: NextRequest,
@@ -50,6 +96,10 @@ export async function POST(
   }
 
   const requestedEmails: string[] = [];
+  const direct = isDirectPaymentsEnabled() || body.directOrderId !== undefined;
+  if (body.directOrderId !== undefined && !z.uuid().safeParse(body.directOrderId).success) {
+    return NextResponse.json({ success: false, error: 'invalid_order' }, { status: 400 });
+  }
   if (Array.isArray(body.emails)) {
     requestedEmails.push(...body.emails);
   }
@@ -126,12 +176,14 @@ export async function POST(
       );
     }
 
-    const pricing = await pricingService.getPricingByServiceCode(
-      (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
-        ? 'biographerPrintOrder'
-        : SELF_PRINTING_SERVICE_CODE,
-    );
-    if (!pricing) {
+    const pricing = direct
+      ? null
+      : await pricingService.getPricingByServiceCode(
+          (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
+            ? 'biographerPrintOrder'
+            : SELF_PRINTING_SERVICE_CODE,
+        );
+    if (!direct && !pricing) {
       return NextResponse.json(
         { success: false, error: 'Self-print pricing not configured.' },
         { status: 500 },
@@ -156,7 +208,15 @@ export async function POST(
       userId: author.clerkUserId,
       storyId,
       idempotencyKey: request.headers.get('idempotency-key')?.trim() || randomUUID(),
-      creditsSpent: pricing.credits,
+      creditsSpent: pricing?.credits ?? 0,
+      ...(body.directOrderId && {
+        directOrderId: body.directOrderId,
+        directOptions: {
+          recipients: normalizedRequestedEmails.map((email) => email.toLowerCase()).sort(),
+          locale: story.storyLanguage || 'en-US',
+          generateCMYK: body.generateCMYK !== false,
+        },
+      }),
       creditEventType: 'selfPrinting',
       ...(premiumBook?.state === 'published' && {
         premiumSelfPrint: { premiumBook, generateCMYK: body.generateCMYK !== false },
@@ -191,7 +251,7 @@ export async function POST(
         executionId: selfPrintExecutionReference(started.request.queueReference),
         message: 'Self-print workflow already started',
         recipients: normalizedRequestedEmails,
-        creditsDeducted: pricing.credits,
+        creditsDeducted: started.request.creditsSpent,
         balance: { previous: currentBalance, current: started.remainingCredits },
         adEventId: adEventId.selfPrint(workflowId),
       });
@@ -213,6 +273,8 @@ export async function POST(
       ...(pendingPin ? { premiumBook: pendingPin.premiumBook } : {}),
       requestedByAuthorId: author.authorId,
       requestedByEmail: author.email,
+      includeStoryAuthorEmail: isOwner,
+      ...(direct && { preserveAmbiguous: true, retry: started.duplicate }),
     });
     if (!launched.ok) {
       const t = await getTranslations({
@@ -230,8 +292,8 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          error: t('errors.workflowQueueFailed'),
-          creditsDeducted: 0,
+          error: t(direct ? 'errors.generic' : 'errors.workflowQueueFailed'),
+          ...(!direct && { creditsDeducted: 0 }),
         },
         { status: 502 },
       );
@@ -245,7 +307,7 @@ export async function POST(
       executionId: workflowResult.executionId,
       message: workflowResult.message ?? 'Self-print workflow started',
       recipients: workflowResult.recipients,
-      creditsDeducted: pricing.credits,
+      creditsDeducted: started.request.creditsSpent,
       balance: {
         previous: currentBalance,
         current: started.remainingCredits,
@@ -253,6 +315,9 @@ export async function POST(
       adEventId: adEventId.selfPrint(workflowId),
     });
   } catch (error) {
+    if (error instanceof DirectPaymentError) {
+      return NextResponse.json({ success: false, error: error.code }, { status: error.status });
+    }
     if (error instanceof PremiumBookContractError) {
       return NextResponse.json(
         { success: false, error: 'premium_edition_unavailable' },

@@ -7,7 +7,12 @@ let mockSearch = new URLSearchParams();
 jest.mock('@clerk/nextjs', () => ({
   SignUp: (props: Record<string, unknown>) => {
     mockClerkSignUp(props);
-    return <button type="button">Clerk sign up</button>;
+    return (
+      <>
+        <input aria-label="Required choice" type="checkbox" required />
+        <button type="button">Clerk sign up</button>
+      </>
+    );
   },
 }));
 
@@ -30,6 +35,7 @@ import SignUpClient from './SignUpClient';
 
 const translations = {
   title: 'Create',
+  requiredChoice: 'Selecione esta opção para continuar.',
   subtitle: 'Subtitle',
   pageTitle: 'Register',
   pageSubtitle: 'Start here',
@@ -73,4 +79,13 @@ it('keeps the selected package when an existing user switches from signup to log
   expect(entry.searchParams.get('auth_mode')).toBe('sign-in');
   expect(entry.searchParams.get('redirect')).toContain('/pt-PT/buy-credits?package=2');
   expect(props.forceRedirectUrl).toContain('/pt-PT/buy-credits?package=2');
+});
+
+it('localizes a required checkbox and clears the error after selection', () => {
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+  const check = screen.getByRole('checkbox') as HTMLInputElement;
+  expect(check.checkValidity()).toBe(false);
+  expect(check.validationMessage).toBe(translations.requiredChoice);
+  fireEvent.click(check);
+  expect(check.checkValidity()).toBe(true);
 });

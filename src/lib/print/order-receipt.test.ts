@@ -59,6 +59,36 @@ it('sends the saved purchaser receipt and completes it only on a confirmed send'
   expect(mockUpdate).toHaveBeenCalledTimes(2);
 });
 
+it('sends the terminal cancellation notice with only the purchaser identity and order reference', async () => {
+  mockSelect.mockReturnValue({
+    from: () => ({
+      where: async () => [
+        {
+          options: {
+            cancellation: {
+              at: '2026-12-14T12:00:00.000Z',
+              actor: 'operator@example.test',
+              reason: 'private note',
+              creditsReturned: 27,
+              walletCentsReturned: 0,
+              notifyPurchaser: true,
+            },
+          },
+        },
+      ],
+    }),
+  });
+  mockFetch.mockResolvedValue(Response.json({ success: true, data: { deliveryStatus: 'sent' } }));
+  await sendDuePrintReceipt('print-id');
+  const [url, options] = mockFetch.mock.calls[0];
+  expect(url.pathname).toBe('/email/print-order-cancelled');
+  expect(JSON.parse(options.body)).toEqual({
+    printRequestId: 'print-id',
+    recipient: { email: variables.email, name: variables.name, language: variables.language },
+  });
+  expect(mockUpdate).toHaveBeenCalledTimes(2);
+});
+
 it.each([200, 202, 503])(
   'retains the retry when delivery is unconfirmed (HTTP %i)',
   async (status) => {

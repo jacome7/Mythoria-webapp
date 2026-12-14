@@ -23,7 +23,7 @@
   "status": {
     "draft": "Brouillon",
     "writing": "En écrivant",
-    "published": "Publié"
+    "published": "Livre prêt"
   },
   "actions": {
     "read": "Lire",
@@ -32,11 +32,12 @@
     "share": "Partager",
     "duplicate": "Double",
     "print": "Imprimer",
-    "downloadPdf": "Télécharger le PDF",
+    "downloadPdf": "PDF pour impression",
     "delete": "Supprimer",
     "printNotAvailable": "Impression non disponible",
     "downloadNotAvailable": "Téléchargement indisponible",
-    "listenNotAvailable": "Écoute non disponible"
+    "listenNotAvailable": "Écoute non disponible",
+    "forStory": "Actions pour {title}"
   },
   "duplicate": {
     "success": "Histoire dupliquée avec succès",
@@ -64,5 +65,7 @@
   "tabs": {
     "myStories": "Mes histoires",
     "myCharacters": "Mes personnages"
-  }
+  },
+  "copyBadge": "Copie",
+  "publicBadge": "Public"
 }

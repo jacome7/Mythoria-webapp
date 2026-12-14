@@ -63,7 +63,7 @@ export default function StoryPrintActions({ onPrint, onDownload }: StoryPrintAct
 
   return (
     <>
-      <div ref={mobileMenuRef} className="relative w-[2.625rem] flex-none sm:hidden">
+      <div ref={mobileMenuRef} className="flex-none sm:hidden">
         <button
           type="button"
           className="btn btn-ghost btn-sm"
@@ -79,8 +79,7 @@ export default function StoryPrintActions({ onPrint, onDownload }: StoryPrintAct
         {isMobileMenuOpen && (
           <div
             role="menu"
-            style={{ position: 'absolute', right: 0, left: 'auto', top: '100%' }}
-            className="absolute right-0 top-full z-[100] mt-2 w-64 max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl"
+            className="absolute right-2 top-full z-[100] mt-1 w-64 max-w-[calc(100%-1rem)] rounded-box border border-base-300 bg-base-100 p-2 shadow-xl"
           >
             <button
               type="button"

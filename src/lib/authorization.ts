@@ -12,12 +12,15 @@ export class AccessDeniedError extends Error {
 }
 
 /**
- * Ensures the requesting author can access the story by ID (private ID-based route policy).
- * Only the owner (authorId match) or a collaborator (future enhancement) may access.
- * Stories being published or public does NOT grant access through ID endpoints.
+ * Ensures private ID-based access to a story. Owners and collaborators can view,
+ * and only owners and editors can edit. Publication grants access through public routes.
  * Throws AccessDeniedError if not permitted or story absent.
  */
-export async function ensureStoryIdAccess(storyId: string, requesterAuthorId: string) {
+export async function ensureStoryIdAccess(
+  storyId: string,
+  requesterAuthorId: string,
+  requiredPermission: 'view' | 'edit' = 'view',
+) {
   const story = await storyService.getStoryById(storyId);
   if (!story) {
     throw new AccessDeniedError(); // Obscure existence
@@ -26,9 +29,8 @@ export async function ensureStoryIdAccess(storyId: string, requesterAuthorId: st
   // Premium viewing links are checked on every request and grant no lasting collaborator access.
   if (hasPremiumBookMarker(story.features)) throw new AccessDeniedError();
 
-  // Check collaborator access (editor or viewer)
-  const collab = await db
-    .select({ userId: storyCollaborators.userId })
+  const [collaborator] = await db
+    .select({ role: storyCollaborators.role })
     .from(storyCollaborators)
     .where(
       and(
@@ -37,7 +39,9 @@ export async function ensureStoryIdAccess(storyId: string, requesterAuthorId: st
       ),
     )
     .limit(1);
-  if (collab.length) return story;
+  if (collaborator && (requiredPermission === 'view' || collaborator.role === 'editor')) {
+    return story;
+  }
 
   throw new AccessDeniedError();
 }

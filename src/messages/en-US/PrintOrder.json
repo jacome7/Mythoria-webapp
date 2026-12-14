@@ -101,6 +101,7 @@
       "unavailable": "Faster delivery is unavailable for this order."
     },
     "timing": {
+      "cancellationRequested": "We’ve paused your order while we review your cancellation request.",
       "title": "What happens next",
       "review": "Before printing",
       "reviewPending": "We’ll email you a preview of the cover and inside pages when it’s ready.",
@@ -127,6 +128,29 @@
       }
     },
     "orders": {
+      "payment": {
+        "total": "Total paid",
+        "credits": "{count, plural, one {# credit} other {# credits}}",
+        "refund": "Refund",
+        "creditsReturned": "{count, plural, one {# credit returned to your balance.} other {# credits returned to your balance.}}",
+        "walletReturned": "{amount} returned to your Mythoria balance.",
+        "externalReturned": "{amount} refunded to your original payment method.",
+        "pending": "Your refund is pending.",
+        "review": "Our team is checking the outstanding refund."
+      },
+      "support": {
+        "title": "Order support",
+        "contact": "Contact support",
+        "address": "Request an address change",
+        "requestCancellation": "Request cancellation",
+        "confirmMessage": "We’ll pause your order and review your request. We’ll email you when the order is canceled.",
+        "sendRequest": "Send cancellation request",
+        "goBack": "Go back",
+        "requestSent": "Your cancellation request was sent.",
+        "requestFailed": "We couldn’t send your request. Try again or contact support.",
+        "subject": "Print order #{reference}",
+        "addressSubject": "Address change for print order #{reference}"
+      },
       "review": {
         "approve": "Approve early",
         "report": "Request a correction",
@@ -184,6 +208,7 @@
         "hardcover": "Hardcover"
       },
       "status": {
+        "cancellation_requested": "Cancellation requested",
         "received": "Order received",
         "preparing": "Getting your book ready",
         "proof_ready": "Preview ready",

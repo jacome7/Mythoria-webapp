@@ -9,15 +9,19 @@ import MyStoriesTable from '@/components/MyStoriesTable';
 import CreditsDisplay from '@/components/CreditsDisplay';
 import SurveyRewardBanner from '@/components/surveys/reward/SurveyRewardBanner';
 import { usePrintOrderNavigation } from '@/components/print-order/PrintOrderNavigationProvider';
+import { AccountBalance } from '@/components/direct-payments/AccountBalance';
+import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 
 export default function MyStoriesPage() {
   const tMyStoriesPage = useTranslations('MyStoriesPage');
   const tPrintOrder = useTranslations('PrintOrder');
+  const directPayments = useDirectPayments();
   const { hasPrintOrders } = usePrintOrderNavigation();
   const [credits, setCredits] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (directPayments) return;
     const fetchUserData = async () => {
       try {
         const creditsResponse = await fetch('/api/my-credits');
@@ -33,9 +37,9 @@ export default function MyStoriesPage() {
     };
 
     fetchUserData();
-  }, []);
+  }, [directPayments]);
 
-  if (loading) {
+  if (!directPayments && loading) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="flex justify-center items-center min-h-96">
@@ -75,10 +79,17 @@ export default function MyStoriesPage() {
                   {tPrintOrder('orders.title')}
                 </Link>
               )}
-              <CreditsDisplay
-                credits={credits}
-                className="btn-sm min-h-9 whitespace-nowrap px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"
-              />
+              {directPayments ? (
+                <AccountBalance
+                  compact
+                  className="btn-sm min-h-9 whitespace-nowrap px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"
+                />
+              ) : (
+                <CreditsDisplay
+                  credits={credits}
+                  className="btn-sm min-h-9 whitespace-nowrap px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"
+                />
+              )}
               <Link
                 href="/tell-your-story/step-1"
                 className="btn btn-primary btn-sm min-h-9 whitespace-nowrap px-3 text-xs sm:btn-md sm:px-5 sm:text-sm"

@@ -32,15 +32,19 @@
     "journey": {
       "title": "Your Creative Journey",
       "description": "We love to see your creativity flourish! Here are some of your amazing stats.",
-      "booksCreated": "Stories Created"
+      "booksCreated": "{count, plural, =1 {completed story} other {completed stories}}",
+      "drafts": "{count, plural, =1 {# draft} other {# drafts}}"
     },
     "actions": {
       "save": "Save Changes",
-      "saving": "Saving..."
+      "saving": "Saving...",
+      "saved": "Saved",
+      "retry": "Try again"
     },
     "errors": {
       "loadFailed": "Oops! Failed to load your profile data. Please try again later.",
-      "saveFailed": "Oh no! Failed to save your changes. Please give it another go."
+      "saveFailed": "Oh no! Failed to save your changes. Please give it another go.",
+      "invalidFiscalNumber": "Enter the 9 digits of your tax number after PT."
     },
     "success": {
       "saved": "Success! Your profile has been updated."

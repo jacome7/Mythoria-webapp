@@ -150,7 +150,10 @@ export const authorService = {
     clerkCreatedAt?: number | Date;
   }) {
     const normalizedLocale = normalizeLocale(authorData.preferredLocale);
-    const initialCredits = await pricingService.getInitialAuthorCredits();
+    const initialCredits =
+      process.env.DIRECT_PAYMENTS_ENABLED === 'true'
+        ? null
+        : await pricingService.getInitialAuthorCredits();
     return db.transaction(async (tx) => {
       const [author] = await tx
         .insert(authors)
@@ -163,17 +166,22 @@ export const authorService = {
         })
         .returning();
 
-      await tx.insert(creditLedger).values({
-        authorId: author.authorId,
-        amount: initialCredits,
-        creditEventType: 'initialCredit',
-        idempotencyKey: `initial_credit:${authorData.clerkUserId}`,
-      });
-      await tx.insert(authorCreditBalances).values({
-        authorId: author.authorId,
-        totalCredits: initialCredits,
-        lastUpdated: new Date(),
-      });
+      if (initialCredits === null) {
+        const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
+        await grantDirectRegistrationAllowances(author.authorId, tx);
+      } else {
+        await tx.insert(creditLedger).values({
+          authorId: author.authorId,
+          amount: initialCredits,
+          creditEventType: 'initialCredit',
+          idempotencyKey: `initial_credit:${authorData.clerkUserId}`,
+        });
+        await tx.insert(authorCreditBalances).values({
+          authorId: author.authorId,
+          totalCredits: initialCredits,
+          lastUpdated: new Date(),
+        });
+      }
       const occurredAt = clerkCreationTime(authorData.clerkCreatedAt);
       if (canRecoverSignUp(occurredAt)) {
         await tx
@@ -235,21 +243,29 @@ export const authorService = {
       };
 
       try {
-        const initialCredits = await pricingService.getInitialAuthorCredits();
+        const initialCredits =
+          process.env.DIRECT_PAYMENTS_ENABLED === 'true'
+            ? null
+            : await pricingService.getInitialAuthorCredits();
         return await retryAuthorCreation(() =>
           db.transaction(async (tx) => {
             const [created] = await tx.insert(authors).values(newAuthorData).returning();
-            await tx.insert(creditLedger).values({
-              authorId: created.authorId,
-              amount: initialCredits,
-              creditEventType: 'initialCredit',
-              idempotencyKey: `initial_credit:${clerkUser.id}`,
-            });
-            await tx.insert(authorCreditBalances).values({
-              authorId: created.authorId,
-              totalCredits: initialCredits,
-              lastUpdated: new Date(),
-            });
+            if (initialCredits === null) {
+              const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
+              await grantDirectRegistrationAllowances(created.authorId, tx);
+            } else {
+              await tx.insert(creditLedger).values({
+                authorId: created.authorId,
+                amount: initialCredits,
+                creditEventType: 'initialCredit',
+                idempotencyKey: `initial_credit:${clerkUser.id}`,
+              });
+              await tx.insert(authorCreditBalances).values({
+                authorId: created.authorId,
+                totalCredits: initialCredits,
+                lastUpdated: new Date(),
+              });
+            }
             const occurredAt = clerkCreationTime(clerkUser.createdAt, currentTime);
             if (canRecoverSignUp(occurredAt, currentTime)) {
               await tx
@@ -1135,6 +1151,62 @@ export const creditService = {
 export const promotionCodeService = {
   async redeem(authorId: string, rawCode: string) {
     const code = rawCode.trim().toUpperCase();
+    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+      const { lockDirectAuthor, applyWalletEntry } =
+        await import('@/lib/direct-payments/entitlements');
+      return db.transaction(async (tx) => {
+        const invalid = { ok: false, error: 'invalid_code' } as const;
+        const [promo] = await tx
+          .select()
+          .from(promotionCodes)
+          .where(eq(promotionCodes.code, code))
+          .for('update');
+        const now = new Date();
+        if (
+          !promo?.active ||
+          promo.creditAmount <= 0 ||
+          (promo.validFrom && promo.validFrom > now) ||
+          (promo.validUntil && promo.validUntil < now)
+        )
+          return invalid;
+        const [used] = await tx
+          .select({
+            global: count(),
+            personal: sql<number>`count(*) filter(where ${promotionCodeRedemptions.authorId}=${authorId})::int`,
+          })
+          .from(promotionCodeRedemptions)
+          .where(eq(promotionCodeRedemptions.promotionCodeId, promo.promotionCodeId));
+        if (
+          (promo.maxGlobalRedemptions && used.global >= promo.maxGlobalRedemptions) ||
+          (promo.maxRedemptionsPerUser && used.personal >= promo.maxRedemptionsPerUser)
+        )
+          return invalid;
+        const wallet = await lockDirectAuthor(tx, authorId);
+        const [redemption] = await tx
+          .insert(promotionCodeRedemptions)
+          .values({
+            authorId,
+            promotionCodeId: promo.promotionCodeId,
+            creditsGranted: promo.creditAmount,
+          })
+          .returning();
+        const redemptionId = redemption.promotionCodeRedemptionId;
+        const amountCents = promo.creditAmount * 100;
+        await applyWalletEntry(tx, {
+          authorId,
+          amountCents,
+          kind: 'grant',
+          idempotencyKey: 'voucher:' + redemptionId,
+        });
+        return {
+          ok: true as const,
+          code,
+          redemptionId,
+          amountCents,
+          balanceCents: wallet.balanceCents + amountCents,
+        };
+      });
+    }
     if (!code) {
       return { ok: false, error: 'invalid_code' as const };
     }
@@ -1711,9 +1783,10 @@ export const chapterService = {
     storyId: string,
     chapterNumber: number,
     htmlContent: string,
+    writer: Pick<typeof db, 'select' | 'insert'> = db,
   ): Promise<void> {
     // Find the maximum version number for this chapter
-    const maxVersionResult = await db
+    const maxVersionResult = await writer
       .select({
         maxVersion: max(chapters.version),
       })
@@ -1726,7 +1799,7 @@ export const chapterService = {
     }
 
     // Get the full chapter details for the latest version
-    const [chapterToUpdate] = await db
+    const [chapterToUpdate] = await writer
       .select()
       .from(chapters)
       .where(
@@ -1743,7 +1816,7 @@ export const chapterService = {
 
     // Create a new version with updated content
     const newVersion = maxVersion + 1;
-    await db.insert(chapters).values({
+    await writer.insert(chapters).values({
       storyId: chapterToUpdate.storyId,
       authorId: chapterToUpdate.authorId,
       title: chapterToUpdate.title,

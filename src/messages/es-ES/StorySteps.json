@@ -14,7 +14,7 @@
       "heading": "El autor",
       "intro": "¡Bienvenido, cuentacuentos! Antes de lanzarnos a tu aventura mágica, vamos a configurar la información del autor de tu historia. Puedes usar tu propio nombre o inventar uno para esta narración.",
       "fields": {
-        "authorName": "Nombre(s) del autor *",
+        "authorName": "Nombre que aparecerá en el libro",
         "authorNameHelp": "¿Quién debe aparecer como autor de esta historia?",
         "authorNamePlaceholder": "p. ej., Andrés y Matilde",
         "dedication": "Mensaje de dedicatoria",
@@ -186,9 +186,9 @@
         "failedToCreateStory": "No se pudo crear la historia: {errorMessage}. Inténtalo de nuevo."
       },
       "loadingModal": {
-        "title": "✨ Creando tu historia",
-        "message": "¡Nuestros Oompa Loompas mágicos están manos a la obra preparando tu historia! Esto puede tardar un pelín...",
-        "pleaseWait": "Por favor, espera mientras hacemos nuestra magia. ✨"
+        "title": "Analizando tu idea",
+        "message": "Estamos identificando a los personajes. Podrás editarlos en el siguiente paso.",
+        "cost": "Este paso es gratuito."
       },
       "errors": {
         "failedGetUser": "No se pudo obtener la información del usuario.",
@@ -316,6 +316,7 @@
       "orChooseExisting": "O elige entre tus personajes existentes:",
       "cancel": "Cancelar",
       "loadingCharacters": "Cargando tus personajes...",
+      "emptyCharacters": "Esta historia aún no tiene personajes.",
       "continuing": "Continuando...",
       "progress": {
         "stepLabel": "Paso {currentStep} de {totalSteps}"
@@ -338,14 +339,14 @@
       "intro": "Ahora definamos los elementos clave de tu historia. Cuéntanos sobre el mundo que quieres crear, para quién escribes y cómo imaginas que se vea.",
       "templateIntro": "Revise los detalles de su historia y ajuste lo que desee antes de continuar.",
       "fields": {
-        "title": "Título del libro *",
+        "title": "Título del libro",
         "titleHelp": "Elige un título que enganche para tu historia",
         "place": "Escenario/Lugar",
         "placeHelp": "¿Dónde transcurre tu historia? (real o imaginario)",
         "audience": "Público objetivo",
         "audienceHelp": "¿Para quién está escrita esta historia?",
-        "novelStyle": "Estilo de novela",
-        "novelStyleHelp": "¿Qué género/estilo quieres para tu historia?",
+        "novelStyle": "Género de la historia",
+        "novelStyleHelp": "Elige el género que mejor encaje con tu historia.",
         "graphicStyle": "Estilo gráfico",
         "graphicStyleHelp": "Elige el estilo artístico para las ilustraciones de tu historia",
         "literaryPersona": "Persona Narrativa",
@@ -363,7 +364,7 @@
       },
       "placeholders": {
         "selectAudience": "Selecciona el público objetivo...",
-        "selectNovelStyle": "Selecciona el estilo de novela...",
+        "selectNovelStyle": "Selecciona un género...",
         "selectGraphicStyle": "Selecciona el estilo gráfico...",
         "selectLiteraryPersona": "Selecciona una persona literaria...",
         "imageInstructions": "Describe cómo quieres que se vean los personajes, elementos visuales, colores o detalles artísticos de las imágenes de tu historia...",
@@ -538,7 +539,7 @@
       "errors": {
         "titleRequired": "El título es obligatorio antes de pasar al siguiente paso.",
         "audienceRequired": "El público objetivo es obligatorio antes de pasar al siguiente paso.",
-        "novelStyleRequired": "El estilo de novela es obligatorio antes de pasar al siguiente paso. Abre la sección \"Estilo y escenario\".",
+        "novelStyleRequired": "Abre la sección «Estilo y escenario» y elige el género de la historia para continuar.",
         "graphicStyleRequired": "El estilo gráfico es obligatorio antes de pasar al siguiente paso. Abre la sección \"Estilo y escenario\".",
         "noStoryFound": "No se ha encontrado la historia. Empieza desde el paso 1.",
         "saveFailed": "No se pudieron guardar los detalles de la historia",

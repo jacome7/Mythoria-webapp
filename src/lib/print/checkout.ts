@@ -12,6 +12,7 @@ import {
   authorCreditBalances,
   authors,
   creditLedger,
+  directOrders,
   pricing,
   printFulfillments,
   printFulfillmentSettings,
@@ -21,6 +22,13 @@ import {
 } from '@/db/schema';
 import { normalizeLocale } from '@/utils/locale-utils';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
+import {
+  consumeDirectOrder,
+  DirectPaymentError,
+  isDirectPaymentsEnabled,
+} from '@/lib/direct-payments';
+import { DIRECT_PRINT_GROUND_CENTS } from '@/lib/direct-payments/catalog';
+import { hasOpenDirectRefund } from '@/lib/direct-payments/orders';
 import { allocatePrintRequestId, printOrderNumber } from './order-number';
 import {
   deliveryPrioritySchema,
@@ -28,10 +36,12 @@ import {
   luluPackageId,
   PrintError,
   printReceiptPolicySchema,
+  readDirectPrintOrderId,
   readPrintDeliveryPriority,
   shippingSchema,
   validateLuluShipping,
 } from './contracts';
+import { readDirectPrintCheckout } from './direct-checkout';
 import {
   approvedSquareSupplier,
   getPublishedSquareEdition,
@@ -61,7 +71,8 @@ export const printDeliveryOptionsSchema = z.object({
 
 export const checkoutSchema = printDeliveryOptionsSchema.extend({
   intentId: z.string().uuid(),
-  totalCost: z.number().int().positive(),
+  totalCost: z.number().int().positive().optional(),
+  directOrderId: z.uuid().optional(),
   deliveryPriority: deliveryPrioritySchema.optional(),
   analyticsContext: z.unknown().optional(),
 });
@@ -114,6 +125,7 @@ export async function getPurchasableSquareSupplier(
     settings ?? (await getPrintSettings());
   const mode = squareCheckoutMode(defaultProvider, maxEurPerCopy);
   if (!mode || hardcoverCredits === null) return null;
+  if (isDirectPaymentsEnabled()) return mode;
   const feeLines = await db
     .select({ serviceCode: pricing.serviceCode })
     .from(pricing)
@@ -473,6 +485,43 @@ async function checkFasterDelivery(
   );
 }
 
+// No money is held before validating ownership, binding, revision, address and the selected service.
+// The final reservation repeats this check because the selection can change while at Stripe.
+export async function validateDirectPrintSelection(
+  raw: unknown,
+  author: CheckoutAuthor,
+  storyId: string | undefined,
+  options: unknown,
+) {
+  const selection = printDeliveryOptionsSchema
+    .extend({ deliveryPriority: deliveryPrioritySchema.default('normal') })
+    .parse(raw);
+  const context = await getCheckoutContext(selection, author, db);
+  const shipping = getCheckoutShipping(selection, author, context);
+  const picked = z
+    .object({ format: z.string(), copies: z.number(), delivery: z.string() })
+    .parse(options);
+  const format = context.premiumEdition
+    ? 'square'
+    : context.binding === 'hardcover'
+      ? 'hardcover'
+      : 'softcover';
+  const ground = selection.deliveryPriority === 'faster';
+  if (
+    storyId !== selection.storyId ||
+    picked.format !== format ||
+    picked.copies !== selection.numberOfCopies ||
+    picked.delivery !== (ground ? 'ground' : 'mail')
+  )
+    throw new DirectPaymentError('print_selection_changed');
+  if (
+    ground &&
+    (!(await getPrintSettings()).fasterDeliveryCredits ||
+      !(await checkFasterDelivery(context, shipping, selection.numberOfCopies)))
+  )
+    throw new DirectPaymentError('delivery_unavailable');
+}
+
 export async function getCheckoutDeliveryOptions(
   input: PrintDeliveryOptions,
   author: CheckoutAuthor,
@@ -492,6 +541,7 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
     const [previous] = await readPaidCheckoutIntent(tx, author.authorId, input.intentId);
     if (previous) {
       const edition = readSquareEdition(previous.request.printingOptions);
+      const previousDirectOrderId = readDirectPrintOrderId(previous.request.printingOptions);
       if (
         previous.request.storyId !== input.storyId ||
         (previous.fulfillment.shippingSnapshot as { addressId?: string }).addressId !==
@@ -504,7 +554,8 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
         (previous.request.printingOptions as { buyerRecipientSource?: string } | null | undefined)
           ?.buyerRecipientSource !== input.recipientSource ||
         previous.fulfillment.copies !== input.numberOfCopies ||
-        previous.fulfillment.creditsSpent !== input.totalCost ||
+        previousDirectOrderId !== input.directOrderId ||
+        (!previousDirectOrderId && previous.fulfillment.creditsSpent !== input.totalCost) ||
         readPrintDeliveryPriority(previous.request.printingOptions).deliveryPriority !==
           deliveryPriority ||
         (edition
@@ -521,6 +572,8 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
       }
       return { ...previous, duplicate: true };
     }
+    const direct = isDirectPaymentsEnabled() || Boolean(input.directOrderId);
+    if (direct && !input.directOrderId) throw new DirectPaymentError('payment_required', 402);
     const context = await getCheckoutContext(input, author, tx, true);
     const { story, address, provider, setting, binding, premiumEdition, providerMode, country } =
       context;
@@ -544,9 +597,8 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
     const costs = new Map(services.map((service) => [service.serviceCode, service.credits]));
     const base = costs.get(serviceCode);
     if (
-      !base ||
-      base < 0 ||
-      (premiumEdition && squarePriceLines.some((line) => (costs.get(line) ?? -1) < 0))
+      (!direct && (!base || base < 0)) ||
+      (!direct && premiumEdition && squarePriceLines.some((line) => (costs.get(line) ?? -1) < 0))
     )
       throw new PrintError('printing_option_unavailable', 'This print option is unavailable.', 400);
     const fasterDeliveryCredits =
@@ -554,13 +606,14 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
     if (deliveryPriority === 'faster' && fasterDeliveryCredits <= 0)
       throw fasterDeliveryUnavailable();
     const extraChapters = premiumEdition ? 0 : Math.max(0, story.chapterCount - 4);
-    const totalCost =
-      base +
-      (costs.get('extraBookCopy') ?? 0) * (input.numberOfCopies - 1) +
-      (costs.get('extraChapterCost') ?? 0) * extraChapters * input.numberOfCopies +
-      (costs.get('shippingCost') ?? 0) +
-      fasterDeliveryCredits;
-    if (totalCost !== input.totalCost)
+    const totalCost = direct
+      ? 0
+      : (base ?? 0) +
+        (costs.get('extraBookCopy') ?? 0) * (input.numberOfCopies - 1) +
+        (costs.get('extraChapterCost') ?? 0) * extraChapters * input.numberOfCopies +
+        (costs.get('shippingCost') ?? 0) +
+        fasterDeliveryCredits;
+    if (!direct && totalCost !== input.totalCost)
       throw new PrintError(
         'pricing_changed',
         'Print pricing changed. Refresh the checkout and confirm the new price.',
@@ -572,17 +625,40 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
     ) {
       throw fasterDeliveryUnavailable();
     }
-    const [balance] = await tx
-      .select({ credits: authorCreditBalances.totalCredits })
-      .from(authorCreditBalances)
-      .where(
-        and(
-          eq(authorCreditBalances.authorId, author.authorId),
-          gte(authorCreditBalances.totalCredits, totalCost),
-        ),
-      );
-    if (!balance) throw new PrintError('insufficient_credits', 'Insufficient credits.', 402);
+    if (!direct) {
+      const [balance] = await tx
+        .select({ credits: authorCreditBalances.totalCredits })
+        .from(authorCreditBalances)
+        .where(
+          and(
+            eq(authorCreditBalances.authorId, author.authorId),
+            gte(authorCreditBalances.totalCredits, totalCost),
+          ),
+        );
+      if (!balance) throw new PrintError('insufficient_credits', 'Insufficient credits.', 402);
+    }
     const orderId = await allocatePrintRequestId(tx);
+    const payment = input.directOrderId
+      ? await consumeDirectOrder(
+          {
+            authorId: author.authorId,
+            orderId: input.directOrderId,
+            product: 'print',
+            targetId: story.storyId,
+            actionId: orderId,
+            options: {
+              format: premiumEdition
+                ? 'square'
+                : binding === 'hardcover'
+                  ? 'hardcover'
+                  : 'softcover',
+              copies: input.numberOfCopies,
+              delivery: deliveryPriority === 'faster' ? 'ground' : 'mail',
+            },
+          },
+          tx,
+        )
+      : null;
     const [request] = await tx
       .insert(printRequests)
       .values({
@@ -600,12 +676,16 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
           },
           serviceCode,
           deliveryPriority,
-          fasterDeliveryCredits,
-          credits: base,
+          fasterDeliveryCredits: direct ? 0 : fasterDeliveryCredits,
+          credits: direct ? 0 : base,
           chapterCount: story.chapterCount,
           totalCost,
           extraChapters,
           numberOfCopies: input.numberOfCopies,
+          ...(payment && {
+            directOrderId: payment.id,
+            fasterDeliveryCents: deliveryPriority === 'faster' ? DIRECT_PRINT_GROUND_CENTS : 0,
+          }),
           ...(input.recipientSource ? { buyerRecipientSource: input.recipientSource } : {}),
           ...(premiumEdition
             ? { premiumEdition, originalEditionRevision: premiumEdition.premiumBook.revision }
@@ -637,6 +717,7 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
           OrderNumber: printOrderNumber(orderId),
           OrderDate: request.requestedAt.toISOString().slice(0, 10),
           CreditCost: totalCost,
+          ...(payment && { PaidAmountCents: payment.priceCents }),
           numberOfCopies: input.numberOfCopies,
           storyTitle: story.title,
           CoverImageURL: story.featureImageUri ?? '',
@@ -675,8 +756,8 @@ export async function createOrderTicket(
   order: Pick<CheckoutOrder, 'request' | 'fulfillment'>,
   proofOnly?: { revision: string; requestedBy: string },
 ) {
-  const config = getEnvironmentConfig();
   try {
+    const config = getEnvironmentConfig();
     const endpoint = proofOnly ? '/api/tickets/staff-print' : '/api/tickets/paid-print';
     const response = await fetch(new URL(endpoint, config.admin.apiUrl), {
       method: 'POST',
@@ -727,21 +808,42 @@ export async function startPrintCheckout(
 }
 
 export async function recoverPrintCheckout(
-  input: { storyId: string; intentId: string },
+  input: { storyId: string; intentId: string } | { directOrderId: string },
   authorId: string,
 ) {
   const [order] = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${authorId}))`);
+    if ('directOrderId' in input) {
+      const saved = await readDirectPrintCheckout(tx, authorId, input.directOrderId);
+      if (
+        saved[0]?.fulfillment.status === 'awaiting_ticket' &&
+        (await hasOpenDirectRefund(tx, input.directOrderId))
+      ) {
+        throw new PrintError('print_refund_pending', 'A refund is in progress.', 409);
+      }
+      return saved;
+    }
     return readPaidCheckoutIntent(tx, authorId, input.intentId);
   });
-  if (!order || order.request.storyId !== input.storyId) {
+  if (
+    !order ||
+    ('storyId' in input && order.request.storyId !== input.storyId) ||
+    ('directOrderId' in input && order.fulfillment.status === 'cancelled')
+  ) {
     throw new PrintError(
       'print_intent_not_found',
       'No order has been recorded for this attempt.',
       404,
     );
   }
-  return confirmPrintCheckout({ ...order, duplicate: true }, authorId);
+  const confirmed = await confirmPrintCheckout({ ...order, duplicate: true }, authorId);
+  if (
+    'directOrderId' in input &&
+    (!confirmed.fulfillment.ticketId || confirmed.fulfillment.status === 'cancelled')
+  ) {
+    throw new PrintError('print_intent_not_found', 'The print order is unavailable.', 404);
+  }
+  return confirmed;
 }
 
 async function confirmPrintCheckout(order: CheckoutOrder, authorId: string) {
@@ -757,33 +859,52 @@ async function confirmPrintCheckout(order: CheckoutOrder, authorId: string) {
       throw new PrintError('order_unavailable', 'The print order could not be confirmed.', 503);
     if (current.status !== 'awaiting_ticket')
       return { ...order, fulfillment: current, duplicate: true };
-    const [balance] = await tx
-      .update(authorCreditBalances)
-      .set({
-        totalCredits: sql`${authorCreditBalances.totalCredits} - ${current.creditsSpent}`,
-        lastUpdated: new Date(),
-      })
-      .where(
-        and(
-          eq(authorCreditBalances.authorId, authorId),
-          gte(authorCreditBalances.totalCredits, current.creditsSpent),
-        ),
-      )
-      .returning();
-    if (!balance) {
-      throw new PrintError(
-        'print_reserved_insufficient_credits',
-        'Add credits to confirm this order.',
-        402,
-      );
+    const directOrderId = readDirectPrintOrderId(order.request.printingOptions);
+    if (directOrderId) {
+      const [payment] = await tx
+        .select({ id: directOrders.id })
+        .from(directOrders)
+        .where(
+          and(
+            eq(directOrders.id, directOrderId),
+            eq(directOrders.authorId, authorId),
+            eq(directOrders.actionId, order.request.id),
+            eq(directOrders.status, 'consumed'),
+          ),
+        )
+        .for('share');
+      if (!payment || (await hasOpenDirectRefund(tx, payment.id))) {
+        throw new DirectPaymentError('payment_required', 402);
+      }
+    } else {
+      const [balance] = await tx
+        .update(authorCreditBalances)
+        .set({
+          totalCredits: sql`${authorCreditBalances.totalCredits} - ${current.creditsSpent}`,
+          lastUpdated: new Date(),
+        })
+        .where(
+          and(
+            eq(authorCreditBalances.authorId, authorId),
+            gte(authorCreditBalances.totalCredits, current.creditsSpent),
+          ),
+        )
+        .returning();
+      if (!balance) {
+        throw new PrintError(
+          'print_reserved_insufficient_credits',
+          'Add credits to confirm this order.',
+          402,
+        );
+      }
+      await tx.insert(creditLedger).values({
+        authorId: authorId,
+        amount: -current.creditsSpent,
+        creditEventType: 'printOrder',
+        storyId: order.request.storyId,
+        idempotencyKey: `print_order:${order.request.id}`,
+      });
     }
-    await tx.insert(creditLedger).values({
-      authorId: authorId,
-      amount: -current.creditsSpent,
-      creditEventType: 'printOrder',
-      storyId: order.request.storyId,
-      idempotencyKey: `print_order:${order.request.id}`,
-    });
     const [fulfillment] = await tx
       .update(printFulfillments)
       .set({
@@ -796,8 +917,15 @@ async function confirmPrintCheckout(order: CheckoutOrder, authorId: string) {
           ? new Date()
           : null,
       })
-      .where(eq(printFulfillments.printRequestId, order.request.id))
+      .where(
+        and(
+          eq(printFulfillments.printRequestId, order.request.id),
+          eq(printFulfillments.status, 'awaiting_ticket'),
+        ),
+      )
       .returning();
+    if (!fulfillment)
+      throw new PrintError('order_unavailable', 'The print order could not be confirmed.', 503);
     return { ...order, fulfillment, duplicate: false };
   });
 }

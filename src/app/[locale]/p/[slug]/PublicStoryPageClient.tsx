@@ -219,7 +219,7 @@ export default function PublicStoryPageClient({ initialData }: { initialData: Pu
                           className="btn btn-outline btn-sm flex items-center gap-2 text-xs sm:text-sm"
                         >
                           <Download className="w-3 h-3 sm:w-4 sm:h-4" />
-                          <span>{tPublicStoryPage('actions.downloadPdf')}</span>
+                          <span>{tPublicStoryPage('actions.signInToDownloadPdf')}</span>
                         </a>
                       </Show>
                     </>
@@ -402,7 +402,7 @@ export default function PublicStoryPageClient({ initialData }: { initialData: Pu
                         className="btn btn-outline flex items-center gap-2"
                       >
                         <Download className="w-4 h-4" />
-                        {tPublicStoryPage('actions.downloadPdf')}
+                        {tPublicStoryPage('actions.signInToDownloadPdf')}
                       </a>
                     </Show>
                   </>

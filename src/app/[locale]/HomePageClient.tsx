@@ -41,7 +41,7 @@ export default function HomePageClient({
             <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-8">
               <ScrollFadeIn delay={100} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/pt-PT/p/mateus-e-o-leo"
+                  href={`/${locale}/p/mateus-e-o-leo`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="px-10 pt-10">
@@ -64,7 +64,7 @@ export default function HomePageClient({
 
               <ScrollFadeIn delay={200} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/pt-PT/p/juventude-de-gaia-no-mundial-de-clubes"
+                  href={`/${locale}/p/juventude-de-gaia-no-mundial-de-clubes`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="px-10 pt-10">
@@ -87,7 +87,7 @@ export default function HomePageClient({
 
               <ScrollFadeIn delay={300} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/en-US/p/how-i-met-your-mother"
+                  href={`/${locale}/p/how-i-met-your-mother`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="px-10 pt-10">
@@ -104,6 +104,9 @@ export default function HomePageClient({
                       {tHomePage('audiences.adults.title')}
                     </h2>
                     <p>{tHomePage('audiences.adults.description')}</p>
+                    <span className="text-xs font-medium text-base-content/75">
+                      {tHomePage('audiences.adults.language')}
+                    </span>
                   </div>
                 </Link>
               </ScrollFadeIn>
@@ -133,7 +136,7 @@ export default function HomePageClient({
             <div className="md:hidden space-y-6">
               <ScrollFadeIn delay={100} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/pt-PT/p/mateus-e-o-leo"
+                  href={`/${locale}/p/mateus-e-o-leo`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl w-full mx-2 hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="p-4">
@@ -156,7 +159,7 @@ export default function HomePageClient({
 
               <ScrollFadeIn delay={200} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/pt-PT/p/juventude-de-gaia-no-mundial-de-clubes"
+                  href={`/${locale}/p/juventude-de-gaia-no-mundial-de-clubes`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl w-full mx-2 hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="p-4">
@@ -179,7 +182,7 @@ export default function HomePageClient({
 
               <ScrollFadeIn delay={300} threshold={0.1} rootMargin="0px 0px -20px 0px">
                 <Link
-                  href="/en-US/p/how-i-met-your-mother"
+                  href={`/${locale}/p/how-i-met-your-mother`}
                   className="card homepage-audience-card homepage-audience-card-kids shadow-xl w-full mx-2 hover:shadow-2xl transition-shadow cursor-pointer"
                 >
                   <figure className="p-4">
@@ -196,6 +199,9 @@ export default function HomePageClient({
                       {tHomePage('audiences.adults.title')}
                     </h2>
                     <p className="text-sm">{tHomePage('audiences.adults.description')}</p>
+                    <span className="text-xs font-medium text-base-content/75">
+                      {tHomePage('audiences.adults.language')}
+                    </span>
                   </div>
                 </Link>
               </ScrollFadeIn>

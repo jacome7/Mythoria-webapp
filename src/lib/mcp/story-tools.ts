@@ -1299,14 +1299,11 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
       })
       .nullable()
       .optional(),
-    dryRun: z
-      .boolean()
-      .optional()
-      .describe('If true, only validate readiness and estimate credits.'),
+    dryRun: z.boolean().optional().describe('If true, only validate readiness and review pricing.'),
     confirmStart: z
       .boolean()
       .optional()
-      .describe('Must be true to deduct credits and enqueue generation.'),
+      .describe('Must be true to confirm and enqueue generation.'),
   });
 
   server.registerTool(
@@ -2223,7 +2220,7 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
     TOOL_NAMES.storyStartGeneration,
     {
       description:
-        'Use this to validate readiness, estimate credits, and start story generation. Requires authentication.',
+        'Use this to validate readiness, review pricing, and start story generation. Requires authentication.',
       inputSchema: startGenerationInput,
       annotations: {
         readOnlyHint: false,
@@ -2263,6 +2260,15 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
           });
         }
 
+        if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
+          return toStructuredToolResult('Review the total and confirm on Mythoria.', {
+            status: 'open_checkout',
+            storyId: story.storyId,
+            checkoutPath: '/' + resolvedLocale + '/tell-your-story/step-5?edit=' + story.storyId,
+            guidance:
+              'The web checkout applies your free eBook or euro balance before collecting payment.',
+          });
+        }
         const features = normalizeGenerationFeatures(input.features);
         if (hasPremiumBookMarker(story.features)) {
           throw new McpToolUserError(

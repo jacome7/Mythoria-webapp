@@ -13,15 +13,14 @@
       "italic": "Italic",
       "underline": "Underline",
       "textSize": "Text Size",
-      "aiEdit": "AI Edit",
-      "edit": "Edit",
+      "aiEdit": "Edit with AI",
       "image": "Image"
     },
     "textSizes": {
-      "small": "S",
-      "medium": "M",
-      "large": "L",
-      "xlarge": "XL"
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large",
+      "xlarge": "Extra large"
     },
     "errors": {
       "failedToLoadStoryData": "Failed to load story data"

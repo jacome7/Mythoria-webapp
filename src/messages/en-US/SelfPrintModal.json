@@ -1,25 +1,25 @@
 {
   "SelfPrintModal": {
-    "title": "Email printable PDF",
-    "subtitle": "Ready to print \"{title}\"? We'll spin up fresh PDFs and email the links as soon as they're ready.",
+    "title": "Print PDFs",
+    "subtitle": "Get the cover and interior PDFs for “{title}” by email.",
     "loading": {
       "title": "Queuing your print job",
-      "subtitle": "Hang tight while we verify credits and boot the workflow."
+      "subtitle": "Checking availability and your account."
     },
     "errors": {
       "loadFailed": "We couldn't load the self-print info. Please close and try again.",
       "insufficientCredits": "You need {shortfall} more credits to queue this PDF.",
       "authRequired": "Please sign in again to continue.",
       "generic": "Something went wrong. Please try again in a moment.",
-      "workflowQueueFailed": "We could not queue the printable files right now. Your credits have been refunded.",
+      "workflowQueueFailed": "We couldn’t start preparing the PDFs. We’ve returned your credits.",
       "invalidEmails": "A few addresses look off: {emails}."
     },
     "costSection": {
-      "required": "Credits required",
+      "required": "Cost in credits",
       "credits": "credits",
       "youHave": "You have",
       "needMore": "Need a few more credits?",
-      "needMoreDescription": "Add {shortfall} more credits to queue the download."
+      "needMoreDescription": "Add {shortfall} credits to request the PDFs."
     },
     "emailSection": {
       "label": "Add CC recipients",
@@ -31,23 +31,41 @@
       "accountMissing": "We couldn't find your account email. Update your profile and try again."
     },
     "finePrint": {
-      "deduction": "Credits are deducted the moment you queue a printable PDF.",
+      "deduction": "You arrange and pay for printing directly with your print shop.",
       "support": "If the email hasn't landed after a few minutes, check the spam folder. Otherwise, drop a message to <email>support@mythoria.pt</email>"
     },
     "actions": {
       "buyCredits": "Buy credits",
       "cancel": "Cancel",
-      "confirm": "Send download email",
+      "confirm": "Request PDFs by email",
       "close": "Close",
       "buyMoreCredits": "Add more credits"
     },
     "success": {
-      "title": "Email on the way!",
-      "description": "We queued your printable PDFs. They'll hit your inbox shortly.",
-      "recipientsHeading": "We'll send the links to:",
+      "title": "PDFs requested",
+      "description": "We’re preparing the files. Check the request for updates or wait for our email.",
+      "recipientsHeading": "We’ll send the PDFs to",
       "noRecipients": "No recipients were captured for this request.",
       "spamNotice": "If you do not receive the email, please check your Spam. Otherwise,",
       "contactUs": "contact us and we will help you"
+    },
+    "recovery": {
+      "title": "Your print PDFs",
+      "ready": "Download the cover and interior from your original request, free of charge.",
+      "archival": "Your original PDFs may be in the email we sent you. Contact us if you need help finding them.",
+      "unavailable": "We couldn’t load your PDFs right now. Try refreshing this page.",
+      "preparing": "We’re preparing your PDFs.",
+      "empty": "This account has no PDF request available for this book.",
+      "previousPurchase": "You’ve already requested PDFs for this book. View your original request to get the same files at no extra cost.",
+      "requested": "Requested on {date}",
+      "open": "View PDF request",
+      "newOrder": "Request a new PDF set",
+      "cover": "Download cover PDF",
+      "interior": "Download interior PDF",
+      "support": "Get help with your PDFs",
+      "refresh": "Refresh status",
+      "emailSent": "We sent the email to the recipients you entered when ordering.",
+      "emailFailed": "We couldn’t send the email. You can check for downloads here."
     }
   }
 }

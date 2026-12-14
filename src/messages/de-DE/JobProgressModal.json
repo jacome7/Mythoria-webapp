@@ -5,8 +5,9 @@
       "waitingToStart": "Wartet auf Start...",
       "inProgress": "In Bearbeitung...",
       "completed": "Erfolgreich abgeschlossen!",
-      "failed": "Fehlgeschlagen"
+      "failed": "Anfrage fehlgeschlagen"
     },
+    "failureDetails": "Öffne deine Geschichte, um zu prüfen, ob Änderungen gespeichert wurden. Wenn du Hilfe benötigst, wende dich an den Support.",
     "labels": {
       "progress": "Fortschritt",
       "elapsed": "Verstrichen",

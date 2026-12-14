@@ -32,15 +32,19 @@
     "journey": {
       "title": "Deine kreative Reise",
       "description": "Wir lieben es zu sehen, wie deine Kreativität aufblüht! Hier findest du ein paar deiner großartigen Zahlen.",
-      "booksCreated": "Erstellte Geschichten"
+      "booksCreated": "{count, plural, =1 {fertige Geschichte} other {fertige Geschichten}}",
+      "drafts": "{count, plural, =1 {# Entwurf} other {# Entwürfe}}"
     },
     "actions": {
       "save": "Änderungen speichern",
-      "saving": "Speichern..."
+      "saving": "Speichern...",
+      "saved": "Gespeichert",
+      "retry": "Erneut versuchen"
     },
     "errors": {
       "loadFailed": "Ups! Dein Profil konnte nicht geladen werden. Versuch es später noch einmal.",
-      "saveFailed": "Oh nein! Deine Änderungen konnten nicht gespeichert werden. Probier es bitte noch einmal."
+      "saveFailed": "Oh nein! Deine Änderungen konnten nicht gespeichert werden. Probier es bitte noch einmal.",
+      "invalidFiscalNumber": "Gib nach PT die 9 Ziffern deiner Steuernummer ein."
     },
     "success": {
       "saved": "Geschafft! Dein Profil wurde aktualisiert."

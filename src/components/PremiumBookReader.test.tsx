@@ -6,6 +6,7 @@ import PremiumBookReader from './PremiumBookReader';
 import { frozenPublicationDetails } from '@/test-utils/premium-publication';
 
 jest.mock('next-intl', () => ({
+  useLocale: () => 'en-US',
   useTranslations: () => (key: string, values?: Record<string, string | number>) =>
     values ? [key, ...Object.values(values)].join(' ') : key,
 }));

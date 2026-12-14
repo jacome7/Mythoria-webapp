@@ -23,7 +23,7 @@
   "status": {
     "draft": "Draft",
     "writing": "Writing",
-    "published": "Published"
+    "published": "Book ready"
   },
   "actions": {
     "read": "Read",
@@ -32,11 +32,12 @@
     "share": "Share",
     "duplicate": "Duplicate",
     "print": "Print",
-    "downloadPdf": "Download PDF",
+    "downloadPdf": "Print PDFs",
     "delete": "Delete",
     "printNotAvailable": "Print Not Available",
     "downloadNotAvailable": "Download Not Available",
-    "listenNotAvailable": "Listen Not Available"
+    "listenNotAvailable": "Listen Not Available",
+    "forStory": "Actions for {title}"
   },
   "duplicate": {
     "success": "Story duplicated successfully",
@@ -64,5 +65,7 @@
   "tabs": {
     "myStories": "My Stories",
     "myCharacters": "My Characters"
-  }
+  },
+  "copyBadge": "Copy",
+  "publicBadge": "Public"
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Globe, Heart, ImageIcon, Save, User } from 'lucide-react';
 import Image from 'next/image';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { formatDate } from '@/utils/date';
 import { toAbsoluteImageUrl } from '../utils/image-url';
 import { GraphicalStyle } from '@/types/story-enums';
@@ -49,6 +49,7 @@ export default function StoryInfoEditor({
   isLoading = false,
   onTranslateClick,
 }: StoryInfoEditorProps) {
+  const locale = useLocale();
   const tStoryInfoEditor = useTranslations('StoryInfoEditor');
   const tGraphicalStyles = useTranslations('GraphicalStyles');
 
@@ -90,8 +91,8 @@ export default function StoryInfoEditor({
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:flex-wrap">
         <h2 className="text-2xl font-bold flex items-center gap-2">
           <BookOpen className="w-6 h-6" />
           {tStoryInfoEditor('title')}
@@ -99,7 +100,7 @@ export default function StoryInfoEditor({
         <button
           onClick={handleSave}
           disabled={isLoading || !hasUnsavedChanges}
-          className="btn btn-primary"
+          className="btn btn-primary h-auto min-h-11 whitespace-normal py-2"
         >
           {isLoading ? (
             <span className="loading loading-spinner loading-sm"></span>
@@ -115,11 +116,15 @@ export default function StoryInfoEditor({
         <div className="space-y-6">
           {/* Title */}
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-base-content">
+            <label
+              htmlFor="edit-storyTitle"
+              className="block text-sm font-medium text-base-content"
+            >
               {tStoryInfoEditor('storyTitle')}
             </label>
             <input
               type="text"
+              id="edit-storyTitle"
               value={formData.title}
               onChange={(e) => handleInputChange('title', e.target.value)}
               className="input input-bordered w-full"
@@ -152,12 +157,16 @@ export default function StoryInfoEditor({
 
           {/* Custom Author */}
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-base-content flex items-center gap-2">
+            <label
+              htmlFor="edit-authorName"
+              className="block text-sm font-medium text-base-content flex items-center gap-2"
+            >
               <User className="w-4 h-4" />
               {tStoryInfoEditor('authorName')}
             </label>
             <input
               type="text"
+              id="edit-authorName"
               value={formData.customAuthor}
               onChange={(e) => handleInputChange('customAuthor', e.target.value)}
               className="input input-bordered w-full"
@@ -167,10 +176,14 @@ export default function StoryInfoEditor({
 
           {/* Target Audience */}
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-base-content">
+            <label
+              htmlFor="edit-targetAudience"
+              className="block text-sm font-medium text-base-content"
+            >
               {tStoryInfoEditor('targetAudience')}
             </label>
             <select
+              id="edit-targetAudience"
               value={formData.targetAudience}
               onChange={(e) => handleInputChange('targetAudience', e.target.value)}
               className="select select-bordered w-full"
@@ -283,6 +296,7 @@ export default function StoryInfoEditor({
                   type="button"
                   className="btn btn-ghost btn-xs"
                   onClick={onTranslateClick}
+                  aria-label={tStoryInfoEditor('translate')}
                   title={tStoryInfoEditor('translate')}
                 >
                   <Globe className="w-4 h-4" />
@@ -291,19 +305,19 @@ export default function StoryInfoEditor({
                 <span>{story.storyLanguage || '—'}</span>
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap gap-x-2 justify-between">
               <span className="text-base-content/70">
                 {tStoryInfoEditor('graphicalStyleLabel')}
               </span>
               <span>{graphicalStyleLabel || tStoryInfoEditor('notSpecified')}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap gap-x-2 justify-between">
               <span className="text-base-content/70">{tStoryInfoEditor('created')}</span>
-              <span>{formatDate(story.createdAt)}</span>
+              <span>{formatDate(story.createdAt, { locale })}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap gap-x-2 justify-between">
               <span className="text-base-content/70">{tStoryInfoEditor('lastUpdated')}</span>
-              <span>{formatDate(story.updatedAt)}</span>
+              <span>{formatDate(story.updatedAt, { locale })}</span>
             </div>
           </div>
         </div>

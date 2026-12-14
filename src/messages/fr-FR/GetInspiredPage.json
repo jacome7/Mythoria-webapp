@@ -6,6 +6,7 @@
       "graphicalStyle": "Style artistique",
       "storyLanguage": "Langue",
       "clearAll": "Effacer les filtres",
+      "remove": "Retirer le filtre {label}",
       "showingAll": "Montrer toutes les histoires"
     },
     "targetAudience": {
@@ -46,7 +47,7 @@
       "science_fiction": "Science-fiction",
       "historical": "Historique",
       "contemporary": "Contemporain",
-      "fairy_tale": "Conte de Fées",
+      "fairy_tale": "Conte de fées",
       "comedy": "Comédie",
       "drama": "Drame",
       "horror": "Horreur",

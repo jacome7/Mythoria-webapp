@@ -41,20 +41,36 @@ describe('ensureStoryIdAccess', () => {
     limitMock.mockResolvedValue([]);
   });
 
-  it('allows owner', async () => {
+  it.each(['view', 'edit'] as const)('allows the owner to %s', async (permission) => {
     (storyService.getStoryById as jest.Mock).mockResolvedValue(mockStory);
 
-    await expect(ensureStoryIdAccess('s1', 'owner')).resolves.toEqual(
+    await expect(ensureStoryIdAccess('s1', 'owner', permission)).resolves.toEqual(
       expect.objectContaining({ storyId: 's1' }),
     );
   });
 
-  it('allows collaborator access', async () => {
+  it.each(['viewer', 'editor'])('allows a %s to read the story', async (role) => {
     (storyService.getStoryById as jest.Mock).mockResolvedValue(mockStory);
-    limitMock.mockResolvedValue([{ userId: 'other' }]);
+    limitMock.mockResolvedValue([{ role }]);
 
     await expect(ensureStoryIdAccess('s1', 'other')).resolves.toEqual(
       expect.objectContaining({ storyId: 's1' }),
+    );
+  });
+
+  it('allows an editor to edit the story', async () => {
+    (storyService.getStoryById as jest.Mock).mockResolvedValue(mockStory);
+    limitMock.mockResolvedValue([{ role: 'editor' }]);
+
+    await expect(ensureStoryIdAccess('s1', 'other', 'edit')).resolves.toEqual(mockStory);
+  });
+
+  it('denies a viewer access to editing', async () => {
+    (storyService.getStoryById as jest.Mock).mockResolvedValue(mockStory);
+    limitMock.mockResolvedValue([{ role: 'viewer' }]);
+
+    await expect(ensureStoryIdAccess('s1', 'other', 'edit')).rejects.toBeInstanceOf(
+      AccessDeniedError,
     );
   });
 

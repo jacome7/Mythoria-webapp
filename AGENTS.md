@@ -1,5 +1,7 @@
 # Mythoria Web App – Agent Guide
 
+For purchaser-only PDF recovery and existing paid attempts, see [the self-print download contract](docs/api-reference.md#self-print-pdf-recovery). A download reuses the saved run and never starts a new paid request.
+
 For stable email event identities and accepted-versus-sent response handling, see [email delivery](docs/email-delivery.md) and its shared cutover runbook. Credit events require their durable payment/ledger IDs. Generation emails use a successful run ID; copied stories do not create that event. Notification Engine owns the new delivery schema.
 
 ## Purpose & Scope
@@ -175,3 +177,15 @@ The reviewed rollout windows, first-party assignment contract, and D7/D30 readou
 ## Print order recovery
 
 WebApp owns physical order intents, immutable shipping snapshots and the credit debit. Customer checkout can resume a reserved order after a lost response. Keep proof preparation and supplier release separate. Coordinate changes to Admin create/recover commands and held-address corrections with the [print runbook](docs/PRINT_FULFILLMENT.md#order-recovery-and-address-preflight).
+
+## Direct payments
+
+The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

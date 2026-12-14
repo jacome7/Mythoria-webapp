@@ -2,7 +2,7 @@
 
 import { CONSENT_UPDATED_EVENT, getStoredConsent } from '@/lib/consent';
 import ModalPortal from '@/components/ModalPortal';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, Copy, Globe, Info, Lock, Mail, Share2, Users, X } from 'lucide-react';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { useLocale, useTranslations } from 'next-intl';
@@ -40,6 +40,18 @@ interface ShareData {
   adEventId?: string;
 }
 
+interface PrivateShareLink {
+  id: string;
+  accessLevel: 'view' | 'edit';
+  expiresAt: string;
+}
+
+interface ShareSettings {
+  canManagePrivateLinks: boolean;
+  shareLinks: PrivateShareLink[];
+  storyRef?: string;
+}
+
 function scopeForShare(
   shareData: ShareData | null,
   isPublic: boolean,
@@ -63,12 +75,21 @@ export default function ShareModal({
 }: ShareModalProps) {
   const locale = useLocale();
   const tCommonShareModal = useTranslations('ShareModal');
+  const tActions = useTranslations('Actions');
   const [allowEdit, setAllowEdit] = useState(false);
   const [makePublic, setMakePublic] = useState(isPublic);
   const [loading, setLoading] = useState(false);
   const [shareData, setShareData] = useState<ShareData | null>(null);
   const [storyRef, setStoryRef] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [settings, setSettings] = useState<{ storyId: string; data: ShareSettings }>();
+  const [managementOpen, setManagementOpen] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeStatus, setRevokeStatus] = useState<'success' | 'error'>();
+  const managementId = useId();
+  const endpoint = `/api/stories/${storyId}/share`;
 
   useEffect(() => {
     setStoryRef(undefined);
@@ -92,19 +113,28 @@ export default function ShareModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen || !storyId || storyRef || !analyticsGranted) return;
+    if (!isOpen || !storyId) return;
 
-    let active = true;
-    void fetch(`/api/stories/${storyId}/share`)
-      .then(async (response) => (response.ok ? response.json() : undefined))
-      .then((result: { storyRef?: string } | undefined) => {
-        if (active && result?.storyRef) setStoryRef(result.storyRef);
+    const controller = new AbortController();
+    void fetch(endpoint, { cache: 'no-store', signal: controller.signal })
+      .then(async (response): Promise<ShareSettings> => {
+        if ([401, 403, 404].includes(response.status)) {
+          return { canManagePrivateLinks: false, shareLinks: [] };
+        }
+        if (!response.ok) throw new Error('Share settings request failed');
+        return (await response.json()) as ShareSettings;
       })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [isOpen, storyId, storyRef, analyticsGranted]);
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setSettings({ storyId, data });
+        setSettingsError(false);
+        if (analyticsGranted) setStoryRef(data.storyRef);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSettingsError(true);
+      });
+    return () => controller.abort();
+  }, [analyticsGranted, endpoint, isOpen, settingsVersion, storyId]);
 
   if (!isOpen) return null;
 
@@ -112,6 +142,11 @@ export default function ShareModal({
   const currentStoryRef = shareData?.storyRef || storyRef;
   const scope = scopeForShare(shareData, Boolean(isCurrentlyPublic));
   const basePath = shareData?.url || (isCurrentlyPublic ? `/p/${slug}` : '');
+  const currentSettings = settings?.storyId === storyId ? settings.data : undefined;
+  const linkExpiryFormat = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 
   const getFullUrl = (path: string) => `${window.location.origin}/${locale}${path}`;
   const contextFor = (method: StoryShareMethod): StoryShareContext | undefined =>
@@ -141,7 +176,7 @@ export default function ShareModal({
 
     setLoading(true);
     try {
-      const response = await fetch(`/api/stories/${storyId}/share`, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ allowEdit: !viewOnly && allowEdit, makePublic, expiresInDays: 30 }),
@@ -151,6 +186,7 @@ export default function ShareModal({
 
       setShareData(data);
       setStoryRef(data.storyRef);
+      if (data.token) setSettingsVersion((version) => version + 1);
       // Only new links and publishing count as a share; making the story private does not.
       const shareRef =
         data.linkType === 'public' ? `${storyId}-public` : data.url ? data.token : undefined;
@@ -231,7 +267,45 @@ export default function ShareModal({
 
   const handleClose = () => {
     reset();
+    setSettings(undefined);
+    setSettingsError(false);
+    setManagementOpen(false);
+    setRevokeStatus(undefined);
     onClose();
+  };
+
+  const deactivatePrivateLink = async (id: string) => {
+    if (!window.confirm(tCommonShareModal('management.confirmDeactivate'))) return;
+
+    setRevoking(true);
+    setRevokeStatus(undefined);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ linkId: id }),
+      });
+      if (!response.ok) throw new Error('Deactivation failed');
+
+      setSettings((current) =>
+        current?.storyId === storyId
+          ? {
+              storyId,
+              data: {
+                ...current.data,
+                shareLinks: current.data.shareLinks.filter((link) => link.id !== id),
+              },
+            }
+          : current,
+      );
+      setShareData((current) => (current?.token === id ? null : current));
+      setRevokeStatus('success');
+      setSettingsVersion((version) => version + 1);
+    } catch {
+      setRevokeStatus('error');
+    } finally {
+      setRevoking(false);
+    }
   };
 
   const shareOptions = (copyUrl: string | undefined) => (
@@ -302,12 +376,95 @@ export default function ShareModal({
             </div>
             <button
               onClick={handleClose}
+              disabled={revoking}
+              aria-label={tActions('close')}
               className="p-1 hover:bg-gray-100 rounded-full transition-colors"
             >
               <X className="text-xl" />
             </button>
           </div>
           <div className="p-6 space-y-6">
+            {(currentSettings?.canManagePrivateLinks || settingsError) && (
+              <section className="space-y-3">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  aria-expanded={managementOpen}
+                  aria-controls={managementId}
+                  disabled={revoking}
+                  onClick={() => setManagementOpen(!managementOpen)}
+                >
+                  {tCommonShareModal('management.title')}
+                </button>
+                <div id={managementId} hidden={!managementOpen} className="space-y-3">
+                  {settingsError ? (
+                    <div className="space-y-2">
+                      <p role="alert" className="text-sm text-error">
+                        {tCommonShareModal('management.loadError')}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setSettingsVersion((version) => version + 1)}
+                      >
+                        {tCommonShareModal('management.retry')}
+                      </button>
+                    </div>
+                  ) : currentSettings?.shareLinks.length ? (
+                    <ul className="space-y-2">
+                      {currentSettings.shareLinks.map((link) => {
+                        const ending = link.id.slice(-8);
+                        return (
+                          <li
+                            key={link.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium">
+                                {tCommonShareModal('management.linkEnding', { ending })}
+                              </p>
+                              <p>
+                                {link.accessLevel === 'edit'
+                                  ? tCommonShareModal('management.edit')
+                                  : tCommonShareModal('management.view')}
+                              </p>
+                              <p>
+                                {tCommonShareModal('management.expires', {
+                                  date: linkExpiryFormat.format(new Date(link.expiresAt)),
+                                })}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-error btn-sm"
+                              aria-label={tCommonShareModal('management.deactivateLink', {
+                                ending,
+                              })}
+                              disabled={revoking || loading}
+                              onClick={() => void deactivatePrivateLink(link.id)}
+                            >
+                              {tCommonShareModal('management.deactivate')}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm">{tCommonShareModal('management.empty')}</p>
+                  )}
+                  {revokeStatus === 'success' && (
+                    <p role="status" className="text-sm">
+                      {tCommonShareModal('management.deactivated')}
+                    </p>
+                  )}
+                  {revokeStatus === 'error' && (
+                    <p role="alert" className="text-sm text-error">
+                      {tCommonShareModal('management.revokeError')}
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
             {isCurrentlyPublic && !shareData ? (
               <>
                 <div className="bg-green-50 rounded-lg p-4 border border-green-200 space-y-4">
@@ -341,7 +498,7 @@ export default function ShareModal({
                 {!makePublic && (
                   <button
                     onClick={() => void handleCreateShareLink()}
-                    disabled={loading}
+                    disabled={loading || revoking}
                     className="w-full btn btn-primary"
                   >
                     {loading ? (
@@ -428,7 +585,7 @@ export default function ShareModal({
                 </div>
                 <button
                   onClick={() => void handleCreateShareLink()}
-                  disabled={loading}
+                  disabled={loading || revoking}
                   className="w-full btn btn-primary"
                 >
                   {loading ? (
@@ -460,7 +617,11 @@ export default function ShareModal({
                   <button onClick={reset} className="flex-1 btn btn-outline">
                     {tCommonShareModal('createAnother')}
                   </button>
-                  <button onClick={handleClose} className="flex-1 btn btn-primary">
+                  <button
+                    onClick={handleClose}
+                    disabled={revoking}
+                    className="flex-1 btn btn-primary"
+                  >
                     {tCommonShareModal('done')}
                   </button>
                 </div>

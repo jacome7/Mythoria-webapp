@@ -106,7 +106,7 @@ export function AudioChapterList({
               </div>
 
               {/* Chapter Info & Controls */}
-              <div className="flex-grow w-full">
+              <div className="min-w-0 flex-grow w-full [overflow-wrap:anywhere]">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-2">
                   <div className="text-center sm:text-left">
                     <h3 className="font-semibold text-lg text-gray-900">
@@ -172,7 +172,11 @@ export function AudioChapterList({
                         step="0.1"
                         value={(audioProgress[index] / 100) * duration || 0}
                         onChange={(e) => seekAudio(index, Number(e.target.value))}
-                        className="range range-xs range-primary flex-grow"
+                        className="range range-xs range-primary min-w-0 flex-grow"
+                        aria-label={
+                          chapter.chapterTitle ||
+                          tPublicStoryPage('listen.chapterFallback', { number: index + 1 })
+                        }
                       />
                       <span className="text-xs text-gray-500 font-mono w-12 text-right">
                         -
@@ -182,7 +186,7 @@ export function AudioChapterList({
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       {/* Play/Pause Button (Left) */}
                       <div className="flex items-center gap-2">
                         {audioLoading[index] ? (
@@ -223,10 +227,13 @@ export function AudioChapterList({
                       </div>
 
                       {/* Speed Controls (Right) */}
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-gray-500">Speed:</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-gray-600">
+                          {tPublicStoryPage('playbackSpeed')}
+                        </span>
                         <select
-                          className="select select-bordered select-xs w-20"
+                          aria-label={tPublicStoryPage('playbackSpeed')}
+                          className="select select-bordered select-sm w-24 min-h-10"
                           value={playbackSpeed}
                           onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
                         >

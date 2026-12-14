@@ -15,7 +15,8 @@
       "orderPrint": "Order Print",
       "listen": "Listen",
       "print": "Print",
-      "downloadPdf": "Download PDF",
+      "signInToDownloadPdf": "Sign in to download PDFs",
+      "downloadPdf": "Print PDFs",
       "listenMobile": "Listen",
       "createOwnStory": "Create Your Own Story",
       "orderPrintedBook": "Order Printed Book"
@@ -74,6 +75,7 @@
     "storyComplete": {
       "enjoyedTitle": "Did you enjoy this story?",
       "enjoyedDesc": "Ready to create your own magical tale or get a beautiful printed version of this story?"
-    }
+    },
+    "playbackSpeed": "Speed"
   }
 }

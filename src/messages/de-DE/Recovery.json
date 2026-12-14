@@ -1,0 +1,21 @@
+{
+  "dispatchReady": "Der Start deiner Anfrage konnte nicht bestätigt werden. Fahre mit den ursprünglich gewählten Optionen fort.",
+  "language": "Sprache",
+  "chapters": "Kapitel",
+  "illustratedSpreads": "Illustrierte Doppelseiten",
+  "illustrationStyle": "Illustrationsstil",
+  "automatic": "Automatisch gewählt",
+  "ready": "Deine Zahlung ist bestätigt. Du kannst diese Bestellung fortsetzen.",
+  "retryReady": "Deine Anfrage wurde unterbrochen. Du kannst es mit demselben Kauf erneut versuchen.",
+  "retryPurchase": "Mit diesem Kauf erneut versuchen",
+  "reviewBook": "Dein Buch prüfen",
+  "resumePurchase": "Diese Bestellung fortsetzen",
+  "pdfPurchased": "Deine Anfrage für das druckfertige PDF wurde gespeichert. Prüfe den Status oder lade die fertige Datei herunter.",
+  "viewPdf": "Dein PDF ansehen",
+  "editsReady": "Dein Bearbeitungspaket ist verfügbar. Du kannst die Bearbeitungen für deine Bücher verwenden.",
+  "orderSelectionChanged": "Wähle dasselbe Buch und dieselben Optionen wie bei deiner ursprünglichen Bestellung, um fortzufahren.",
+  "printSelection": "Wähle {format}, {count, plural, one {# Exemplar} other {# Exemplare}} und {delivery}.",
+  "mail": "Standardversand",
+  "ground": "schnelleren Versand",
+  "openOrder": "Bestellung ansehen"
+}

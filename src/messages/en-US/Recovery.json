@@ -1,0 +1,21 @@
+{
+  "dispatchReady": "We couldn’t confirm that your request started. Continue with the same options you originally chose.",
+  "language": "Language",
+  "chapters": "Chapters",
+  "illustratedSpreads": "Illustrated spreads",
+  "illustrationStyle": "Illustration style",
+  "automatic": "Selected automatically",
+  "ready": "Your payment is confirmed. Continue with this order.",
+  "retryReady": "Your request stopped. You can try again using the same purchase.",
+  "retryPurchase": "Retry this purchase",
+  "reviewBook": "Review your book",
+  "resumePurchase": "Continue this order",
+  "pdfPurchased": "Your print-ready PDF request is saved. Check its status or get the file when it’s ready.",
+  "viewPdf": "View your PDF",
+  "editsReady": "Your edit pack is available. You can use these edits across your books.",
+  "orderSelectionChanged": "Choose the same book and options as your original order to continue.",
+  "printSelection": "Choose {format}, {count, plural, one {# copy} other {# copies}}, and {delivery}.",
+  "mail": "standard delivery",
+  "ground": "faster delivery",
+  "openOrder": "View order"
+}

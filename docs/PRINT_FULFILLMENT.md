@@ -1,5 +1,9 @@
 # Paid print orders and customer proofs
 
+## Euro checkout and cancellation
+
+For the euro version, use the [direct payments runbook](../../docs/DIRECT_PAYMENTS.md) and [cancellation procedure](#cancellation-before-printing). The credit amounts in the dated production notes describe the earlier checkout. They do not determine the price or refund of a direct order.
+
 ## Production release on 2026-11-25
 
 The premium square hardcover is open to eligible published editions under the manual approval `manual:premium-square-hardcover-2026-11-25`. The live default is **None (manual fulfillment)**. The active rates are 22 credits for the first copy, 18 for each additional copy, and 5 per order for shipping. One copy costs 27 credits and two cost 45, with no chapter surcharge. The generic options endpoint continues to report A5 availability. The signed-in, story-specific endpoint checks the purchaser's access and the published square edition.
@@ -29,6 +33,16 @@ Open **Tickets → Print fulfillment settings** in Admin to set the default prov
 3. For a manual order, dispatch the reviewed pair to the printer from the linked ticket. In an approved Lulu environment, choose **Prepare for Lulu** on an individual ticket to prepare its supplier-specific cover and interior. Review the replacement proof, binding, copy count, shipping service, and total supplier quote.
 4. **Submit to Lulu** releases the current version when staff release is needed. Check the inbox and confirm the displayed amount. A hold, changed quote, excessive cost per copy, failed QA, or missing proof delivery prevents release. Ticket resolution is a separate staff action.
 5. If a supplier call times out, reconcile the existing job and line references. Check the Developer Portal before considering any replacement. An unpaid supplier order can still exist. A manufacturing error or carrier delay needs investigation. Retain identifiers, actual costs, dates, tracking details and photos for supplier claims. Confirm cancellation and refund status separately with Lulu. Track the claims deadline from the shipment date.
+
+### Cancellation before printing
+
+A purchaser can request cancellation from the authenticated order page. The request creates a durable hold and appears in the Admin queue. The page shows the original total and offers support links with the order reference. Purchaser-facing updates omit staff notes.
+
+On the linked print ticket, use **Cancel before printing** and enter a reason. The command records the actor and reason, closes fulfillment, clears preparation leases and prevents later dispatch. Manual and Lulu reservations compete with cancellation for the same fulfillment row. A reservation, uncertain supplier response or existing vendor job requires supplier follow-up. Closing a ticket does not change fulfillment.
+
+The original credit debit determines the legacy refund. Before the opening journal it returns to the credit balance. After conversion it returns to the euro wallet at the opening-journal rate of €1 per credit. Direct payment cancellation releases the wallet portion and queues the outstanding external charge for the direct-payments refund worker. A payment with an already pending refund needs reconciliation before the terminal command can proceed. Review a failed external refund from **Revenue → Direct payments**. Repeating the cancellation keeps the original operator, reason and refund reservation.
+
+The print reconciliation worker delivers the five-language cancellation confirmation through Notification Engine. The confirmation links to order details, where refund progress stays visible even after settlement. Deploy the Notification Engine endpoint before WebApp and use an isolated database and mock payment provider for validation.
 
 ### Customer delivery choice
 

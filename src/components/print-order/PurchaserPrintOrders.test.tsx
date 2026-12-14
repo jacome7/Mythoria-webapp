@@ -29,6 +29,7 @@ const summary: PurchaserPrintOrderSummary = {
   product: 'square',
   binding: 'hardcover',
   copies: 3,
+  payment: { cents: 3600 },
   deliveryPriority: 'faster',
   fasterDeliveryCredits: 9,
   status: 'proof_ready',
@@ -58,6 +59,13 @@ const order: PurchaserPrintOrder = {
   canApproveProof: false,
   estimatedArrival: null,
   usesLulu: false,
+  canRequestCancellation: false,
+  refund: {
+    creditsReturned: 0,
+    walletCentsReturned: 0,
+    externalCentsReturned: 0,
+    externalStatus: null,
+  },
   tracking: [],
 };
 const originalFetch = global.fetch;
@@ -174,6 +182,40 @@ it('retries a temporary load failure and shows an empty order history', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('loadError');
   fireEvent.click(screen.getByRole('button', { name: 'retry' }));
   expect(await screen.findByText('empty')).toBeInTheDocument();
+});
+
+it('confirms a cancellation request and refreshes the purchaser-visible pause', async () => {
+  jest
+    .mocked(fetch)
+    .mockResolvedValueOnce(
+      response({ order: { ...order, canRequestCancellation: true } }) as Response,
+    )
+    .mockResolvedValueOnce(response({ status: 'cancellation_requested' }) as Response)
+    .mockResolvedValueOnce(
+      response({
+        order: { ...order, status: 'cancellation_requested', releasePlan: null },
+      }) as Response,
+    );
+  render(<PurchaserPrintOrders orderId={id} />);
+
+  const action = await screen.findByRole('button', { name: 'support.requestCancellation' });
+  expect(screen.getByText('€36.00')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'support.address' })).toHaveAttribute(
+    'href',
+    'mailto:support@mythoria.pt?subject=support.addressSubject%20C0FFEE12',
+  );
+  fireEvent.click(action);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'support.sendRequest' }));
+  expect(await screen.findByText('status.cancellation_requested')).toBeInTheDocument();
+  expect(screen.getByText('cancellationRequested')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'support.requestCancellation' }),
+  ).not.toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(
+    `/api/print-orders/${id}/request-cancellation`,
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  );
 });
 
 const reviewReady = {

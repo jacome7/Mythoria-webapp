@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode } from 'react';
 import Step5Page from './page';
+import { DirectPaymentsProvider } from '@/components/direct-payments/DirectPaymentsProvider';
+import { loadCheckout } from '@/components/direct-payments/checkout-client';
+import { fetchStoryData } from '@/lib/story';
+import { setCurrentStoryId, setStep1Data } from '@/lib/story-session';
 
 const mockTrackOpenAiAdsEvent = jest.fn();
 jest.mock('@/lib/openai-ads/pixel', () => ({
@@ -10,9 +14,11 @@ jest.mock('@clerk/nextjs', () => ({
   Show: ({ when, children }: { when: string; children: ReactNode }) =>
     when === 'signed-in' ? children : null,
   RedirectToSignIn: () => null,
-  useAuth: () => ({ isSignedIn: true }),
+  useAuth: () => ({ isSignedIn: true, userId: 'signed-in-user' }),
 }));
-jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(location.search),
+}));
 jest.mock('next-intl', () => ({
   useLocale: () => 'en-US',
   useTranslations: () => (key: string, values?: { count: number }) =>
@@ -28,9 +34,17 @@ jest.mock('@/components/StoryGenerationProgress', () => ({
 }));
 jest.mock('@/components/StepNavigation', () => ({
   __esModule: true,
-  default: ({ onNext, nextDisabled }: { onNext?: () => void; nextDisabled?: boolean }) => (
+  default: ({
+    onNext,
+    nextDisabled,
+    nextLabel,
+  }: {
+    onNext?: () => void;
+    nextDisabled?: boolean;
+    nextLabel?: ReactNode;
+  }) => (
     <button type="button" onClick={onNext} disabled={nextDisabled}>
-      generate
+      {isValidElement(nextLabel) ? nextLabel : 'generate'}
     </button>
   ),
 }));
@@ -39,9 +53,13 @@ jest.mock('@/lib/analytics', () => ({
   trackStoryCreation: { stepViewed: jest.fn(), generateClicked: jest.fn() },
 }));
 jest.mock('@/lib/consent', () => ({ ensureConsentChoice: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('@/lib/story-session', () => ({ getStep1Data: () => null }));
 jest.mock('@/lib/story', () => ({
-  fetchStoryData: jest.fn().mockResolvedValue({ title: 'Dragon Days' }),
+  fetchStoryData: jest.fn().mockResolvedValue({
+    title: 'Dragon Days',
+    storyLanguage: 'pt-PT',
+    chapterCount: 6,
+    graphicalStyle: 'watercolor',
+  }),
 }));
 jest.mock('@/hooks/useStorySessionGuard', () => ({ useStorySessionGuard: () => 'story-1' }));
 
@@ -105,7 +123,51 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
+  history.replaceState(null, '', location.pathname);
+  sessionStorage.clear();
+  localStorage.clear();
   jest.restoreAllMocks();
+});
+
+it('resumes a paid order for the story in the link even when another draft is open', async () => {
+  history.replaceState(null, '', '?edit=story-from-order&recoverOrder=order-1');
+  global.fetch = jest.fn(async (url: string) => {
+    if (url !== '/api/direct-payments/orders/order-1') throw new Error(`Unexpected fetch ${url}`);
+    return {
+      ok: true,
+      json: async () => ({
+        order: {
+          id: 'order-1',
+          requestKey: 'existing-request',
+          targetId: 'story-from-order',
+          product: 'ebook',
+          status: 'ready',
+          priceCents: 500,
+          stripeCents: 500,
+          walletCents: 0,
+          isFree: false,
+        },
+      }),
+    };
+  }) as unknown as typeof fetch;
+  render(
+    <DirectPaymentsProvider enabled>
+      <Step5Page />
+    </DirectPaymentsProvider>,
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'resumeOrder' }));
+  await waitFor(() => {
+    expect(loadCheckout('existing-request')).toMatchObject({
+      orderId: 'order-1',
+      action: { storyId: 'story-from-order' },
+    });
+  });
+  expect(fetchStoryData).toHaveBeenLastCalledWith('story-from-order');
+  expect(jest.mocked(global.fetch).mock.calls.map(([url]) => url)).toEqual([
+    '/api/direct-payments/orders/order-1',
+    '/api/direct-payments/orders/order-1',
+  ]);
 });
 
 it('shows the draft title, creation stages, outcomes, and live credit amounts', async () => {
@@ -116,6 +178,9 @@ it('shows the draft title, creation stages, outcomes, and live credit amounts', 
     await screen.findByRole('heading', { level: 1, name: 'confirmation.title' }),
   ).toBeVisible();
   expect(screen.getByText('Dragon Days')).toBeVisible();
+  expect(screen.getByText('European Portuguese')).toBeVisible();
+  expect(screen.getByText('6', { selector: 'dd' })).toBeVisible();
+  expect(screen.getByText('watercolor', { selector: 'dd' })).toBeVisible();
   expect(screen.getByRole('heading', { level: 2, name: 'confirmation.nextHeading' })).toBeVisible();
   expect(
     screen.getByRole('heading', { level: 2, name: 'confirmation.outcomesHeading' }),
@@ -125,6 +190,26 @@ it('shows the draft title, creation stages, outcomes, and live credit amounts', 
   expect(screen.getByText('confirmation.digitalBook: 7')).toBeVisible();
   expect(screen.getByText('confirmation.balanceCredits: 23')).toBeVisible();
   expect(screen.getByRole('button', { name: 'generate' })).toBeEnabled();
+});
+
+it('shows the direct first-book price without loading the legacy credit balance', async () => {
+  global.fetch = jest.fn(async (url: string) => {
+    if (url !== '/api/direct-payments/quote') throw new Error(`Unexpected fetch ${url}`);
+    return {
+      ok: true,
+      json: async () => ({ priceCents: 0, walletCents: 0, stripeCents: 0, isFree: true }),
+    };
+  }) as unknown as typeof fetch;
+  render(
+    <DirectPaymentsProvider enabled>
+      <Step5Page />
+    </DirectPaymentsProvider>,
+  );
+
+  expect(await screen.findByText('firstBook')).toBeVisible();
+  expect(screen.getByText('€0.00')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'createFree' })).toBeEnabled();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
 it('uses the story-specific Biographer price when both digital book services are available', async () => {
@@ -177,6 +262,47 @@ it('does not send lead_created when the response has no adEventId', async () => 
 
   expect(mockTrackOpenAiAdsEvent).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['story-1', 'signed-in-user', 'Draft Author', 'Draft dedication'],
+  ['another-story', 'signed-in-user', 'Saved Author', 'Saved dedication'],
+  ['story-1', 'another-user', 'Saved Author', 'Saved dedication'],
+])(
+  'only uses local book details when the active draft %s and account %s match the review',
+  async (draftId, draftOwner, customAuthor, dedicationMessage) => {
+    history.replaceState(null, '', '?edit=story-1');
+    setCurrentStoryId(draftId);
+    setStep1Data(
+      { customAuthor: 'Draft Author', dedicationMessage: 'Draft dedication' },
+      draftOwner,
+    );
+    jest.mocked(fetchStoryData).mockResolvedValueOnce({
+      storyId: 'story-1',
+      title: 'Dragon Days',
+      place: null,
+      targetAudience: null,
+      novelStyle: null,
+      graphicalStyle: null,
+      plotDescription: null,
+      additionalRequests: null,
+      imageGenerationInstructions: null,
+      customAuthor: 'Saved Author',
+      dedicationMessage: 'Saved dedication',
+    });
+    mockFetch({ runId: 'run-1', remainingCredits: 5 });
+
+    await generate();
+
+    const request = jest
+      .mocked(global.fetch)
+      .mock.calls.find(([url]) => url === '/api/stories/complete');
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      storyId: 'story-1',
+      customAuthor,
+      dedicationMessage,
+    });
+  },
+);
 
 it('shows localized field messages and keeps the draft review available after validation', async () => {
   mockFetch(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { authorService, aiEditService, storyService } from '@/db/services';
+import { authorService, aiEditService, chapterService, storyService } from '@/db/services';
+import { getDirectBalance, isDirectPaymentsEnabled } from '@/lib/direct-payments';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 
 export async function POST(request: NextRequest) {
@@ -47,6 +48,27 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'incompatible_book_features' },
         { status: 422 },
       );
+    }
+    if (isDirectPaymentsEnabled()) {
+      if (story.authorId !== author.authorId) {
+        return NextResponse.json({ success: false, error: 'Story not found' }, { status: 404 });
+      }
+      const [chapters, balance] = await Promise.all([
+        chapterService.getChapterTableOfContents(storyId),
+        getDirectBalance(author.authorId),
+      ]);
+      const chapterCount = chapters.length;
+      const freeEdits = Math.min(chapterCount, balance.freeTextEdits);
+      return NextResponse.json({
+        success: true,
+        canEdit: chapterCount > 0 && chapterCount <= freeEdits + balance.purchasedTextEdits,
+        chapterCount,
+        totalCredits: 0,
+        currentBalance: 0,
+        freeEdits,
+        paidEdits: chapterCount - freeEdits,
+        purchasedEdits: balance.purchasedTextEdits,
+      });
     }
     const chapterCount = story.chapterCount || 6; // Default to 6 if not set
 

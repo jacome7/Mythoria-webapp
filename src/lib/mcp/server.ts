@@ -24,7 +24,7 @@ export function createMcpServer(authContext: McpAuthContext) {
   registerHelpTools(server, authContext);
   registerStoryTools(server, authContext);
   registerSharingTools(server, authContext);
-  registerCreditTools(server, authContext);
+  if (process.env.DIRECT_PAYMENTS_ENABLED !== 'true') registerCreditTools(server, authContext);
   registerFulfillmentTools(server, authContext);
   registerTransactionTools(server, authContext);
   installToolListMetadataHandler(server);

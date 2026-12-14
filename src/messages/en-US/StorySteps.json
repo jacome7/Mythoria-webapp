@@ -14,7 +14,7 @@
       "heading": "The Author",
       "intro": "Welcome, storyteller! Before we dive into your magical adventure, let's set up the author information for your story. You can use your own name or create a custom author name for this tale.",
       "fields": {
-        "authorName": "Author Name(s) *",
+        "authorName": "Name to display in the book",
         "authorNameHelp": "Who should be credited as the author of this story?",
         "authorNamePlaceholder": "e.g., André and Matilde",
         "dedication": "Dedication Message",
@@ -186,9 +186,9 @@
         "failedToCreateStory": "Failed to create story: {errorMessage}. Please try again."
       },
       "loadingModal": {
-        "title": "✨ Creating Your Story",
-        "message": "Our magical Oompa Loompas are hard at work preparing your story! This might take a moment...",
-        "pleaseWait": "Please wait while we work our magic! ✨"
+        "title": "Analyzing your idea",
+        "message": "We’re identifying characters. You can edit them in the next step.",
+        "cost": "This step is free."
       },
       "errors": {
         "failedGetUser": "Failed to get user information.",
@@ -316,6 +316,7 @@
       "orChooseExisting": "Or choose from your existing characters:",
       "cancel": "Cancel",
       "loadingCharacters": "Loading your characters...",
+      "emptyCharacters": "There are no characters in this story yet.",
       "continuing": "Continuing...",
       "progress": {
         "stepLabel": "Step {currentStep} of {totalSteps}"
@@ -338,14 +339,14 @@
       "intro": "Now let's define the core elements of your story. Tell us about the world you want to create, who you're writing for, and how you envision your story looking.",
       "templateIntro": "Review your story details and make any changes before continuing.",
       "fields": {
-        "title": "Book Title *",
+        "title": "Book title",
         "titleHelp": "Choose a captivating title for your story",
         "place": "Setting/Place",
         "placeHelp": "Where does your story take place? (real or imaginary)",
         "audience": "Target Audience",
         "audienceHelp": "Who is this story written for?",
-        "novelStyle": "Novel Style",
-        "novelStyleHelp": "What genre/style should your story be?",
+        "novelStyle": "Story genre",
+        "novelStyleHelp": "Choose the genre that best fits your story.",
         "graphicStyle": "Graphic Style",
         "graphicStyleHelp": "Choose the artistic style for your story's illustrations",
         "literaryPersona": "Narrator Persona",
@@ -363,7 +364,7 @@
       },
       "placeholders": {
         "selectAudience": "Select target audience...",
-        "selectNovelStyle": "Select novel style...",
+        "selectNovelStyle": "Select a story genre...",
         "selectGraphicStyle": "Select graphic style...",
         "selectLiteraryPersona": "Select a literary persona...",
         "imageInstructions": "Describe how you'd like the characters to look, specific visual elements, colors, or artistic details for your story images...",
@@ -538,7 +539,7 @@
       "errors": {
         "titleRequired": "Title is required before proceeding to the next step.",
         "audienceRequired": "Target audience is required before proceeding to the next step.",
-        "novelStyleRequired": "Novel style is required before proceeding to the next step. Please open the \"Style & Setting\" section.",
+        "novelStyleRequired": "Open the \"Style & Setting\" section and choose a story genre to continue.",
         "graphicStyleRequired": "Graphic style is required before proceeding to the next step. Please open the \"Style & Setting\" section.",
         "noStoryFound": "No story found. Please start from step 1.",
         "saveFailed": "Failed to save story details",

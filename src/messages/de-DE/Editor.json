@@ -2,8 +2,11 @@
   "Editor": {
     "chapterNotFound": "Kapitel nicht gefunden",
     "backToStory": "Zurück zur Story",
-    "undoPreviousVersion": "Rückgängig (vorherige Version)",
-    "redoNextVersion": "Wiederholen (nächste Version)",
+    "undoPreviousVersion": "Vorherige Version",
+    "redoNextVersion": "Nächste Version",
+    "viewingPreviousVersion": "Sie sehen eine frühere Version ({version})",
+    "backToLatestVersion": "Zurück zur neuesten Version",
+    "failedToLoadChapterVersion": "Diese Kapitelversion konnte nicht geladen werden.",
     "chapterUpdates": {
       "chaptersUpdatedSuccessfully": "{successCount} Kapitel wurden erfolgreich aktualisiert. Kapitel {failedChapters} konnte nicht bearbeitet werden.",
       "allChaptersUpdated": "Alle {successCount} Kapitel wurden erfolgreich aktualisiert. Die Änderungen wurden automatisch gespeichert."

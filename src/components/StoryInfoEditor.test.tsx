@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import StoryInfoEditor from './StoryInfoEditor';
 
 jest.mock('next-intl', () => ({
+  useLocale: () => 'pt-PT',
   useTranslations: () => (key: string) =>
     (
       ({
@@ -60,6 +61,19 @@ const baseStory = {
 };
 
 describe('StoryInfoEditor', () => {
+  it('uses the interface locale for both dates even on an English book', () => {
+    const date = '2026-12-13T12:00:00Z';
+    render(
+      <StoryInfoEditor
+        story={{ ...baseStory, createdAt: date, updatedAt: date }}
+        onSave={jest.fn()}
+        onEditCover={jest.fn()}
+        onEditBackcover={jest.fn()}
+      />,
+    );
+    expect(screen.getAllByText('13/12/2026')).toHaveLength(2);
+  });
+
   it('keeps the edited title in the input after save until fresh story props arrive', async () => {
     let resolveSave!: () => void;
     const onSave = jest.fn(

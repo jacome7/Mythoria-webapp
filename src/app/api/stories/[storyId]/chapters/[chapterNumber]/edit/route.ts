@@ -16,11 +16,9 @@ export async function POST(
 
     const { storyId, chapterNumber } = await params;
     const chapterNum = parseInt(chapterNumber);
-    const { title, htmlContent, imageUri, imageThumbnailUri, audioUri } = await request.json();
 
-    // Check if user has access (owner or collaborator)
     try {
-      const story = await ensureStoryIdAccess(storyId, author.authorId);
+      const story = await ensureStoryIdAccess(storyId, author.authorId, 'edit');
       if (hasPremiumBookMarker(story.features)) {
         return NextResponse.json({ error: 'incompatible_book_features' }, { status: 422 });
       }
@@ -30,6 +28,8 @@ export async function POST(
       }
       throw e;
     }
+
+    const { title, htmlContent, imageUri, imageThumbnailUri, audioUri } = await request.json();
 
     // Get current chapter to determine next version
     const currentChapter = await chapterService.getStoryChapter(storyId, chapterNum);
@@ -77,11 +77,9 @@ export async function PUT(
 
     const { storyId, chapterNumber } = await params;
     const chapterNum = parseInt(chapterNumber);
-    const { version } = await request.json();
 
-    // Check if user has access (owner or collaborator)
     try {
-      const story = await ensureStoryIdAccess(storyId, author.authorId);
+      const story = await ensureStoryIdAccess(storyId, author.authorId, 'edit');
       if (hasPremiumBookMarker(story.features)) {
         return NextResponse.json({ error: 'incompatible_book_features' }, { status: 422 });
       }
@@ -92,11 +90,23 @@ export async function PUT(
       throw e;
     }
 
-    // Get chapters to find the requested version
-    const chapters = await chapterService.getChaptersByStory(storyId);
-    const targetChapter = chapters.find(
-      (c) => c.chapterNumber === chapterNum && c.version === version,
-    );
+    const { version, direction } = await request.json();
+    if (direction !== undefined && direction !== 'previous' && direction !== 'next') {
+      return NextResponse.json({ error: 'Invalid chapter version direction' }, { status: 400 });
+    }
+
+    const storyChapters = await chapterService.getChaptersByStory(storyId);
+    const versions = storyChapters
+      .filter((chapter) => chapter.chapterNumber === chapterNum)
+      .sort((a, b) => a.version - b.version);
+    let targetChapter;
+    if (direction === 'previous') {
+      targetChapter = versions.findLast((chapter) => chapter.version < version);
+    } else if (direction === 'next') {
+      targetChapter = versions.find((chapter) => chapter.version > version);
+    } else {
+      targetChapter = versions.find((chapter) => chapter.version === version);
+    }
 
     if (!targetChapter) {
       return NextResponse.json({ error: 'Chapter version not found' }, { status: 404 });
@@ -113,6 +123,8 @@ export async function PUT(
         htmlContent: targetChapter.htmlContent,
         audioUri: targetChapter.audioUri,
         version: targetChapter.version,
+        hasPreviousVersion: versions.some((chapter) => chapter.version < targetChapter.version),
+        hasNextVersion: versions.some((chapter) => chapter.version > targetChapter.version),
         createdAt: targetChapter.createdAt,
         updatedAt: targetChapter.updatedAt,
       },
