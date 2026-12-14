@@ -588,3 +588,7 @@ The localized customer URL is `/{locale}/self-print/{storyId}?run={runId}`. For 
 - `PUT /api/stories/{storyId}/chapters/{chapterNumber}/edit` reads a snapshot. Send `version` alone for an exact match or include `direction` (`previous` or `next`) to find the nearest saved version across gaps. The returned chapter includes `hasPreviousVersion` and `hasNextVersion`. The owner or an editor can preview history read-only. Returning to the current editor preserves unsaved text and title. No historical snapshot is saved by previewing it.
 - See [private link management](features/story-sharing.md) for owner permissions and [the payment runbook](../../docs/DIRECT_PAYMENTS.md) for translation retries.
 - See the [Phase 2 mobile report](../../docs/audits/2026-12-14T15-24-38.144Z-mythoria-9dbd4f/auditoria.html) for the local validation scope.
+
+## Email campaign attribution recovery
+
+Authenticated POST `/api/email-campaign-attribution/link` skips database work without a valid receipt. It retries the scoped read or first-link-only update once on connection failures. The browser retries transient failures after one and five seconds while the author stays signed in. Database warnings include elapsed time and pool counts without SQL or parameters.

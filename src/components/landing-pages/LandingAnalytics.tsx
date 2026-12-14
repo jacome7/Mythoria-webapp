@@ -36,17 +36,23 @@ export default function LandingAnalytics({
     };
 
     const emitLandingView = async () => {
-      if (!pageViewEvent || getStoredConsent()?.state.analytics_storage !== 'granted') return;
+      const grant = getStoredConsent();
+      if (!pageViewEvent || grant?.state.analytics_storage !== 'granted') return;
       const context = await getGoogleAnalyticsContext({ forceRefresh: true });
       if (
         disposed ||
+        getStoredConsent()?.timestamp !== grant.timestamp ||
         getStoredConsent()?.state.analytics_storage !== 'granted' ||
         !context?.sessionId
       )
         return;
-      const signature = [context.sessionId, window.location.pathname, pageViewEvent, variant].join(
-        ':',
-      );
+      const signature = [
+        grant.timestamp,
+        context.sessionId,
+        window.location.pathname,
+        pageViewEvent,
+        variant,
+      ].join(':');
       if (landingViewDedupe.has(signature)) return;
       const sent = trackEvent(pageViewEvent, {
         landing_slug: landingSlug,
@@ -153,9 +159,15 @@ export default function LandingAnalytics({
 }
 
 async function captureAttribution(landingSlug: string, primaryIntent: string) {
-  if (getStoredConsent()?.state.analytics_storage !== 'granted') return;
+  const grant = getStoredConsent();
+  if (grant?.state.analytics_storage !== 'granted') return;
   const analyticsContext = await getGoogleAnalyticsContext();
-  if (!analyticsContext || getStoredConsent()?.state.analytics_storage !== 'granted') return;
+  if (
+    !analyticsContext ||
+    getStoredConsent()?.timestamp !== grant.timestamp ||
+    getStoredConsent()?.state.analytics_storage !== 'granted'
+  )
+    return;
   await captureAnalyticsAttribution({
     analyticsContext,
     landingSlug,

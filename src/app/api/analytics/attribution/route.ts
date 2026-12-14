@@ -16,6 +16,7 @@ import { getLandingPageBySlug } from '@/content/landing-pages';
 import { analyticsReference } from '@/lib/analytics/reference';
 import { storyShareFromCampaign, type StoryShareContext } from '@/lib/analytics/story-share';
 import type { CampaignParams } from '@/lib/campaign-context';
+import { safeAcquisition } from '@/lib/analytics/acquisition';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
 import {
   OBREF_COOKIE_NAME,
@@ -178,7 +179,9 @@ function sanitizeCampaignAttribution(campaign: CampaignParams): CampaignParams {
     };
   const source = campaign.utm_source;
   const medium = campaign.utm_medium;
+  const name = safeAcquisition(campaign)?.campaign_name;
   return {
+    ...(name ? { utm_campaign: name } : {}),
     ...(['google', 'bing', 'chatgpt', 'newsletter', 'facebook', 'instagram'].includes(source || '')
       ? { utm_source: source }
       : {}),

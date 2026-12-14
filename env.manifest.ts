@@ -794,6 +794,12 @@ export const envManifest: EnvVarDescriptor[] = [
     note: "OpenAI pixel debug logging ('true'/'false'). true locally, false in production.",
   },
   {
+    name: 'OPENAI_ADS_CAPI_START_AT',
+    required: false,
+    scopes: ['prod', 'runtime'],
+    note: 'Fresh UTC activation cutoff for OpenAI server conversions; absent or invalid disables delivery.',
+  },
+  {
     name: 'OPENAI_ADS_CAPI_DELIVERY_ENABLED',
     required: false,
     scopes: ['prod', 'runtime'],

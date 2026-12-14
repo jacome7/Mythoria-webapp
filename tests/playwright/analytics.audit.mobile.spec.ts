@@ -61,6 +61,7 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   const returnPath = `/en-US/s/${sentinels.route}?token=${sentinels.query}`;
   const collected: Array<{ url: string; payload: string; allowed: boolean }> = [];
   const collectionResponses: number[] = [];
+  const acceptedViews: string[] = [];
   const frameResponses: number[] = [];
   const views: string[] = [];
   const identities: Array<{ client: string | null; session: string | null }> = [];
@@ -99,8 +100,12 @@ test('inspects actual Google requests on the isolated audit stream', async ({
       /(^|\.)google-analytics\.com$/.test(url.hostname) &&
       url.pathname === '/g/collect' &&
       url.searchParams.get('tid') === measurementId
-    )
+    ) {
       collectionResponses.push(response.status());
+      const location = url.searchParams.get('dl');
+      if (response.ok() && url.searchParams.get('en') === 'page_view' && location)
+        acceptedViews.push(new URL(location).pathname);
+    }
   });
 
   // Guard every page and popup before navigation. Only the specified audit stream may leave
@@ -175,7 +180,9 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   expect(collected).toHaveLength(0);
   await page.getByRole('button', { name: /analytics only/i }).click();
   expect(collected).toHaveLength(0);
-  await page.goto('/en-US');
+  await page.goto(
+    '/en-US?utm_source=google&utm_medium=cpc&utm_campaign=romance&utm_term=' + sentinels.query,
+  );
   await expect
     .poll(collectCount, { timeout: 15000 })
     .toBeGreaterThan(0)
@@ -197,6 +204,15 @@ test('inspects actual Google requests on the isolated audit stream', async ({
     collected.some(({ url, allowed }) => allowed && new URL(url).pathname === '/gtag/js'),
   ).toBe(true);
 
+  const firstView = collected.find(
+    (hit) => new URL(hit.url).searchParams.get('en') === 'page_view',
+  );
+  const firstParams = new URL(firstView!.url).searchParams;
+  expect([firstParams.get('cs'), firstParams.get('cm'), firstParams.get('cn')]).toEqual([
+    'google',
+    'cpc',
+    'romance',
+  ]);
   await page.evaluate(
     ({ title, outbound, returnPath }) => {
       document.title = title;
@@ -253,8 +269,12 @@ test('inspects actual Google requests on the isolated audit stream', async ({
       });
       throw error;
     });
+  await expect
+    .poll(() => acceptedViews.includes('/en-US/termsAndConditions'), { timeout: 10000 })
+    .toBe(true);
   await page.goto('/en-US/pricing');
   await expect.poll(() => views.includes('/en-US/pricing'), { timeout: 10000 }).toBe(true);
+  await expect.poll(() => acceptedViews.includes('/en-US/pricing'), { timeout: 10000 }).toBe(true);
   await page.waitForTimeout(1_500);
   expect(views.filter((path) => path === '/en-US/pricing')).toHaveLength(1);
   expect(enriched).toContain(true);
@@ -269,6 +289,67 @@ test('inspects actual Google requests on the isolated audit stream', async ({
     'Same-grant navigation must retain the session',
   ).toBe(true);
 
+  // Keep the original pricing tab open during a complete reset in a second tab.
+  const other = await context.newPage();
+  await other.goto('/en-US/termsAndConditions');
+  await other.getByRole('button', { name: /manage cookie settings/i }).click();
+  await expect(page.locator('#mythoria-audit-google-tag')).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.gtag)).toBe('undefined');
+  const before = views.length;
+  const pricingHits = () => acceptedViews.filter((path) => path === '/en-US/pricing').length;
+  const beforeRotation = pricingHits();
+  await other.getByRole('button', { name: /analytics only/i }).click();
+  await expect
+    .poll(() => views.slice(before).includes('/en-US/pricing'), { timeout: 15000 })
+    .toBe(true);
+  const rotated = identities[views.lastIndexOf('/en-US/pricing')];
+  expect(Boolean(rotated.client && rotated.client !== pricing.client)).toBe(true);
+  await expect.poll(pricingHits, { timeout: 10000 }).toBeGreaterThan(beforeRotation);
+  await other.close();
+  if (loopbackFixture && process.env.PLAYWRIGHT_CLERK_FIXTURE === '1') {
+    // New synthetic visitor: never attach checkout evidence to a withdrawn grant.
+    await page.goto('about:blank');
+    await context.clearCookies();
+    await page.goto('/en-US?token=' + sentinels.query);
+    await page.getByRole('button', { name: /analytics only/i }).click();
+    const start = views.length;
+    const beforeCampaign = pricingHits();
+    await page.goto(
+      '/en-US/pricing?utm_source=google&utm_medium=cpc&utm_campaign=kids_adventures&gclid=' +
+        sentinels.query,
+    );
+    await expect
+      .poll(() => views.slice(start).includes('/en-US/pricing'), { timeout: 15000 })
+      .toBe(true);
+    const visitor = identities[views.lastIndexOf('/en-US/pricing')];
+    await expect.poll(pricingHits, { timeout: 10000 }).toBeGreaterThan(beforeCampaign);
+    const { Client } = await import('pg');
+    const dbUrl = new URL(process.env.DATABASE_URL!);
+    if (dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== '/mythoria_playwright')
+      throw Error('Fixture database required');
+    const db = new Client({ connectionString: dbUrl.href });
+    await db.connect();
+    try {
+      await expect
+        .poll(
+          async () => {
+            const receipt = (await context.cookies()).find(
+              (c) => c.name === 'mythoria_attribution' && c.httpOnly,
+            );
+            if (!receipt) return false;
+            const result = await db.query(
+              "SELECT 1 FROM analytics_attributions WHERE attribution_id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND utm_source='google' AND utm_medium='cpc' AND utm_campaign='kids_adventures' AND gclid IS NULL",
+              [receipt.value, visitor.client, visitor.session],
+            );
+            return result.rowCount === 1;
+          },
+          { timeout: 10000 },
+        )
+        .toBe(true);
+    } finally {
+      await db.end();
+    }
+  }
   const hits = collected.filter(({ url }) => new URL(url).pathname === '/g/collect');
   expect(hits.length).toBeGreaterThan(0);
   for (const { url } of hits) {

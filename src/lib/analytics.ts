@@ -1,6 +1,7 @@
 'use client';
 
 import { getStoredConsent } from './consent';
+import { takeAcquisition } from './analytics/acquisition';
 import type {
   ClientAnalyticsContext,
   GA4CheckoutPayload,
@@ -21,7 +22,7 @@ export type { GA4EventName } from './analytics/events';
 
 declare global {
   interface Window {
-    gtag: (...args: unknown[]) => void;
+    gtag: ((...args: unknown[]) => void) & { consentGrant?: number };
     dataLayer: unknown[];
   }
 }
@@ -63,7 +64,10 @@ export interface PaidActionEventParams extends AnalyticsEventParams {
 
 function browserDestination(): string | undefined {
   if (typeof window === 'undefined') return undefined;
-  if (getStoredConsent()?.state.analytics_storage !== 'granted') return undefined;
+  const consent = getStoredConsent();
+  if (consent?.state.analytics_storage !== 'granted') return undefined;
+  if (window.gtag?.consentGrant !== undefined && window.gtag.consentGrant !== consent.timestamp)
+    return undefined;
   if (!canMeasureGaPage(new URL(window.location.href), document.referrer)) return undefined;
   return getBrowserMeasurementId(window.location.origin);
 }
@@ -95,6 +99,9 @@ export function trackEvent(
         ? { primary_intent: primaryIntent }
         : {}),
       ...safeParameters,
+      ...(eventName === 'page_view'
+        ? takeAcquisition(getStoredConsent()?.timestamp, window.location.pathname)
+        : {}),
       page_location: currentBrowserPageContext().pageLocation || window.location.origin,
       page_referrer: '',
       page_title: 'Mythoria',
@@ -190,6 +197,7 @@ const RETRY_DELAYS_MS = [0, 100, 250, 500, 1_000, 2_000] as const;
 let cachedAnalyticsContext: { value: ClientAnalyticsContext; expiresAt: number } | undefined;
 let analyticsContextResolution: Promise<ClientAnalyticsContext | undefined> | undefined;
 let contextEpoch = 0;
+let contextGrant: number | undefined;
 
 export function clearGoogleAnalyticsContextCache(): void {
   contextEpoch++;
@@ -199,6 +207,8 @@ export function clearGoogleAnalyticsContextCache(): void {
 
 async function resolveGoogleAnalyticsContext(
   deadline: number,
+  epoch: number,
+  grant: number,
 ): Promise<ClientAnalyticsContext | undefined> {
   for (const delayMs of RETRY_DELAYS_MS) {
     if (delayMs > 0) {
@@ -209,6 +219,7 @@ async function resolveGoogleAnalyticsContext(
       );
     }
 
+    if (contextEpoch !== epoch || getStoredConsent()?.timestamp !== grant) return undefined;
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     const attemptBudget = Math.min(500, remaining);
@@ -246,12 +257,16 @@ async function resolveGoogleAnalyticsContext(
 export async function getGoogleAnalyticsContext(
   timeoutOrOptions: number | { timeoutMs?: number; forceRefresh?: boolean } = 5_000,
 ): Promise<ClientAnalyticsContext | undefined> {
-  const consent = getStoredConsent()?.state;
-  if (consent?.analytics_storage !== 'granted' || !browserDestination() || !window.gtag) {
+  const grant = getStoredConsent()?.timestamp;
+  if (!grant || !browserDestination() || !window.gtag) {
     clearGoogleAnalyticsContextCache();
     return undefined;
   }
 
+  if (contextGrant !== grant) {
+    clearGoogleAnalyticsContextCache();
+    contextGrant = grant;
+  }
   const options =
     typeof timeoutOrOptions === 'number'
       ? { timeoutMs: timeoutOrOptions, forceRefresh: false }
@@ -275,9 +290,15 @@ export async function getGoogleAnalyticsContext(
   const epoch = contextEpoch;
   analyticsContextResolution ??= resolveGoogleAnalyticsContext(
     Date.now() + Math.max(0, options.timeoutMs),
+    epoch,
+    grant,
   );
   const resolution = analyticsContextResolution;
   const context = await resolution;
+  if (contextEpoch !== epoch || getStoredConsent()?.timestamp !== grant) {
+    if (analyticsContextResolution === resolution) clearGoogleAnalyticsContextCache();
+    return undefined;
+  }
   if (analyticsContextResolution === resolution) {
     analyticsContextResolution = undefined;
     if (context && browserDestination()) {

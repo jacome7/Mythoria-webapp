@@ -26,7 +26,8 @@ export function useGoogleAnalytics() {
         lastPageView.current = undefined;
         return;
       }
-      const path = sanitizeAnalyticsPath(pathname || url.pathname);
+      const path =
+        getStoredConsent()?.timestamp + ':' + sanitizeAnalyticsPath(pathname || url.pathname);
       if (lastPageView.current === path) return;
       if (trackEvent('page_view')) lastPageView.current = path;
     };

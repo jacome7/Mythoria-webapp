@@ -19,8 +19,16 @@ jest.mock('@/db', () => ({
 }));
 
 jest.mock('./capi', () => ({
+  adStart: () => new Date(0),
   isOpenAiCapiConfigured: () => isConfiguredMock(),
   sendOpenAiEvents: (...args: unknown[]) => sendOpenAiEventsMock(...args),
+}));
+
+jest.mock('./receipt', () => ({
+  sendWithReceipts: async (items: { event: unknown }[]) => ({
+    blocked: new Set(),
+    result: await sendOpenAiEventsMock(items.map((i) => i.event)),
+  }),
 }));
 
 import { PgDialect } from 'drizzle-orm/pg-core';

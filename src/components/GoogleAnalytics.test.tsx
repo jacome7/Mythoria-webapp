@@ -6,6 +6,7 @@ import {
   updateGoogleConsent,
 } from '@/lib/consent';
 import GoogleAnalytics from './GoogleAnalytics';
+import { getGoogleAnalyticsContext, trackEvent } from '@/lib/analytics';
 
 let mockPathname = '/en-US';
 jest.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
@@ -88,6 +89,36 @@ describe('Google Analytics audit bootstrap', () => {
     expect(flags['ga-disable-G-TEST123']).toBe(true);
     expect(tag()).toBeNull();
     expect(port.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale bridge and cache before a missed cross-tab signal is reconciled', async () => {
+    setConsent(true);
+    render(<GoogleAnalytics />);
+    const old = tag();
+    const oldMessage = port.onmessage!;
+    oldMessage({ data: { ready: true } });
+    const stale = window.gtag;
+    const pending = getGoogleAnalyticsContext(100);
+    oldMessage({ data: { key: 1, value: '12345.67890' } });
+    oldMessage({ data: { key: 2, value: 1234 } });
+    expect(await pending).toMatchObject({ sessionId: 1234 });
+    port.postMessage.mockClear();
+    clearConsent();
+    saveConsent(consentStateFromPreferences({ analytics: true, advertising: false }));
+    stale('event', 'page_view', {});
+    expect(trackEvent('page_view')).toBe(false);
+    expect(await getGoogleAnalyticsContext(1)).toBeUndefined();
+    expect(port.postMessage).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('focus'));
+    expect(old?.isConnected).toBe(false);
+    expect(tag()).toBeTruthy();
+    oldMessage({ data: { ready: true } });
+    expect(window.gtag).toBeUndefined();
+    port.onmessage?.({ data: { ready: true } });
+    expect(trackEvent('page_view')).toBe(true);
+    clearConsent();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'mythoria:consent-change' }));
+    expect(tag()).toBeNull();
   });
 
   it('never grants same-origin document access to a frame', () => {

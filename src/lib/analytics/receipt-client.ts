@@ -4,11 +4,18 @@ import { analyticsPrivacyPaused } from './destinations';
 let queue: Promise<void> = Promise.resolve();
 let epoch = 0;
 let readyUntil = 0;
+let receiptGrant: number | undefined;
 let revocationRequired = false;
 let ensuring: { epoch: number; promise: Promise<boolean> } | undefined;
 
 function canCaptureReceipt() {
-  return !analyticsPrivacyPaused() && getStoredConsent()?.state.analytics_storage === 'granted';
+  const consent = getStoredConsent();
+  const grant = consent?.state.analytics_storage === 'granted' ? consent.timestamp : undefined;
+  if (receiptGrant !== grant) {
+    clearAnalyticsAttributionReceipt();
+    receiptGrant = grant;
+  }
+  return !analyticsPrivacyPaused() && grant !== undefined;
 }
 
 function serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -67,10 +74,10 @@ export function captureAnalyticsAttribution(payload: Record<string, unknown>): P
   if (!canCaptureReceipt()) return Promise.resolve(false);
   const requestEpoch = epoch;
   return serialize(async () => {
-    if (requestEpoch !== epoch || !canCaptureReceipt()) return false;
+    if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
     // Fail closed after a failed withdrawal; retry before creating another receipt.
     if (revocationRequired && !(await revoke())) return false;
-    if (requestEpoch !== epoch || !canCaptureReceipt()) return false;
+    if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
     try {
       const response = await fetch('/api/analytics/attribution', {
         method: 'POST',
@@ -79,7 +86,7 @@ export function captureAnalyticsAttribution(payload: Record<string, unknown>): P
         keepalive: true,
       });
       const result = (await response.json()) as { captured?: boolean };
-      if (requestEpoch !== epoch || !canCaptureReceipt()) return false;
+      if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
       if (!response.ok || !result.captured) return false;
       readyUntil = Date.now() + 60_000;
       return true;

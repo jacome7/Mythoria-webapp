@@ -1,5 +1,11 @@
 # Analytics containment release
 
+## Runtime policy (supersedes earlier deployment substitutions)
+
+Cloud Run owns the privacy pause, aggregate setting, GA4 target and Ads switch. Cloud Build must preserve these and both activation timestamps. Before a release compare the serving SHA, health and six settings with the intended service; repeat after release. To stop, set the target to off and Ads to false and clear both timestamps. For every resume set a fresh future UTC instant per destination (ANALYTICS_PRODUCTION_START_AT and OPENAI_ADS_CAPI_START_AT) with the corresponding switch in the same service update. Never reuse an earlier cutoff after a pause or roll back to an enabled old revision. Check the scheduled drain for zero newly delivered events originating before each cutoff. No backfill.
+
+The browser Ads pixel remains audit-only. Server conversions require the original matching analytics receipt with analytics and advertising consent, checked under a shared lock before each send. Verify current receipt, withdrawal, denial, session mismatch and cutoff against synthetic fixtures. Do not send synthetic production purchases. Verify the next eligible live conversion against platform evidence.
+
 ## Destinations
 
 All responses use `Referrer-Policy: no-referrer`. When replacing the containment revision, set `ANALYTICS_PRIVACY_PAUSE=true` (`_ANALYTICS_PRIVACY_PAUSE=true` with Cloud Build). The pause keeps vendor delivery, first-party receipt capture, and new aggregate and growth measurement off at runtime. The operations outbox and consent withdrawal remain available. OpenAI Ads pending rows retain their delivery state while expired raw context is cleared. The flag defaults to false for releases that already use first-party measurement.
@@ -32,6 +38,30 @@ Apply migration `0054_signup_outbox_privacy` before deploying the updated signup
 - A unique synthetic Measurement Protocol probe was seen once in audit Realtime and in the audit intraday BigQuery export. The scheduler identity lacked audit-property Data API read permission (403); the UI and export were independent checks, not a passing automated smoke command. Eight synthetic WebApp payloads passed strict validation: signup, generation request/completion, PDF completion, audiobook completion, checkout, purchase and refund. These were validation requests, not customer orders.
 - Earlier audit runs exposed automatic technical-frame page views and identity reuse across regrant. Do not mix earlier audit rows into the final result. At 16:45:02, 16:45:10 and 16:45:15, the final synthetic browser sequence exported exactly the homepage, terms and pricing page views. The client/session pair changed after withdrawal and regrant, then stayed constant for pricing. The isolated browser assertions rejected unexpected vendor traffic, synthetic private markers and technical-frame locations.
 - Hold production activation pending a production-equivalent routing and cookie-scope test on the two origins, confirmation of the linked Google Ads destination's network behavior, and an end-to-end consented campaign-to-purchase reconciliation. The local fixture uses different localhost ports, not production subdomains. A separate origin protects the parent DOM, not shared domain cookies. The first-party receipt is not evidence that GA4 or Ads attributed a click. Do not enable a production tag on the strength of the isolated GA4 stream alone.
+
+### 2026-12-13 cross-tab release hold
+
+The consent cookie remains authoritative. Its timestamp scopes the frame, identity cache, receipt readiness, page deduplication and pending attribution work. A transient storage notification contains no identifiers. Other tabs re-read the cookie on notification and resume; stale dispatches must be refused even before notification. Test withdrawal and regrant in a second tab with the original pricing page still open.
+
+The production stream's Enhanced Measurement was off, but the shared Google tag still had all six optional detections on for GA4 and Google Ads. In an offline Chromium rehearsal with the current public loader and real frame handler on simulated canonical origins, the frame CSP blocked both connect and image attempts to pagead2.googlesyndication.com/ccm/collect. One canonical page view was intercepted locally. This was not a live routing test. Never widen the CSP to make an Ads request succeed.
+
+Hold deployment and activation. Retest with a GA-only tag, confirm staged routing and cookie scope, then trace one consented synthetic campaign through checkout to the same session and exactly one purchase in an isolated export. The current normal campaign sanitizer keeps bounded source and medium first-party only; URL cleanup does not establish GA campaign credit. Do not recover identifiers or reconcile missing sessions by replaying the old queue.
+
+The two-tab isolated audit passed at 20:41:23–20:41:39 UTC. Audit Realtime and BigQuery matched: four page views, three session starts and three first visits. Terms and pricing shared one client/session; regrant in the second tab rotated both on the original pricing page. No checkout was submitted. Production had no events table for today at inspection time; this is not a claim that no orders occurred.
+
+### 2026-12-13 20:48 UTC — tag isolation and checkout candidate
+
+Google migrated the shared configuration to a Tag Manager container. Published version 7 adds a Google Ads initialization exception (including legacy config events) only where Page URL equals `https://www.mythoria.pt/api/analytics/frame`. It enables the built-in Page URL variable. The GA4 tag, Ads product link, campaign budgets and purchase imports are unchanged. This separates firing, not container ownership. Retest before any host/path, trigger, automatic event or container change.
+
+Offline Chromium using the published loader and the actual frame response intercepted one canonical GA page view, with host-only cookies and no Ads attempt on the exact path. A control on a different simulated path produced blocked Ads connect and image attempts. Keep CSP restrictions. A diagnostic image attempt to the tag manager host was blocked on one run. This does not certify live candidate routing.
+
+For already-consented visits only, an accepted first-party touch can supply a bounded source, medium and approved campaign name to one clean page view. The ephemeral handoff is path- and grant-specific. See `src/lib/analytics/acquisition.ts` for the registry. Never include a raw term, content, click ID or user-supplied campaign name. Use explicit approved UTMs; auto-tagged clicks alone do not provide this classification. No pre-consent recovery. At checkout the browser requests current identifiers and refreshes the receipt with bounded waits. Missing or mismatched sessions do not prevent payment and must not silently reuse stored GA identity.
+
+At 20:55:29 UTC the disposable browser's pricing visit matched its HttpOnly receipt in loopback PostgreSQL, including client, session, google / cpc / kids_adventures and no stored GCLID. At 20:55:56 UTC, one synthetic begin_checkout and one EUR 5 purchase passed strict validation and were sent only to Mythoria Analytics Audit (565767350). Realtime showed one each. The audit intraday export showed a single transaction and the same client/session as the campaign visit. No raw identifiers are recorded here. The test used the browser session from the audit export with synthetic order metadata, the payment outbox builder and Measurement Protocol. It did not exercise Stripe, the live checkout route, webhook or production queue drain. It is not proof of Google Ads conversion credit.
+
+Release remains conditional on a traffic-free candidate proving both hosted origins, cookie scope and the integrated checkout-to-delivery path. Do not select or resend the existing backlog. The standard Cloud Build updates the existing service directly; it is not a traffic-free staging check.
+
+The 20:55 and 20:59 UTC fixtures each exported five page views across four synthetic client/session pairs. Two views from the first run appeared after an intraday delay. The second fixture required successful collection responses before navigating. No second purchase was sent.
 
 ### Repeatable checks
 

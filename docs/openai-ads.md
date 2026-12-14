@@ -91,7 +91,7 @@ Table defined in `src/db/schema/analytics.ts`, created by migration `drizzle/004
    - Claims up to 100 pending rows (oldest first) with a claim token; abandoned claims are reclaimed after 5 minutes.
    - **Age limit:** rows older than about 7 days are skipped with `last_error = 'expired_7d'` (OpenAI rejects older events).
    - **Enrichment / defer:** a row without `ad_context` but with an `author_id` (for example a Clerk-webhook sign-up) looks up the author's latest `analytics_attributions` row for consent, `oppref` and `obref`. If none exists it is deferred every 15 minutes (`last_error = 'awaiting_ad_context'`) for up to 2 hours, then sent as denied. Rows without an author are sent as denied.
-   - **User data:** only when consent is `granted`, `user` is built from the author row (hashed email, phone, first and last name, `external_ids_sha256 = [sha256(clerkUserId)]`, country) plus raw `obref`, `ip_address`, `user_agent`; `oppref` is added to the event. Closed accounts get no hashed PII. Denied events get `opt_out: true` and no identifiers.
+   - **Production override:** see [runtime policy](analytics/privacy-release.md). Final dispatch requires a matching, unrevoked receipt and a fresh UTC `OPENAI_ADS_CAPI_START_AT`. Only a hashed external ID and an optional matching click reference survive the final filter, with a hashed event ID and root URL. No browser pixel or denied sends. Only registration, story lead, story generated, checkout and purchase are eligible.
    - **Batching:** one request per drain (up to 100 events). On a non-retryable HTTP error for a multi-event batch (one invalid event fails the whole batch), each event is resent alone to isolate the bad one. Isolation stops 2 minutes after the drain started (well inside the 5-minute abandoned-claim window); the rows not reached are released without consuming an attempt (counted as `deferred`) and retried on the next drain.
    - **Retries:** HTTP 429, 5xx, timeouts and network errors retry with backoff `min(60, 2^attempts)` minutes, up to 8 attempts. Other 4xx are permanent and skip the row. 401/403 (bad key) retry in 15 minutes without consuming an attempt.
    - **On success:** `delivered_at` is set and **`ad_context` is nulled**, so no raw IP or user agent is retained. Expired and permanently failed (skipped) rows also null it.
@@ -163,7 +163,7 @@ We already send hashed email and user ID ourselves, and only when the visitor ac
 ### What to expect in reports
 
 - A purchase or story whose browser and server copies were merged appears **once**. That's the intended deduplication.
-- Visitors who reject Advertising cookies still count as conversions (sent with `opt_out: true`), but without identifiers, so they usually can't be linked to a specific ad click.
+- Visitors who reject advertising consent are not sent to Ads.
 - Click-through conversions use the configured click window. View-through conversions use a fixed 1-day window and are shown as a separate campaign metric, not in "Conversions". When both apply, the click wins.
 - After the first real sign-up, story submission and purchase, check Event Stream to confirm each standard event appears once.
 
