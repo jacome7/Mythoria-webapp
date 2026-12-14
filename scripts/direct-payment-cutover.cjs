@@ -68,7 +68,10 @@ async function assertDrained(db) {
  SELECT
  EXISTS(SELECT 1 FROM print_fulfillments WHERE status='awaiting_ticket' AND credits_spent>0)
  OR EXISTS(SELECT 1 FROM product_generation_requests WHERE funding_source='credits' AND status IN ('pending','queued','running'))
- OR EXISTS(SELECT 1 FROM story_generation_requests WHERE direct_order_id IS NULL AND terminal_at IS NULL AND status IN ('queued','published','running','processing','pending'))
+ OR EXISTS(SELECT 1 FROM story_generation_requests WHERE direct_order_id IS NULL AND terminal_at IS NULL AND (
+   status IN ('queued','retrying','publishing','published','running','processing','pending')
+   OR (status='delivery_failed' AND compensated_at IS NULL)
+ ))
  OR (SELECT count(*) FROM pg_trigger WHERE tgname IN ('reject_retired_credit_ledger','reject_retired_credit_balances') AND tgenabled='O')<>2 AS blocked`);
   if (result.blocked)
     throw Error('Drain legacy reservations and install both cutover guards first');

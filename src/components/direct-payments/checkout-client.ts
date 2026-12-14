@@ -1,3 +1,4 @@
+import { getCheckoutAnalytics } from '@/lib/analytics/checkout-client';
 import type {
   DirectOptions,
   DirectOrderStatus,
@@ -230,12 +231,16 @@ export function saveConfirmedCheckout(
   return checkoutReturnPath(locale, order.id);
 }
 
-export function startCheckout(pending: PendingCheckout) {
+export async function startCheckout(pending: PendingCheckout) {
+  const analyticsContext = pending.expected?.stripeCents
+    ? (await getCheckoutAnalytics()).analyticsContext
+    : undefined;
   return checkoutRequest<CheckoutStatus>('/api/direct-payments/checkout', {
     ...pending.input,
     requestKey: pending.requestKey,
     returnPath: pending.returnPath,
     expected: pending.expected,
+    analyticsContext,
     ...(pending.action.kind === 'ebook' && {
       bookDetails: {
         customAuthor: pending.action.body.customAuthor,

@@ -42,7 +42,11 @@ export async function POST(request: NextRequest) {
       returnUrl,
       email: author.email,
       locale,
-      metadata: await prepareDirectCheckout(request, author.authorId),
+      metadata: await prepareDirectCheckout(
+        request,
+        author.authorId,
+        input.expected.stripeCents > 0 ? body.analyticsContext : undefined,
+      ),
       emailCampaignRecipientId: readEmailCampaignAttribution(request),
     });
     const updated = await syncDirectStripeOrder(order, true);

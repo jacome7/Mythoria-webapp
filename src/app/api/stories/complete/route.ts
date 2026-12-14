@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
       authorId: author.authorId,
       storedConsentValue: request.cookies.get('mythoria_consent')?.value,
     });
-    if (!analyticsContext) {
+    if (analyticsConsent && !analyticsContext) {
       console.warn('[Analytics] Story completion has no consented GA4 context');
     }
 

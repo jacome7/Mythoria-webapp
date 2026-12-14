@@ -22,6 +22,8 @@ jest.mock('@/lib/product-generation', () => ({
 const storyId = 'story-1';
 const runId = 'run-1';
 
+afterEach(() => jest.restoreAllMocks());
+
 describe('protected product launches', () => {
   beforeEach(() => {
     jest.resetAllMocks();
@@ -39,6 +41,7 @@ describe('protected product launches', () => {
   };
 
   it('reconciles an accepted audiobook by run ID after a publish timeout', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     mockPublish.mockRejectedValue(new Error('deadline exceeded'));
     mockSgwFetch.mockResolvedValue(Response.json({ run: { runId, storyId, status: 'running' } }));
 
@@ -48,9 +51,14 @@ describe('protected product launches', () => {
     expect(mockSgwFetch).toHaveBeenCalledWith('/internal/runs/run-1', expect.anything());
     expect(mockCompensate).not.toHaveBeenCalled();
     expect(mockUpdateStory).not.toHaveBeenCalledWith(storyId, { audiobookStatus: null });
+    expect(errorLog).toHaveBeenCalledWith(
+      'Failed to publish audiobook request:',
+      new Error('deadline exceeded'),
+    );
   });
 
   it('keeps an unconfirmed publish retryable and skips another publish after recovery', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     mockPublish.mockRejectedValue(new Error('deadline exceeded'));
     mockSgwFetch.mockResolvedValueOnce(Response.json({}, { status: 404 }));
     await expect(
@@ -65,6 +73,10 @@ describe('protected product launches', () => {
     ).resolves.toEqual({ ok: true, messageId: runId });
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockCompensate).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(
+      'Failed to publish audiobook request:',
+      new Error('deadline exceeded'),
+    );
   });
 
   it('recovers the stored execution and delivery after an ambiguous standard PDF response', async () => {
@@ -117,6 +129,7 @@ describe('protected product launches', () => {
 
   it('keeps legacy-origin PDF funding when the transport is uncertain after cutover', async () => {
     process.env.DIRECT_PAYMENTS_ENABLED = 'true';
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     try {
       mockSgwFetch
         .mockRejectedValueOnce(new Error('connection reset'))
@@ -129,5 +142,9 @@ describe('protected product launches', () => {
     } finally {
       delete process.env.DIRECT_PAYMENTS_ENABLED;
     }
+    expect(errorLog).toHaveBeenCalledWith(
+      'Self-print workflow threw',
+      expect.objectContaining({ error: new Error('connection reset') }),
+    );
   });
 });

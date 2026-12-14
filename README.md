@@ -59,3 +59,5 @@ The repository's next-deployment defaults enable the program, capture, commissio
 ## Direct payments
 
 The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
+
+Use the [euro payments release checklist](docs/direct-payments-release.md) for deployment order, financial conversion and acceptance checks.

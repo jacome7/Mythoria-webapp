@@ -68,6 +68,8 @@ jest.mock('@/lib/openai-ads/context', () => ({
 import type { NextRequest } from 'next/server';
 import { POST } from './route';
 
+afterEach(() => jest.restoreAllMocks());
+
 describe('POST /api/stories/[storyId]/generate-audiobook', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -280,6 +282,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
       duplicate: false,
     });
     updateStoryMock.mockResolvedValue({});
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     publishAudiobookRequestMock.mockRejectedValue(new Error('pubsub down'));
 
     const response = (await POST(request({ voice: 'Sulafat', includeBackgroundMusic: true }), {
@@ -300,6 +303,10 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
       'queue',
       'pubsub_publish_failed',
     );
+    expect(errorLog).toHaveBeenCalledWith(
+      'Failed to publish audiobook request:',
+      new Error('pubsub down'),
+    );
   });
 
   it('does not compensate when Pub/Sub accepted the run but outbox persistence must be retried', async () => {
@@ -317,6 +324,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
     });
     updateStoryMock.mockResolvedValue({});
     publishAudiobookRequestMock.mockResolvedValue('message-1');
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     markProductGenerationQueuedMock.mockRejectedValue(new Error('database unavailable'));
 
     const response = (await POST(request(), {
@@ -326,5 +334,9 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
     expect(response.status).toBe(500);
     expect(compensateProductGenerationMock).not.toHaveBeenCalled();
     expect(updateStoryMock).not.toHaveBeenCalledWith('story-1', { audiobookStatus: null });
+    expect(errorLog).toHaveBeenCalledWith(
+      'Error generating audiobook:',
+      new Error('database unavailable'),
+    );
   });
 });

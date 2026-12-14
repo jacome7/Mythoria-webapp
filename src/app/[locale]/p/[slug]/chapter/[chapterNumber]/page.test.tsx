@@ -4,6 +4,22 @@ import mockPublicStoryPage from '@/messages/pt-PT/PublicStoryPage.json';
 import mockStoryReader from '@/messages/pt-PT/StoryReader.json';
 import PublicChapterPage from './page';
 
+// ts-jest does not run Next's styled-jsx compiler. Keep its marker off native DOM nodes.
+jest.mock('react/jsx-runtime', () => {
+  const runtime = jest.requireActual('react/jsx-runtime');
+  return {
+    ...runtime,
+    jsx(type: unknown, props: Record<string, unknown>, key?: string) {
+      if (type === 'style' && props?.jsx) {
+        const styleProps = { ...props };
+        delete styleProps.jsx;
+        return runtime.jsx(type, styleProps, key);
+      }
+      return runtime.jsx(type, props, key);
+    },
+  };
+});
+
 jest.mock('next/navigation', () => ({ useParams: jest.fn(), useRouter: jest.fn() }));
 jest.mock('next-intl', () => ({
   useLocale: () => 'pt-PT',

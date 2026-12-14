@@ -65,6 +65,8 @@ const blogRows = [
   },
 ];
 
+afterEach(() => jest.restoreAllMocks());
+
 describe('sitemap.xml route', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -194,10 +196,15 @@ describe('sitemap.xml route', () => {
   });
 
   it('returns 503 with retry guidance when any source fails', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     getIndexablePublicStoriesForSitemapMock.mockRejectedValue(new Error('database unavailable'));
     const response = await GET();
     expect(response.status).toBe(503);
     expect(response.headers.get('retry-after')).toBe('300');
     await expect(response.text()).resolves.toBe('Sitemap temporarily unavailable');
+    expect(errorLog).toHaveBeenCalledWith(
+      'Error generating sitemap:',
+      new Error('database unavailable'),
+    );
   });
 });

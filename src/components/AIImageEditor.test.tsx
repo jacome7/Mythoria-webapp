@@ -6,8 +6,9 @@ let mockCompleteImageJob: ((result: { newImageUrl?: string }) => void) | undefin
 
 jest.mock('next/image', () => ({
   __esModule: true,
-  default: (props: ImgHTMLAttributes<HTMLImageElement>) => {
+  default: (props: ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => {
     const { alt = '', ...imageProps } = props;
+    delete imageProps.unoptimized;
     // eslint-disable-next-line @next/next/no-img-element
     return <img alt={alt} {...imageProps} />;
   },

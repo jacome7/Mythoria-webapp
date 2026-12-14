@@ -111,6 +111,24 @@ describe('POST /api/stories/complete', () => {
     );
   });
 
+  it('warns only when analytics consent was granted but the GA4 context is missing', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      startStoryGenerationMock.mockResolvedValue({ storyId: validBody.storyId, status: 'queued' });
+      await POST(requestFor(validBody));
+      expect(warn).not.toHaveBeenCalled();
+      resolveServerAnalyticsContextMock.mockResolvedValue({
+        consent: { analyticsStorage: 'granted' },
+      });
+      await POST(requestFor(validBody));
+      expect(warn).toHaveBeenCalledWith(
+        '[Analytics] Story completion has no consented GA4 context',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('maps insufficient credits to a conflict without publishing', async () => {
     startStoryGenerationMock.mockRejectedValue(new Error('Insufficient credits'));
     const response = await POST(requestFor(validBody));

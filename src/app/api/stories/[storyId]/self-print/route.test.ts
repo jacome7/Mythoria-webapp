@@ -77,6 +77,8 @@ import { InsufficientProductCreditsError } from '@/lib/product-generation';
 import { encodePremiumSelfPrintPin } from '@/lib/premium-children-book/self-print';
 import { POST } from './route';
 
+afterEach(() => jest.restoreAllMocks());
+
 describe('POST /api/stories/[storyId]/self-print', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -177,6 +179,7 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       duplicate: true,
       remainingCredits: 6,
     });
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     sgwFetchMock.mockRejectedValueOnce(new Error('Unknown execution outcome'));
     sgwFetchMock.mockResolvedValueOnce({
       ok: true,
@@ -202,6 +205,10 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       }),
     ]);
     expect(markProductGenerationQueuedMock).toHaveBeenCalledTimes(1);
+    expect(errorLog).toHaveBeenCalledWith(
+      'Self-print workflow threw',
+      expect.objectContaining({ error: new Error('Unknown execution outcome') }),
+    );
   });
 
   it('never sends new recipients to a survey-funded request from the paid route', async () => {
@@ -257,6 +264,7 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       remainingCredits: 6,
       duplicate: false,
     });
+    const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     sgwFetchMock.mockRejectedValue(new Error('queue down'));
 
     const response = (await POST(request({ emails: ['reader@example.com'] }), {
@@ -281,6 +289,10 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       'workflow-id-fixed',
       'queue',
       'workflow_enqueue_failed',
+    );
+    expect(errorLog).toHaveBeenCalledWith(
+      'Self-print workflow threw',
+      expect.objectContaining({ error: new Error('queue down') }),
     );
   });
 

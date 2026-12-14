@@ -11,7 +11,7 @@ async function main() {
  create table authors(author_id uuid primary key default gen_random_uuid(), created_at timestamptz, account_closed_at timestamptz,clerk_user_id text);
  create table stories(story_id uuid primary key,author_id uuid,published_at timestamptz);
  create table payment_orders(order_id uuid primary key);
- create table story_generation_requests(author_id uuid,status text,terminal_at timestamptz);
+ create table story_generation_requests(author_id uuid,status text,terminal_at timestamptz,compensated_at timestamptz);
  create table product_generation_requests(funding_source text,status text);
  create table print_fulfillments(status text,credits_spent int);
  create table ai_edits(author_id uuid,action text);
@@ -33,6 +33,14 @@ async function main() {
     await db.exec("insert into print_fulfillments values ('awaiting_ticket',27)");
     await assert.rejects(assertDrained(db), /Drain/);
     await db.exec('delete from print_fulfillments');
+    for (const status of ['retrying', 'publishing', 'delivery_failed']) {
+      await db.query('INSERT INTO story_generation_requests(status) VALUES ($1)', [status]);
+      await assert.rejects(assertDrained(db), /Drain/);
+      await db.query('DELETE FROM story_generation_requests WHERE status=$1', [status]);
+    }
+    await db.exec(
+      "INSERT INTO story_generation_requests(status, compensated_at) VALUES ('delivery_failed', now())",
+    );
     await assertDrained(db);
     const at = '2026-12-13T00:00:00.000Z';
     const rows = (await db.query(snapshotSql, [at])).rows;

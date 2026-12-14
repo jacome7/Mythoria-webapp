@@ -19,10 +19,15 @@ import {
   snapshotShareFirstPayment,
 } from '@/lib/growth/measurement-server';
 
-export async function prepareDirectCheckout(request: NextRequest, authorId: string) {
+export async function prepareDirectCheckout(
+  request: NextRequest,
+  authorId: string,
+  browserContext?: unknown,
+) {
   await linkReferralFromRequest(request, authorId);
   const { context, consent, attributionId } = await resolveServerAnalyticsContext({
-    browserContext: undefined,
+    browserContext,
+    requireMatchingSession: true,
     attributionId: request.cookies.get('mythoria_attribution')?.value,
     storedConsentValue: request.cookies.get('mythoria_consent')?.value,
     authorId,
