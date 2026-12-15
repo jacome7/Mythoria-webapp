@@ -254,7 +254,7 @@ export default function AnalyticsAttributionCoordinator() {
     const onTagReady = () => {
       clearGoogleAnalyticsContextCache();
       enriched = false;
-      void capture(false, true);
+      // Let the first page view initialize the tag's client identity before reading it.
       scheduleEnrichment();
     };
 

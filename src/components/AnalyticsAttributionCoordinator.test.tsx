@@ -133,7 +133,9 @@ describe('AnalyticsAttributionCoordinator', () => {
     render(<AnalyticsAttributionCoordinator />);
     await waitFor(() => expect(mockCapture).toHaveBeenCalledTimes(1));
     mockGetContext.mockResolvedValueOnce({ clientId: '123.456', sessionId: 123 });
+    const readsBeforeTagReady = mockGetContext.mock.calls.length;
     act(() => window.dispatchEvent(new Event(ANALYTICS_TAG_READY_EVENT)));
+    expect(mockGetContext).toHaveBeenCalledTimes(readsBeforeTagReady);
     await waitFor(() => expect(mockCapture).toHaveBeenCalledTimes(2));
     expect(mockCapture.mock.calls[1][0]).toMatchObject({
       analyticsContext: { clientId: '123.456', sessionId: 123 },
