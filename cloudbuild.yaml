@@ -84,6 +84,8 @@ steps:
       - 'update'
       - '$_SERVICE_NAME'
       - '--no-traffic'
+      # A tag keeps the zero-traffic revision ready for the promotion guard.
+      - '--tag=release-check'
       - '--image'
       - 'gcr.io/$PROJECT_ID/$_SERVICE_NAME:$_GIT_SHA'
       - '--region'
@@ -141,6 +143,19 @@ steps:
       - '$_REGION'
       - '$PROJECT_ID'
       - '$_GIT_SHA'
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'services'
+      - 'update-traffic'
+      - '$_SERVICE_NAME'
+      - '--remove-tags=release-check'
+      - '--region'
+      - '$_REGION'
+      - '--project'
+      - '$PROJECT_ID'
+      - '--quiet'
 
 images:
   - 'gcr.io/$PROJECT_ID/$_SERVICE_NAME:$_GIT_SHA'
