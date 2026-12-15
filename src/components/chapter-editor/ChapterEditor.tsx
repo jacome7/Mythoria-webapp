@@ -16,7 +16,7 @@ import {
   initialConfig,
   ContentInitializationPlugin,
   ContentChangePlugin,
-  createInitialEditorState,
+  ChapterPastePlugin,
 } from './lexical';
 import { toAbsoluteImageUrl } from '@/utils/image-url';
 
@@ -60,7 +60,8 @@ export default function ChapterEditor({
   const router = useRouter();
   const [currentTitle, setCurrentTitle] = useState(chapterTitle);
   const [currentContent, setCurrentContent] = useState(initialContent);
-  const [hasChanges, setHasChanges] = useState(false);
+  const [hasContentChanges, setHasContentChanges] = useState(false);
+  const hasChanges = hasContentChanges || currentTitle !== chapterTitle;
   const t = useTranslations('ChapterEditor');
 
   const handleTitleChange = (title: string) => {
@@ -145,7 +146,6 @@ export default function ChapterEditor({
         <LexicalComposer
           initialConfig={{
             ...initialConfig,
-            editorState: createInitialEditorState(),
             editable: !readOnly,
           }}
         >
@@ -169,17 +169,12 @@ export default function ChapterEditor({
               ErrorBoundary={LexicalErrorBoundary}
             />
             {!readOnly && <HistoryPlugin />}
-            <ContentInitializationPlugin
-              initialContent={initialContent}
-              chapterNumber={chapterNumber}
-            />
+            {!readOnly && <ChapterPastePlugin />}
+            <ContentInitializationPlugin initialContent={initialContent} />
             {!readOnly && (
               <ContentChangePlugin
                 onContentChange={handleContentChange}
-                onHasChanges={setHasChanges}
-                initialContent={initialContent}
-                currentTitle={currentTitle}
-                chapterTitle={chapterTitle}
+                onHasChanges={setHasContentChanges}
               />
             )}
           </div>

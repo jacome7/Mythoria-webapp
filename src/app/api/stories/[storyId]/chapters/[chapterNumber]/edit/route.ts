@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentAuthor } from '@/lib/auth';
 import { ensureStoryIdAccess, AccessDeniedError } from '@/lib/authorization';
+import { normalizeChapterHtml } from '@/lib/chapter-html';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { chapterService, storyService } from '@/db/services';
 
@@ -30,6 +31,9 @@ export async function POST(
     }
 
     const { title, htmlContent, imageUri, imageThumbnailUri, audioUri } = await request.json();
+    if (typeof htmlContent !== 'string') {
+      return NextResponse.json({ error: 'Invalid chapter content' }, { status: 400 });
+    }
 
     // Get current chapter to determine next version
     const currentChapter = await chapterService.getStoryChapter(storyId, chapterNum);
@@ -43,7 +47,7 @@ export async function POST(
       authorId: author.authorId,
       chapterNumber: chapterNum,
       title,
-      htmlContent,
+      htmlContent: normalizeChapterHtml(htmlContent),
       imageUri,
       imageThumbnailUri,
       audioUri,

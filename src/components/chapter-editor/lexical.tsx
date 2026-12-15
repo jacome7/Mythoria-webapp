@@ -1,19 +1,36 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
-  $getRoot,
+  $addUpdateTag,
+  $createLineBreakNode,
   $createParagraphNode,
-  $createTextNode,
+  $getRoot,
+  $getSelection,
+  $isBlockElementNode,
+  $isEventFromEmbeddedInput,
+  $isTextNode,
+  COMMAND_PRIORITY_HIGH,
   createCommand,
-  LexicalCommand,
+  isOnlyChildInBlockNode,
+  PASTE_COMMAND,
+  PASTE_TAG,
+  TextNode,
+  type LexicalCommand,
+  type LexicalEditor,
   type EditorState,
+  type ParagraphNode,
 } from 'lexical';
-import { $generateHtmlFromNodes, $generateNodesFromDOM } from '@lexical/html';
+import { $generateDOMFromNodes, $generateNodesFromDOM } from '@lexical/html';
 import { HeadingNode, QuoteNode } from '@lexical/rich-text';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import type { DOMConversionMap, DOMConversionOutput } from 'lexical';
+import type { DOMConversionMap } from 'lexical';
+import {
+  getChapterTagName,
+  normalizeChapterAttributes,
+  OMITTED_CHAPTER_TAGS,
+} from '@/lib/chapter-html-policy';
 
 // Text size definitions
 export type TextSize = 'small' | 'medium' | 'large' | 'xlarge';
@@ -29,7 +46,7 @@ export const FORMAT_TEXT_SIZE_COMMAND: LexicalCommand<TextSize | null> = createC
   'FORMAT_TEXT_SIZE_COMMAND',
 );
 
-export function normalizeHtmlContent(content: string): string {
+function prepareChapterHtml(content: string): string {
   if (!content || !content.trim()) {
     return '<p><br></p>';
   }
@@ -56,21 +73,45 @@ export function normalizeHtmlContent(content: string): string {
   return `<p>${trimmed}</p>`;
 }
 
-const fontSizeSpanConversion: DOMConversionMap = {
-  span: (domNode: HTMLElement) => {
-    const fontSize = domNode.style.fontSize;
-    if (!fontSize) return null;
+const lexicalTextConversion = TextNode.prototype.$config().text?.importDOM?.['#text'];
+const INITIALIZE_CHAPTER_TAG = 'initialize-chapter-content';
+
+const htmlImport: DOMConversionMap = {
+  br: (node) =>
+    isOnlyChildInBlockNode(node)
+      ? null
+      : { priority: 1, conversion: () => ({ node: $createLineBreakNode() }) },
+  '#text': () => {
+    const base = lexicalTextConversion?.();
+    if (!base) return null;
 
     return {
-      priority: 2,
-      conversion: (node: HTMLElement): DOMConversionOutput => {
-        const textNode = $createTextNode(node.textContent ?? '');
-        const existingStyle = textNode.getStyle();
-        const newStyle = existingStyle
-          ? `${existingStyle}; font-size: ${fontSize}`
-          : `font-size: ${fontSize}`;
-        textNode.setStyle(newStyle);
-        return { node: textNode };
+      priority: 1,
+      conversion: (node) => {
+        const output = base.conversion(node);
+        if (!output) return output;
+
+        const getStyle = (property: string) =>
+          node.parentElement
+            ?.closest<HTMLElement>(`[style*="${property}:"]`)
+            ?.style.getPropertyValue(property) ?? '';
+        const fontSize = getStyle('font-size');
+        const fontWeight = getStyle('font-weight');
+        const fontStyle = getStyle('font-style');
+        const decoration = getStyle('text-decoration-line') || getStyle('text-decoration');
+
+        // Keep Lexical's text, spacing and line break conversion. Parent converters still
+        // apply formatting from markup to the individual text nodes.
+        const nodes = Array.isArray(output.node) ? output.node : [output.node];
+        for (const text of nodes) {
+          if (!$isTextNode(text)) continue;
+          if (fontSize) text.setStyle(`font-size: ${fontSize}`);
+          if (fontWeight === 'bold' || Number(fontWeight) >= 600) text.toggleFormat('bold');
+          if (fontStyle === 'italic' || fontStyle === 'oblique') text.toggleFormat('italic');
+          if (decoration.includes('underline')) text.toggleFormat('underline');
+          if (decoration.includes('line-through')) text.toggleFormat('strikethrough');
+        }
+        return output;
       },
     };
   },
@@ -93,99 +134,123 @@ export const initialConfig = {
   },
   nodes: [HeadingNode, QuoteNode],
   html: {
-    import: fontSizeSpanConversion,
+    import: htmlImport,
   },
   onError: (error: Error) => {
     console.error('Lexical editor error:', error);
   },
 };
 
-export function ContentInitializationPlugin({
-  initialContent,
-  chapterNumber,
-}: {
-  initialContent: string;
-  chapterNumber: number;
-}) {
+function normalizeChapterDom(parent: ParentNode) {
+  for (const element of Array.from(parent.children)) {
+    const name = element.localName;
+    if (
+      element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+      OMITTED_CHAPTER_TAGS.has(name) ||
+      (name === 'br' && element.hasAttribute('data-lexical-managed-linebreak'))
+    ) {
+      element.remove();
+      continue;
+    }
+
+    normalizeChapterDom(element);
+    const tag = getChapterTagName(name);
+    if (!tag) {
+      element.replaceWith(...element.childNodes);
+      continue;
+    }
+
+    const attributes = normalizeChapterAttributes(tag, element.attributes);
+    if (tag === 'a' && !attributes.some(({ name }) => name === 'href')) {
+      element.replaceWith(...element.childNodes);
+      continue;
+    }
+
+    let normalized = element;
+    if (tag !== name) {
+      normalized = element.ownerDocument.createElement(tag);
+      normalized.append(...element.childNodes);
+      element.replaceWith(normalized);
+    }
+    for (const { name } of Array.from(normalized.attributes)) normalized.removeAttribute(name);
+    for (const { name, value } of attributes) normalized.setAttribute(name, value);
+  }
+}
+
+function $importChapterHtml(editor: LexicalEditor, html: string) {
+  // Parse clipboard and saved HTML in an inert template before passing it to Lexical.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  normalizeChapterDom(template.content);
+  const container = document.createElement('div');
+  container.append(template.content);
+  return $generateNodesFromDOM(editor, container);
+}
+
+function $exportChapterHtml(editor: LexicalEditor) {
+  const container = $generateDOMFromNodes(document.createElement('div'), null, editor);
+  normalizeChapterDom(container);
+  return container.innerHTML;
+}
+
+export function ChapterPastePlugin() {
   const [editor] = useLexicalComposerContext();
-  const [isInitialized, setIsInitialized] = useState(false);
+
+  useEffect(
+    () =>
+      editor.registerCommand(
+        PASTE_COMMAND,
+        (event) => {
+          if (!('clipboardData' in event) || $isEventFromEmbeddedInput(event)) return false;
+          const selection = $getSelection();
+          const html = event.clipboardData?.getData('text/html');
+          if (!selection || !html) return false;
+
+          const nodes = $importChapterHtml(editor, html);
+          if (!nodes.length) return false;
+          event.preventDefault();
+          $addUpdateTag(PASTE_TAG);
+          selection.insertNodes(nodes);
+          return true;
+        },
+        COMMAND_PRIORITY_HIGH,
+      ),
+    [editor],
+  );
+
+  return null;
+}
+
+export function ContentInitializationPlugin({ initialContent }: { initialContent: string }) {
+  const [editor] = useLexicalComposerContext();
+  const initialized = useRef(false);
 
   useEffect(() => {
-    const initializeContent = () => {
-      try {
-        editor.update(() => {
-          const root = $getRoot();
-          root.clear();
-
-          const normalizedContent = normalizeHtmlContent(initialContent);
-
-          if (normalizedContent && normalizedContent !== '<p><br></p>') {
-            try {
-              const parser = new DOMParser();
-              const dom = parser.parseFromString(normalizedContent, 'text/html');
-              const nodes = $generateNodesFromDOM(editor, dom);
-
-              if (nodes.length > 0) {
-                root.append(...nodes);
-              } else {
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = normalizedContent;
-                const textContent = tempDiv.textContent || tempDiv.innerText || '';
-
-                if (textContent.trim()) {
-                  try {
-                    const fallbackDom = parser.parseFromString(
-                      `<p>${normalizedContent}</p>`,
-                      'text/html',
-                    );
-                    const fallbackNodes = $generateNodesFromDOM(editor, fallbackDom);
-                    if (fallbackNodes.length > 0) {
-                      root.append(...fallbackNodes);
-                    } else {
-                      throw new Error('No nodes generated');
-                    }
-                  } catch {
-                    const paragraph = $createParagraphNode();
-                    paragraph.append($createTextNode(textContent));
-                    root.append(paragraph);
-                  }
-                } else {
-                  root.append($createParagraphNode());
-                }
-              }
-            } catch {
-              const tempDiv = document.createElement('div');
-              tempDiv.innerHTML = initialContent;
-              const textContent = tempDiv.textContent || tempDiv.innerText || '';
-
-              const paragraph = $createParagraphNode();
-              if (textContent.trim()) {
-                paragraph.append($createTextNode(textContent));
-              }
+    if (initialized.current) return;
+    initialized.current = true;
+    editor.update(
+      () => {
+        const nodes = $importChapterHtml(editor, prepareChapterHtml(initialContent));
+        const root = $getRoot().clear();
+        let paragraph: ParagraphNode | undefined;
+        // Old chapters can mix loose text with explicit blocks. Lexical's root accepts blocks.
+        for (const node of nodes) {
+          if ($isBlockElementNode(node)) {
+            root.append(node);
+            paragraph = undefined;
+          } else {
+            if (!paragraph) {
+              paragraph = $createParagraphNode();
               root.append(paragraph);
             }
-          } else {
-            root.append($createParagraphNode());
+            paragraph.append(node);
           }
-        });
-
-        setIsInitialized(true);
-      } catch (error) {
-        console.error('❌ Failed to initialize editor:', error);
-        editor.update(() => {
-          const root = $getRoot();
-          root.clear();
-          root.append($createParagraphNode());
-        });
-        setIsInitialized(true);
-      }
-    };
-
-    if (!isInitialized) {
-      const timer = setTimeout(initializeContent, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [editor, initialContent, chapterNumber, isInitialized]);
+        }
+        if (root.isEmpty()) root.append($createParagraphNode());
+      },
+      { tag: INITIALIZE_CHAPTER_TAG, discrete: true },
+    );
+  }, [editor, initialContent]);
 
   return null;
 }
@@ -193,30 +258,23 @@ export function ContentInitializationPlugin({
 export function ContentChangePlugin({
   onContentChange,
   onHasChanges,
-  initialContent,
-  currentTitle,
-  chapterTitle,
 }: {
   onContentChange?: (content: string) => void;
   onHasChanges: (hasChanges: boolean) => void;
-  initialContent: string;
-  currentTitle: string;
-  chapterTitle: string;
 }) {
-  const [editor] = useLexicalComposerContext();
+  const initialHtml = useRef<string | null>(null);
 
-  const handleChange = (editorState: EditorState) => {
+  const handleChange = (editorState: EditorState, editor: LexicalEditor, tags: Set<string>) => {
     editorState.read(
       () => {
-        const htmlString = $generateHtmlFromNodes(editor);
+        const htmlString = $exportChapterHtml(editor);
+        if (tags.has(INITIALIZE_CHAPTER_TAG)) initialHtml.current = htmlString;
         onContentChange?.(htmlString);
-        onHasChanges(currentTitle !== chapterTitle || htmlString !== initialContent);
+        onHasChanges(htmlString !== initialHtml.current);
       },
       { editor },
     );
   };
 
-  return <OnChangePlugin onChange={handleChange} />;
+  return <OnChangePlugin ignoreSelectionChange onChange={handleChange} />;
 }
-
-export const createInitialEditorState = () => undefined;

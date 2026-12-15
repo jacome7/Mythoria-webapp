@@ -106,23 +106,39 @@ it.each([
   expect(storyService.updateStory).not.toHaveBeenCalled();
 });
 
-it('saves the next chapter version when edit access is granted', async () => {
-  const saved = chapter(8);
+it('saves a normalized next chapter version when edit access is granted', async () => {
+  const saved = {
+    ...chapter(8),
+    htmlContent: '<p class="mb-2">One <strong>small</strong> step.<br>Two steps.</p>',
+  };
   jest.mocked(chapterService.getStoryChapter).mockResolvedValueOnce(chapter(7));
   jest.mocked(chapterService.createChapter).mockResolvedValueOnce(saved);
 
   const response = await POST(
     new NextRequest('https://mythoria.pt/api/stories/storybook/chapters/1/edit', {
       method: 'POST',
-      body: JSON.stringify({ title: saved.title, htmlContent: saved.htmlContent }),
+      body: JSON.stringify({
+        title: saved.title,
+        htmlContent:
+          '<p class="mb-2 imported" align="center" style="text-align: start; margin: 20px;">' +
+          'One <strong>small</strong> step.<br>Two steps.',
+      }),
     }),
     { params: Promise.resolve({ storyId: 'storybook', chapterNumber: '1' }) },
   );
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ success: true, chapter: { version: 8 } });
+  expect(await response.json()).toMatchObject({
+    success: true,
+    chapter: { version: 8, htmlContent: saved.htmlContent },
+  });
   expect(ensureStoryIdAccess).toHaveBeenCalledWith('storybook', 'author', 'edit');
   expect(chapterService.createChapter).toHaveBeenCalledWith(
-    expect.objectContaining({ storyId: 'storybook', authorId: 'author', version: 8 }),
+    expect.objectContaining({
+      storyId: 'storybook',
+      authorId: 'author',
+      htmlContent: saved.htmlContent,
+      version: 8,
+    }),
   );
 });

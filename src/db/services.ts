@@ -24,6 +24,7 @@ import { ClerkUserForSync } from '@/types/clerk';
 import { clerkCreationTime, canRecoverSignUp, signUpOutboxEntry } from '@/lib/analytics/signup';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
+import { normalizeChapterHtml } from '@/lib/chapter-html';
 import { CharacterRole, CharacterAge, isValidCharacterAge } from '../types/character-enums';
 import { toAbsoluteImageUrl, toRelativeImagePath } from '../utils/image-url';
 import { normalizeLocale, detectUserLocaleFromEmail } from '@/utils/locale-utils';
@@ -1230,6 +1231,9 @@ export const chapterService = {
     // Convert any image URLs to relative paths for storage
     const processedUpdates = {
       ...updates,
+      ...(updates.htmlContent !== undefined && {
+        htmlContent: normalizeChapterHtml(updates.htmlContent),
+      }),
       ...(updates.imageUri !== undefined && { imageUri: toRelativeImagePath(updates.imageUri) }),
       ...(updates.imageThumbnailUri !== undefined && {
         imageThumbnailUri: toRelativeImagePath(updates.imageThumbnailUri),
@@ -1452,7 +1456,7 @@ export const chapterService = {
       storyId: chapterToUpdate.storyId,
       authorId: chapterToUpdate.authorId,
       title: chapterToUpdate.title,
-      htmlContent: htmlContent,
+      htmlContent: normalizeChapterHtml(htmlContent),
       chapterNumber: chapterToUpdate.chapterNumber,
       version: newVersion,
       imageUri: chapterToUpdate.imageUri,
