@@ -77,6 +77,8 @@ describe('isolated GA document', () => {
     expect(policy).toContain('sandbox allow-scripts allow-same-origin;');
     expect(policy).toContain('frame-ancestors ' + origin + ';');
     const body = await response.text();
+    expect(body).toContain('<meta name="referrer" content="no-referrer">');
+    expect(body).toContain("script.referrerPolicy = 'no-referrer'");
     expect(body).toContain('G-TEST123');
     expect(body).toContain("e.origin !== '" + origin + "'");
     expect(body).toContain("location.origin !== '" + frame + "'");

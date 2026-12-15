@@ -17,7 +17,8 @@ export function GET(request: NextRequest) {
   }
   const { app, frame, id } = config;
   const nonce = crypto.randomUUID();
-  const html = `<!doctype html><meta charset="utf-8"><title>Mythoria</title>
+  const html = `<!doctype html><meta charset="utf-8">
+  <meta name="referrer" content="no-referrer"><title>Mythoria</title>
   <script nonce="${nonce}">
   'use strict';
   const id = '${id}';

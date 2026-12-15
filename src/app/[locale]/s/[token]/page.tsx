@@ -3,9 +3,11 @@ import SharedStoryPageClient from './SharedStoryPageClient';
 import { db } from '@/db';
 import { stories, shareLinks, authors } from '@/db/schema';
 import { and, eq, gt } from 'drizzle-orm';
+import { z } from 'zod';
 import { toAbsoluteImageUrl } from '@/utils/image-url';
 
 const BASE_URL = 'https://mythoria.pt';
+const tokenSchema = z.guid();
 
 const toAbsoluteOgUrl = (url: string | null | undefined): string | undefined => {
   if (!url) return undefined;
@@ -16,6 +18,8 @@ const toAbsoluteOgUrl = (url: string | null | undefined): string | undefined => 
 };
 
 const getShareMetadata = async (token: string) => {
+  if (!tokenSchema.safeParse(token).success) return null;
+
   const shareLink = await db
     .select({
       title: stories.title,

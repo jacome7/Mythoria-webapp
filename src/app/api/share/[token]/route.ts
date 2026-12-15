@@ -8,6 +8,7 @@ import { auth, currentUser } from '@clerk/nextjs/server';
 import { db } from '@/db';
 import { stories, shareLinks, storyCollaborators, authors } from '@/db/schema';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { authorService } from '@/db/services';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { toPremiumBookReaderData } from '@/lib/premium-children-book/reader';
@@ -16,6 +17,8 @@ import {
   getCurrentPremiumAudiobook,
   getPremiumAudioMetadata,
 } from '@/lib/premium-children-book/audiobook';
+
+const tokenSchema = z.guid();
 
 function withQualifiedReaderLink(
   response: NextResponse,
@@ -45,6 +48,9 @@ function withQualifiedReaderLink(
 export async function GET(request: Request, context: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await context.params;
+    if (!tokenSchema.safeParse(token).success) {
+      return NextResponse.json({ error: 'Share link not found' }, { status: 404 });
+    }
     const { userId } = await auth();
 
     // Find the share link

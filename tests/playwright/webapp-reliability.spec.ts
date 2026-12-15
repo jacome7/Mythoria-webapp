@@ -32,6 +32,18 @@ test('serves public pages, rejects invalid navigation state, and resolves legacy
   }
 });
 
+test('shows an unavailable shared story for a malformed token', async ({ page, request }) => {
+  const token = 'invalid-share-link';
+  const response = await request.get(`/en-US/s/${token}`, {
+    headers: { 'user-agent': 'Twitterbot' },
+  });
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain('Mythoria | Personalized Books Creator');
+
+  await page.goto(`/en-US/s/${token}`);
+  await expect(page.getByRole('heading', { name: 'Unable to access shared story' })).toBeVisible();
+});
+
 test('opens a public story without fetching private chapters on signed-out pages', async ({
   page,
 }) => {

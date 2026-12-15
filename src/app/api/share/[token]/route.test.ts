@@ -94,6 +94,17 @@ describe('GET /api/share/[token]', () => {
     loadPremiumMock.mockResolvedValue(premiumBook);
   });
 
+  it('returns a missing-link response for a malformed token without querying the database', async () => {
+    const token = 'invalid-share-link';
+    const response = await GET(new Request(`https://mythoria.pt/api/share/${token}`), {
+      params: Promise.resolve({ token }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Share link not found' });
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
   it('returns auth-required payload for edit links when user is anonymous', async () => {
     authMock.mockResolvedValue({ userId: null });
     limitMock.mockResolvedValueOnce([
@@ -107,8 +118,8 @@ describe('GET /api/share/[token]', () => {
       },
     ]);
 
-    const response = (await GET(new Request('https://mythoria.pt/api/share/token-1'), {
-      params: Promise.resolve({ token: 'token-1' }),
+    const response = (await GET(new Request(`https://mythoria.pt/api/share/${viewToken}`), {
+      params: Promise.resolve({ token: viewToken }),
     })) as { status: number; json: () => Promise<unknown> };
 
     const payload = (await response.json()) as {
