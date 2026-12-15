@@ -89,6 +89,7 @@ export async function POST(
       : getRecommendedVoice(ttsProvider, story.targetAudience);
 
     const analytics = await resolveServerAnalyticsContext({
+      directOrderId: directOrderId,
       browserContext: analyticsContext,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
       authorId: author.authorId,

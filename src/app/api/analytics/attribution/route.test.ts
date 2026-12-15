@@ -18,6 +18,7 @@ jest.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: null }) 
 
 import { POST } from './route';
 
+const choice = Date.now() - 1000;
 const attributionId = '00000000-0000-4000-8000-000000000001';
 const analyticsContext = {
   clientId: '123.456',
@@ -38,6 +39,8 @@ function request(
 ): NextRequest {
   const consent = encodeURIComponent(
     JSON.stringify({
+      version: 3,
+      timestamp: choice,
       state: { analytics_storage: 'granted', ad_user_data: advertising ? 'granted' : 'denied' },
       preferences: { advertising },
     }),
@@ -53,6 +56,11 @@ function request(
 }
 
 function selectRows(rows: unknown[]) {
+  rows = rows.map((row) => ({
+    consentVersion: 3,
+    consentChoiceAt: new Date(choice),
+    ...(row as object),
+  }));
   const result = {
     limit: jest.fn().mockResolvedValue(rows),
     then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) =>
@@ -129,6 +137,8 @@ describe('POST /api/analytics/attribution', () => {
     });
     const consent = encodeURIComponent(
       JSON.stringify({
+        version: 3,
+        timestamp: choice,
         state: { analytics_storage: 'granted', ad_user_data: 'granted' },
         preferences: { advertising: true },
       }),
@@ -330,6 +340,47 @@ describe('POST /api/analytics/attribution', () => {
     );
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ utmSource: 'native_share' }));
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ gclid: 'injected-gclid' }));
+  });
+
+  it('does not insert an unversioned fallback while the client clock is ahead', async () => {
+    const req = request({});
+    req.cookies.set(
+      'mythoria_consent',
+      JSON.stringify({
+        version: 3,
+        timestamp: Date.now() + 5000,
+        state: { analytics_storage: 'granted' },
+      }),
+    );
+    const result = await POST(req);
+    expect(await result.json()).toMatchObject({ captured: false, reason: 'grant_unverified' });
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh an account receipt after sign-out', async () => {
+    mockSelect.mockReturnValue(
+      selectRows([
+        {
+          attributionId,
+          authorId: 'previous-owner',
+          clientId: '123.456',
+          sessionId: 123,
+          firstUtmSource: 'google',
+        },
+      ]),
+    );
+    const values = jest.fn(() => ({ returning: async () => [{ attributionId: 'new-receipt' }] }));
+    mockInsert.mockReturnValue({ values });
+    const response = await POST(request({}, true));
+    expect(response.cookies.get('mythoria_attribution')?.value).toBe('new-receipt');
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorId: undefined,
+        firstUtmSource: undefined,
+        sessionId: undefined,
+      }),
+    );
   });
 
   it('keeps the receipt across GA hydration and does not re-emit a legacy share open', async () => {

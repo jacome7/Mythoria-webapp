@@ -34,3 +34,17 @@ export function readConsentEvidence(value?: string) {
     return;
   }
 }
+
+// Never accept a future choice early or clamp it to a different timestamp
+// on every request. Give the same capture one chance to cross the boundary.
+export function grantRetryDelay(value?: string) {
+  if (!value) return;
+  try {
+    const { version, timestamp } = JSON.parse(decodeURIComponent(value));
+    if (version !== 3 || !Number.isSafeInteger(timestamp)) return;
+    const ahead = timestamp - Date.now();
+    if (ahead > 0 && ahead <= 1500) return ahead + 25;
+  } catch {
+    return;
+  }
+}

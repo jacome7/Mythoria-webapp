@@ -18,6 +18,8 @@ import type { OpenAiEventData } from '@/lib/openai-ads/events';
 import type { AdContext, StoredStoryAdsEvidence } from '@/lib/openai-ads/types';
 
 export interface AnalyticsConsent {
+  /** Internal only. Server-verified action snapshot, or null when no identity was verified. */
+  actionGrantMs?: number | null;
   analyticsStorage: 'granted';
   adUserData: 'granted' | 'denied';
   adPersonalization: 'granted' | 'denied';

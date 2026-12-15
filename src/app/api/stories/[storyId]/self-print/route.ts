@@ -176,6 +176,7 @@ export async function POST(
     }
 
     const analytics = await resolveServerAnalyticsContext({
+      directOrderId: body.directOrderId,
       browserContext: body.analyticsContext,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
       authorId: author.authorId,

@@ -277,7 +277,16 @@ export async function deliverAnalytics(): Promise<{
     const shareEvent = ['share', 'story_share_open', 'story_share_qualified_open'].includes(
       claimed.eventName,
     );
-    const frozen = commerce || authEntry || claimed.eventName === 'sign_up';
+    // Generation and print requests copy their server-verified identity into
+    // both the request and its terminal event. Never enrich a failed snapshot.
+    const actionGrant = claimed.consent.actionGrantMs;
+    const action =
+      actionGrant !== undefined &&
+      !commerce &&
+      !authEntry &&
+      !shareEvent &&
+      claimed.eventName !== 'sign_up';
+    const frozen = commerce || authEntry || claimed.eventName === 'sign_up' || action;
     let effectiveEntry = claimed;
     if (commerce && claimed.params.awaiting_invoice === true) {
       const params = await invoiceParams(claimed);
@@ -335,7 +344,7 @@ export async function deliverAnalytics(): Promise<{
           ),
         )
         .limit(1);
-      if (attribution) {
+      if (attribution && isGaClientId(attribution.clientId) && attribution.sessionId) {
         // Never rewrite an identity that was already captured with the event. Comparing
         // after enrichment would only compare the receipt with its own copied values.
         if (
@@ -433,6 +442,7 @@ export async function deliverAnalytics(): Promise<{
 
     const requiresSessionAttribution = Boolean(effectiveEntry.attributionId);
     const missingDeliveryContext =
+      (action && (!actionGrant || !effectiveEntry.authorId || !effectiveEntry.sessionId)) ||
       !effectiveEntry.clientId ||
       !effectiveEntry.engagementTimeMsec ||
       (requiresSessionAttribution && !effectiveEntry.sessionId);
@@ -602,6 +612,12 @@ export async function deliverAnalytics(): Promise<{
           .for('share');
         if (
           !receipt ||
+          (action &&
+            (receipt.consentVersion !== 3 ||
+              receipt.consentChoiceAt?.getTime() !== actionGrant ||
+              receipt.authorId !== effectiveEntry.authorId ||
+              !actionGrant ||
+              actionGrant > event.occurredAt.getTime())) ||
           (authEntry &&
             (receipt.consentVersion !== claimed.params.consent_version ||
               !receipt.consentChoiceAt ||

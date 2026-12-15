@@ -34,6 +34,9 @@ describe('resolveServerAnalyticsContext', () => {
         attributionId: 'attribution-1',
         clientId: '123.456',
         sessionId: 1712345678,
+        authorId: 'author-1',
+        consentVersion: 3,
+        consentChoiceAt: new Date(grantTime),
         primaryIntent: 'grandparents',
         consent: {
           analyticsStorage: 'granted',
@@ -48,6 +51,15 @@ describe('resolveServerAnalyticsContext', () => {
         attributionId: 'attribution-1',
         authorId: 'author-1',
         storedConsentValue: grantedCookie,
+        browserContext: {
+          clientId: '123.456',
+          sessionId: 1712345678,
+          consent: {
+            analyticsStorage: 'granted',
+            adUserData: 'denied',
+            adPersonalization: 'denied',
+          },
+        },
       }),
     ).resolves.toMatchObject({
       attributionId: 'attribution-1',
@@ -66,6 +78,9 @@ describe('resolveServerAnalyticsContext', () => {
         attributionId: 'attribution-1',
         clientId: '123.456',
         sessionId: 1712345678,
+        authorId: 'author-1',
+        consentVersion: 3,
+        consentChoiceAt: new Date(grantTime),
         firstPrimaryIntent: 'grandparents',
         primaryIntent: 'romance',
         consent: {
@@ -145,6 +160,9 @@ describe('resolveServerAnalyticsContext', () => {
       {
         attributionId: 'attribution-1',
         clientId: '123.456',
+        authorId: 'author-1',
+        consentVersion: 3,
+        consentChoiceAt: new Date(grantTime),
         sessionId: 123,
         latestPath: '/en-US/pricing',
         engagementTimeMsec: 100,
@@ -170,12 +188,9 @@ describe('resolveServerAnalyticsContext', () => {
           },
         },
       });
-      expect(result.context).toMatchObject({
-        clientId: '123.456',
-        sessionId: 123,
-        engagementTimeMsec: 100,
-      });
-      expect(result.context?.pageLocation).not.toContain('/other');
+      expect(result.context).toBeUndefined();
+      expect(result.consent?.actionGrantMs).toBeNull();
+      expect(result.attributionId).toBeUndefined();
       expect(result.primaryIntent).toBeUndefined();
     } finally {
       warning.mockRestore();
@@ -202,6 +217,34 @@ describe('resolveServerAnalyticsContext', () => {
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { clientId: 'fp.pending', sessionId: null },
+    { authorId: 'another-author' },
+    { consentChoiceAt: new Date(grantTime - 1) },
+    { sessionId: Math.floor(Date.now() / 1000) - 3600 },
+  ])('does not queue a stale or unrelated identity %j', async (changes) => {
+    mockAttributions([
+      {
+        attributionId: 'receipt',
+        authorId: 'owner',
+        consentVersion: 3,
+        consentChoiceAt: new Date(grantTime),
+        clientId: '123.456',
+        sessionId: Math.floor(Date.now() / 1000),
+        consent: { analyticsStorage: 'granted' },
+        ...changes,
+      },
+    ]);
+    const result = await resolveServerAnalyticsContext({
+      authorId: 'owner',
+      attributionId: 'receipt',
+      storedConsentValue: grantedCookie,
+    });
+    expect(result.context).toBeUndefined();
+    expect(result.attributionId).toBeUndefined();
+    expect(result.consent?.actionGrantMs).toBeNull();
+  });
+
   it('preserves granted consent while attribution context is still unavailable', async () => {
     mockAttributions([]);
 
@@ -212,6 +255,7 @@ describe('resolveServerAnalyticsContext', () => {
       }),
     ).resolves.toEqual({
       consent: {
+        actionGrantMs: null,
         analyticsStorage: 'granted',
         adUserData: 'denied',
         adPersonalization: 'denied',

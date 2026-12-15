@@ -6,7 +6,11 @@ import type { ClientAnalyticsContext, GA4EcommerceItem } from './analytics/ecomm
 import { readIntentContextFromDocumentCookie } from './campaign-context';
 import { INTENT_CONTEXT_COOKIE } from '@/types/intent-context';
 import { canMeasureGaPage, currentBrowserPageContext } from './analytics/page-context';
-import { getBrowserMeasurementId, isGaClientId } from './analytics/destinations';
+import {
+  ANALYTICS_TAG_READY_EVENT,
+  getBrowserMeasurementId,
+  isGaClientId,
+} from './analytics/destinations';
 import {
   GA4_EVENT_NAMES,
   sanitizeAnalyticsEventParams,
@@ -187,7 +191,8 @@ const getGtagValue = (fieldName: 'client_id' | 'session_id', timeoutMs: number):
 const CONTEXT_CACHE_MS = 5 * 60 * 1000;
 const RETRY_DELAYS_MS = [0, 100, 250, 500, 1_000, 2_000] as const;
 let cachedAnalyticsContext: { value: ClientAnalyticsContext; expiresAt: number } | undefined;
-let analyticsContextResolution: Promise<ClientAnalyticsContext | undefined> | undefined;
+let analyticsContextResolution:
+  { deadline: number; promise: Promise<ClientAnalyticsContext | undefined> } | undefined;
 let contextEpoch = 0;
 let contextGrant: number | undefined;
 
@@ -225,13 +230,14 @@ async function resolveGoogleAnalyticsContext(
     const consent = getStoredConsent()?.state;
     if (consent?.analytics_storage !== 'granted') return undefined;
     const sessionId = Number(rawSessionId);
+    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) continue;
     const primaryIntent = readIntentContextFromDocumentCookie(
       document.cookie,
       INTENT_CONTEXT_COOKIE,
     )?.intent;
     return {
       clientId,
-      ...(Number.isSafeInteger(sessionId) && sessionId > 0 ? { sessionId } : {}),
+      sessionId,
       ...(primaryIntent ? { primaryIntent } : {}),
       ...currentBrowserPageContext(),
       engagementTimeMsec: 100,
@@ -250,6 +256,29 @@ export async function getGoogleAnalyticsContext(
   timeoutOrOptions: number | { timeoutMs?: number; forceRefresh?: boolean } = 5_000,
 ): Promise<ClientAnalyticsContext | undefined> {
   const grant = getStoredConsent()?.timestamp;
+  // A checkout can begin during iframe startup. Spend only the caller's
+  // existing time budget and re-check the grant after the ready signal.
+  if (
+    grant &&
+    browserDestination() &&
+    !window.gtag &&
+    typeof timeoutOrOptions !== 'number' &&
+    timeoutOrOptions.forceRefresh
+  ) {
+    const budget = timeoutOrOptions.timeoutMs ?? 5000;
+    const deadline = Date.now() + budget;
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        window.removeEventListener(ANALYTICS_TAG_READY_EVENT, finish);
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, budget);
+      window.addEventListener(ANALYTICS_TAG_READY_EVENT, finish);
+    });
+    if (getStoredConsent()?.timestamp !== grant) return undefined;
+    timeoutOrOptions = { ...timeoutOrOptions, timeoutMs: Math.max(0, deadline - Date.now()) };
+  }
   if (!grant || !browserDestination() || !window.gtag) {
     clearGoogleAnalyticsContextCache();
     return undefined;
@@ -280,20 +309,28 @@ export async function getGoogleAnalyticsContext(
   }
 
   const epoch = contextEpoch;
-  analyticsContextResolution ??= resolveGoogleAnalyticsContext(
-    Date.now() + Math.max(0, options.timeoutMs),
-    epoch,
-    grant,
-  );
+  const deadline = Date.now() + Math.max(0, options.timeoutMs);
+  // Don't inherit a short auth lookup's deadline, or make checkout wait for a long lookup.
+  if (
+    !analyticsContextResolution ||
+    Math.abs(analyticsContextResolution.deadline - deadline) > 25
+  ) {
+    analyticsContextResolution = {
+      deadline,
+      promise: resolveGoogleAnalyticsContext(deadline, epoch, grant),
+    };
+  }
   const resolution = analyticsContextResolution;
-  const context = await resolution;
+  const context = await resolution.promise;
+  if (!context && options.forceRefresh)
+    console.info('[Analytics] context unavailable', { reason: 'pair_incomplete' });
   if (contextEpoch !== epoch || getStoredConsent()?.timestamp !== grant) {
     if (analyticsContextResolution === resolution) clearGoogleAnalyticsContextCache();
     return undefined;
   }
   if (analyticsContextResolution === resolution) {
     analyticsContextResolution = undefined;
-    if (context && browserDestination()) {
+    if (context?.sessionId && browserDestination()) {
       cachedAnalyticsContext = { value: context, expiresAt: Date.now() + CONTEXT_CACHE_MS };
     }
   }

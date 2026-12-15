@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import { NextRequest } from 'next/server';
+import { POST as capture } from '@/app/api/analytics/attribution/route';
+import { resolveServerAnalyticsContext } from './server-context';
+jest.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: null }) }));
 import type Stripe from 'stripe';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
@@ -9,6 +13,7 @@ import {
   stories,
   qualifiedShareOpens,
   creditLedger,
+  directOrders,
   directWallets,
   directWalletLedger,
   analyticsOutbox,
@@ -76,6 +81,148 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
     process.env = previous;
     await pool?.end();
   });
+  it('uses one receipt across concurrent retries, upgrades and stale empty captures', async () => {
+    const key = randomUUID();
+    const grant = Date.now() - 10000;
+    const consent = {
+      analyticsStorage: 'granted',
+      adUserData: 'denied',
+      adPersonalization: 'denied',
+    };
+    const context = {
+      clientId: '123.456',
+      sessionId: Math.floor(grant / 1000),
+      consent,
+      engagementTimeMsec: 100,
+    };
+    const post = (analyticsContext?: typeof context, timestamp = grant) =>
+      capture(
+        new NextRequest('https://mythoria.pt/api/analytics/attribution', {
+          method: 'POST',
+          headers: {
+            'x-receipt-retry': key,
+            cookie:
+              'mythoria_consent=' +
+              encodeURIComponent(
+                JSON.stringify({ version: 3, timestamp, state: { analytics_storage: 'granted' } }),
+              ),
+          },
+          body: JSON.stringify({ analyticsContext }),
+        }),
+      );
+    const responses = await Promise.all([post(), post(), post(), post()]);
+    const ids = responses.map((response) => response.cookies.get('mythoria_attribution')?.value);
+    expect(ids[0]).toBeDefined();
+    expect(new Set(ids)).toHaveProperty('size', 1);
+    const id = ids[0]!;
+    expect((await post(context)).cookies.get('mythoria_attribution')?.value).toBe(id);
+    await post();
+    const rows = await mockDatabase
+      .select()
+      .from(analyticsAttributions)
+      .where(eq(analyticsAttributions.attributionId, id));
+    expect(rows).toMatchObject([{ clientId: context.clientId, sessionId: context.sessionId }]);
+    expect((await post(undefined, grant + 1)).cookies.get('mythoria_attribution')?.value).not.toBe(
+      id,
+    );
+    await mockDatabase
+      .update(analyticsAttributions)
+      .set({ revokedAt: new Date() })
+      .where(eq(analyticsAttributions.attributionId, id));
+    expect((await post(context)).status).toBe(202);
+  });
+
+  it.each([
+    'story_generation_completed',
+    'print_order_requested',
+    'self_print_completed',
+    'audiobook_generation_completed',
+  ])('sends the original %s pair after a session change', async (eventName) => {
+    const authorId = randomUUID();
+    const grant = new Date(Date.now() - 10000);
+    const sessionId = Math.floor(grant.getTime() / 1000);
+    const clientId = '123.456';
+    const consent = {
+      analyticsStorage: 'granted',
+      adUserData: 'denied',
+      adPersonalization: 'denied',
+    } as const;
+    await mockDatabase.insert(authors).values({
+      authorId,
+      displayName: 'Fixture',
+      email: authorId + '@example.invalid',
+      clerkUserId: authorId,
+    });
+    const [receipt] = await mockDatabase
+      .insert(analyticsAttributions)
+      .values({
+        authorId,
+        clientId,
+        sessionId,
+        consent,
+        consentVersion: 3,
+        consentChoiceAt: grant,
+        createdAt: grant,
+        expiresAt: new Date(Date.now() + 3600000),
+        engagementTimeMsec: 100,
+      })
+      .returning();
+    const attributionId = receipt.attributionId;
+    const resolved = await resolveServerAnalyticsContext({
+      authorId,
+      attributionId,
+      browserContext: { clientId, sessionId, consent },
+      storedConsentValue: JSON.stringify({
+        version: 3,
+        timestamp: grant.getTime(),
+        state: { analytics_storage: 'granted' },
+      }),
+    });
+    expect(resolved.consent?.actionGrantMs).toBe(grant.getTime());
+    await mockDatabase.insert(analyticsOutbox).values({
+      dedupeKey: randomUUID(),
+      eventName,
+      authorId,
+      attributionId,
+      clientId,
+      sessionId,
+      consent: resolved.context!.consent,
+      engagementTimeMsec: 100,
+      availableAt: grant,
+      params: { action_type: 'ebook' },
+      occurredAt: new Date(),
+    });
+    await mockDatabase
+      .update(analyticsAttributions)
+      .set({ clientId: '999.888', sessionId: sessionId + 1, latestAttributionAt: new Date() })
+      .where(eq(analyticsAttributions.attributionId, attributionId));
+    const hits: unknown[] = [];
+    global.fetch = jest.fn(async (url, options) => {
+      if (!String(url).includes('/debug/')) hits.push(JSON.parse(String(options?.body)));
+      return Response.json({ validationMessages: [] });
+    }) as typeof fetch;
+    // An event tied to another grant must stay suppressed even with the same owner.
+    await mockDatabase.insert(analyticsOutbox).values({
+      dedupeKey: randomUUID(),
+      eventName,
+      authorId,
+      attributionId,
+      clientId,
+      sessionId,
+      consent: { ...consent, actionGrantMs: grant.getTime() - 1 },
+      engagementTimeMsec: 100,
+      availableAt: grant,
+      params: { action_type: 'ebook' },
+      occurredAt: new Date(),
+    });
+    await deliverAnalytics();
+    await deliverAnalytics();
+    expect(hits).toMatchObject([
+      { client_id: clientId, events: [{ name: eventName, params: { session_id: sessionId } }] },
+    ]);
+    expect(JSON.stringify(hits)).not.toContain('actionGrantMs');
+  });
+
   async function qualify(authorId: string, receiptId: string, openedAt: Date) {
     const owner = randomUUID();
     await mockDatabase.insert(authors).values({
@@ -302,6 +449,33 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
         .update(analyticsAttributions)
         .set({ sessionId: sessionId + 1, latestAttributionAt: new Date() })
         .where(eq(analyticsAttributions.attributionId, receipt.attributionId));
+      if (direct) {
+        await mockDatabase.insert(directOrders).values({
+          id: orderId,
+          authorId,
+          requestKey: randomUUID(),
+          product: 'ebook',
+          requestHash: 'fixture',
+          status: 'ready',
+          priceCents: 500,
+          walletCents: 0,
+          stripeCents: 500,
+          paymentOrderId: orderId,
+        });
+        const resolve = () =>
+          resolveServerAnalyticsContext({
+            directOrderId: orderId,
+            authorId,
+            attributionId: receipt.attributionId,
+            browserContext: { clientId: '999.888', sessionId: sessionId + 1, consent },
+            storedConsentValue: JSON.stringify({
+              version: 3,
+              timestamp: grant.getTime(),
+              state: { analytics_storage: 'granted' },
+            }),
+          });
+        expect((await resolve()).context).toMatchObject({ clientId, sessionId });
+      }
       const hits: unknown[] = [];
       global.fetch = jest.fn(async (url, options) => {
         if (!String(url).includes('/debug/')) hits.push(JSON.parse(String(options?.body)));

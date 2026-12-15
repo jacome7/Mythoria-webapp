@@ -10,6 +10,14 @@ The purpose of internal reporting is to measure service use, reconcile orders an
 
 Anonymous counters record UTC document requests by fixed surface. They contain no visitor identifiers and do not capture every client navigation. Historical broad categories stay broad. The privacy pause and the anonymous measurement switch override collection. Optional measurement requires consent. The signup cookie binds a random handoff for 30 minutes. Consumed evidence is restricted to 30 days. The GA client and session on an order are frozen. Suppression is final even after a later grant. Never repurpose a later login, another device or account history to repair a conversion.
 
+## Receipt retries and original sessions
+
+A first-party receipt can be pending while the isolated tag starts. A pending identifier is never a GA4 client. The browser coalesces identical captures and retains a random retry key for up to two minutes of reuse within the same analytics choice. A successful response clears the key. PostgreSQL resolves racing inserts through the receipt primary key. A small positive clock offset permits one bounded retry with the same choice. A future choice cannot authorize an event early.
+
+For generation and print, the server verifies the owner, receipt and grant before storing the action identity. A paid Direct Payment action uses its original Stripe-funded order snapshot. A private page without a browser pair can use the current owner's matching receipt only with a session less than 30 minutes old. Checkout always requires a fresh pair. The existing JSON consent field carries an internal actionGrantMs for the delivery worker. A null value prevents later enrichment. The worker checks the original grant and owner again and never sends this internal field to vendors. No schema migration is required.
+
+Compare receipt creation and upgrade counts with action context failures by reason. Check the original client and session against exported events. Count distinct business operations separately from receipts. A blocked tag, missing evidence or withdrawal should never prevent service delivery.
+
 ## Authentication and shared reading
 
 On the last measurable public page, the WebApp captures the current GA session and sends a same-origin POST to `/api/analytics/attribution/signup`. The `prepare` action binds the receipt to a 30-minute HttpOnly cookie and returns an opaque `auth_ref`. It does not record a conversion. A restricted page may use the same browser's existing grant and real session if the session started less than 30 minutes ago. Without that evidence the user continues normally. Auth pages never load the tag.

@@ -251,7 +251,12 @@ export default function AnalyticsAttributionCoordinator() {
         );
       }
     };
-    const onTagReady = () => scheduleEnrichment();
+    const onTagReady = () => {
+      clearGoogleAnalyticsContextCache();
+      enriched = false;
+      void capture(false, true);
+      scheduleEnrichment();
+    };
 
     const consent = getStoredConsent()?.state;
     if (consent?.analytics_storage === 'granted') {

@@ -27,6 +27,50 @@ describe('analytics receipt lifecycle', () => {
     window.localStorage.clear();
   });
 
+  it('retries the original capture once when the server clock is slightly behind', async () => {
+    const consent = await import('@/lib/consent');
+    const preferences = { analytics: true, advertising: false };
+    consent.saveConsent(consent.consentStateFromPreferences(preferences), preferences);
+    const client = await import('./receipt-client');
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 202,
+        json: async () => ({ captured: false, retryAfterMs: 5 }),
+      })
+      .mockResolvedValue(captured());
+    global.fetch = fetchMock;
+    await expect(client.captureAnalyticsAttribution({ landingPath: '/pt-PT' })).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].headers).toEqual(fetchMock.mock.calls[0][1].headers);
+    expect(fetchMock.mock.calls[1][1].body).toEqual(fetchMock.mock.calls[0][1].body);
+  });
+
+  it('coalesces slow captures and reuses the retry key after a lost response and reload', async () => {
+    const consent = await import('@/lib/consent');
+    const preferences = { analytics: true, advertising: false };
+    consent.saveConsent(consent.consentStateFromPreferences(preferences), preferences);
+    const first = await import('./receipt-client');
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(captured());
+    global.fetch = fetchMock;
+    await expect(
+      Promise.all([first.captureAnalyticsAttribution({}), first.captureAnalyticsAttribution({})]),
+    ).resolves.toEqual([false, false]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const key = fetchMock.mock.calls[0][1].headers['X-Receipt-Retry'];
+    jest.resetModules();
+    const next = await import('./receipt-client');
+    await expect(next.captureAnalyticsAttribution({})).resolves.toBe(true);
+
+    expect(key).toBeTruthy();
+    expect(fetchMock.mock.calls.at(-1)![1].headers['X-Receipt-Retry']).toBe(key);
+    expect(window.localStorage.getItem('mythoria:receipt-retry')).toBeNull();
+  });
+
   it('orders a withdrawal after an in-flight capture and before a new grant capture', async () => {
     const firstCapture = deferred<Response>();
     const withdrawal = deferred<Response>();
