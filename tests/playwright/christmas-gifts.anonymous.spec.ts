@@ -7,6 +7,7 @@ const editions = [
     heading: 'O que oferecer no Natal a uma criança que já tem tantos brinquedos?',
     fullBook: 'Ler o livro da Inês',
     create: 'Criar uma história',
+    delivery: 'entrega normal em Portugal',
   },
   {
     locale: 'es-ES',
@@ -14,6 +15,7 @@ const editions = [
     heading: '¿Qué regalar por Navidad o Reyes a un niño que ya tiene de todo?',
     fullBook: 'Leer el cuento de Inés',
     create: 'Crear un cuento',
+    delivery: 'envío estándar a España',
   },
 ];
 
@@ -28,12 +30,8 @@ for (const edition of editions) {
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(edition.heading);
       const pricing = page.locator('[data-analytics-section="pricing_transparency"]');
-      await expect(pricing.locator('dd')).toHaveText(['0 €', '≈ 18,33 €', '≈ 4,17 €', '≈ 22,50 €']);
-      await expect(pricing).toContainText('25 €');
-      await expect(pricing).toContainText('30 créditos');
-      await expect(pricing).toContainText(
-        edition.locale === 'pt-PT' ? '27 na encomenda' : '27 en el pedido',
-      );
+      await expect(pricing.locator('dd')).toHaveText([/^0\s€$/, /^5\s€$/, /^27\s€$/]);
+      await expect(pricing).toContainText(edition.delivery);
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
         'href',
         `https://mythoria.pt${path}`,
