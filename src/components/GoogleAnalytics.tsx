@@ -81,6 +81,10 @@ export default function GoogleAnalytics() {
       };
       port1.onmessage = ({ data }) => {
         if (!current()) return;
+        if (data?.blocked === true) {
+          console.info('[Analytics] signup', { reason: 'ga_tag_blocked' });
+          return;
+        }
         if (data?.ready === true) {
           globals[disableKey] = false;
           window.gtag = Object.assign(dispatch, { consentGrant: grant });
@@ -89,6 +93,9 @@ export default function GoogleAnalytics() {
           callbacks.get(data.key)?.(data.value);
           callbacks.delete(data.key);
         }
+      };
+      frame.onerror = () => {
+        if (current()) console.info('[Analytics] signup', { reason: 'ga_tag_blocked' });
       };
       frame.onload = () => {
         if (current()) frame.contentWindow?.postMessage({ id, grant }, frameOrigin, [port2]);

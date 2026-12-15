@@ -20,6 +20,7 @@ jest.mock('next/navigation', () => ({ usePathname: () => mockPathname }));
 jest.mock('@/lib/analytics/receipt-client', () => ({
   captureAnalyticsAttribution: (...params: unknown[]) => mockCapture(...params),
   clearAnalyticsAttributionReceipt: () => mockReceiptClear(),
+  hasPendingAnalyticsWithdrawal: () => false,
   revokeAnalyticsAttributionReceipt: () =>
     fetch('/api/analytics/attribution/revoke', { method: 'POST', keepalive: true }),
 }));
@@ -53,6 +54,19 @@ describe('AnalyticsAttributionCoordinator', () => {
   });
 
   afterEach(() => clearConsent());
+
+  it.each([
+    ['?intent=kids&utm_source=chatgpt&utm_medium=paid&oppref=test&olref=test', '?intent=kids'],
+    ['?gad_source=1&gad_campaignid=2&gbraid=test&gclid=test', ''],
+    ['?gad_source=1&private=test', '?private=test'],
+  ])('cleans ad metadata before a slow capture resolves for %s', async (query, remaining) => {
+    setConsent(true);
+    window.history.replaceState(null, '', '/en-US' + query);
+    render(<AnalyticsAttributionCoordinator />);
+    expect(window.location.search).toBe(remaining);
+    await waitFor(() => expect(mockCapture).toHaveBeenCalled());
+    expect(JSON.stringify(mockCapture.mock.calls)).not.toMatch(/olref|gad_source|gad_campaignid/);
+  });
 
   it('uses a first-party receipt even when GA context is unavailable', async () => {
     setConsent(true);

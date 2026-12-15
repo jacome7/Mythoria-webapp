@@ -34,6 +34,7 @@ import {
   recordReturningLogin,
 } from './signup-handoff';
 import { deliverAnalytics } from './outbox';
+import { signUpOutboxEntry } from './signup';
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock('@/db', () => ({
@@ -582,13 +583,19 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
       })
       .returning();
     const { attributionId } = receipt;
-    const handoff = await beginSignupHandoff({
+    const prepare = {
       ...evidence,
       attributionId,
       occurredAt: new Date(Date.now() - 1000),
       analyticsContext: { clientId, sessionId },
       prepareSignIn: flow !== 'direct',
-    });
+      retryKey: randomUUID(),
+    };
+    const [handoff, retry] = await Promise.all([
+      beginSignupHandoff(prepare),
+      beginSignupHandoff(prepare),
+    ]);
+    expect(retry).toEqual(handoff);
     expect(handoff).toBeDefined();
     const binding = { ...evidence, ...handoff!, attributionId, now: new Date() };
     const entries = () =>
@@ -615,7 +622,20 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
       expect(await entries()).toMatchObject([{ eventName: 'login' }]);
     } else {
       await Promise.all([activateSignupHandoff(binding), activateSignupHandoff(binding)]);
+      // The Clerk webhook can arrive first. A late browser return still owns the
+      // original session even beyond the former five-minute cutoff.
       const signup = { ...binding, authorId, clerkUserId, occurredAt: binding.now };
+      if (flow === 'switch') {
+        await mockDatabase.insert(analyticsOutbox).values({
+          ...signUpOutboxEntry(clerkUserId, binding.now),
+          authorId,
+        });
+        signup.now = new Date(binding.now.getTime() + 12 * 60_000);
+        await mockDatabase
+          .update(analyticsAttributions)
+          .set({ clientId: '999.888', sessionId: sessionId + 1, utmCampaign: 'romance' })
+          .where(eq(analyticsAttributions.attributionId, attributionId));
+      }
       expect(await consumeSignupHandoff(signup)).toBe('linked');
       expect(await consumeSignupHandoff(signup)).toBe('linked');
       expect(await entries()).toHaveLength(2);
@@ -646,6 +666,7 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
     await deliverAnalytics();
     await deliverAnalytics();
     expect(hits).toHaveLength(flow === 'withdrawn' ? 0 : flow === 'login' ? 1 : 2);
+    for (const hit of hits) expect(hit).toMatchObject({ client_id: clientId });
     if (flow === 'withdrawn') return;
     expect(JSON.stringify(hits)).not.toContain(handoff!.reference);
     expect(JSON.stringify(hits).includes('within_30d')).toBe(flow === 'direct');

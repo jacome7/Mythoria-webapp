@@ -51,8 +51,10 @@ export async function POST(request: NextRequest) {
         .string()
         .uuid()
         .safeParse(request.cookies.get('mythoria_attribution')?.value);
-      if (!reference || !secret || !/^[A-Za-z0-9_-]{43}$/.test(secret) || !attributionId.success)
+      if (!reference || !secret || !/^[A-Za-z0-9_-]{43}$/.test(secret) || !attributionId.success) {
+        console.info('[Analytics] signup', { reason: 'handoff_reference_lost' });
         return NextResponse.json({ linked: false, reason: 'signup_handoff_missing' });
+      }
       const evidence = readConsentEvidence(cookie);
       if (!evidence) return NextResponse.json({ linked: false, reason: 'consent_missing' });
       const now = new Date();

@@ -5,9 +5,9 @@ import { analyticsAttributions, analyticsOutbox, analyticsSignupHandoffs } from 
 import { safeAcquisition } from './acquisition';
 import { isGaClientId } from './destinations';
 import { sanitizeVendorPublicPath } from './page-context';
-import { canRecoverSignUp, signUpOutboxEntry } from './signup';
+import { canRecoverSignUp, signUpOutboxEntry, SIGNUP_HANDOFF_MAX_AGE_SECONDS } from './signup';
 
-export const SIGNUP_HANDOFF_MAX_AGE_SECONDS = 30 * 60;
+export { SIGNUP_HANDOFF_MAX_AGE_SECONDS };
 const SIGNUP_EVIDENCE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export async function purgeSignupHandoffs(now = new Date()): Promise<void> {
@@ -58,6 +58,7 @@ export async function beginSignupHandoff({
   occurredAt,
   analyticsContext,
   prepareSignIn = false,
+  retryKey,
 }: {
   attributionId: string;
   consentVersion: number;
@@ -65,6 +66,7 @@ export async function beginSignupHandoff({
   occurredAt: Date;
   analyticsContext?: { clientId: string; sessionId: number };
   prepareSignIn?: boolean;
+  retryKey?: string;
 }) {
   return db.transaction(async (tx) => {
     const [receipt] = await tx
@@ -79,11 +81,15 @@ export async function beginSignupHandoff({
         ),
       )
       .for('share');
+    if (!receipt || !receipt.consent) {
+      console.info('[Analytics] signup', { reason: 'receipt_unavailable' });
+      return undefined;
+    }
+    if (!isGaClientId(receipt.clientId) || !receipt.sessionId) {
+      console.info('[Analytics] signup', { reason: 'receipt_pending' });
+      return undefined;
+    }
     if (
-      !receipt ||
-      !receipt.consent ||
-      !isGaClientId(receipt.clientId) ||
-      !receipt.sessionId ||
       receipt.sessionId * 1000 > occurredAt.getTime() ||
       // Restricted surfaces cannot call GA. Accept only the same browser's recent original session.
       (!analyticsContext &&
@@ -99,29 +105,61 @@ export async function beginSignupHandoff({
     )
       return undefined;
 
-    const secret = randomBytes(32).toString('base64url');
-    const [handoff] = await tx
-      .insert(analyticsSignupHandoffs)
-      .values({
-        bindingHash: digest(secret),
+    // A lost response must produce the same binding on retry. The browser nonce
+    // and HttpOnly receipt are both required. Neither is stored in the URL.
+    const seed =
+      retryKey && [attributionId, consentVersion, consentChoiceAt.getTime(), retryKey].join(':');
+    const secret = seed
+      ? createHash('sha256')
+          .update('binding:' + seed)
+          .digest('base64url')
+      : randomBytes(32).toString('base64url');
+    const hex = seed && digest('handoff:' + seed);
+    const handoffId = hex
+      ? [
+          hex.slice(0, 8),
+          hex.slice(8, 12),
+          '4' + hex.slice(13, 16),
+          'a' + hex.slice(17, 20),
+          hex.slice(20, 32),
+        ].join('-')
+      : undefined;
+    const insert = tx.insert(analyticsSignupHandoffs).values({
+      handoffId,
+      bindingHash: digest(secret),
+      attributionId,
+      consentVersion,
+      consentChoiceAt,
+      clientId: receipt.clientId,
+      sessionId: receipt.sessionId,
+      consent: receipt.advertisingRevokedAt
+        ? { ...receipt.consent, adUserData: 'denied', adPersonalization: 'denied' }
+        : receipt.consent,
+      campaign: safeAcquisition({
+        utm_source: receipt.utmSource ?? undefined,
+        utm_medium: receipt.utmMedium ?? undefined,
+        utm_campaign: receipt.utmCampaign ?? undefined,
+      }),
+      landingPath: sanitizeVendorPublicPath(receipt.firstLandingPath ?? ''),
+      occurredAt,
+      expiresAt: new Date(occurredAt.getTime() + SIGNUP_HANDOFF_MAX_AGE_SECONDS * 1000),
+    });
+    const [handoff] = await (
+      handoffId ? insert.onConflictDoNothing({ target: analyticsSignupHandoffs.handoffId }) : insert
+    ).returning({ reference: analyticsSignupHandoffs.handoffId });
+    if (!handoff && handoffId) {
+      const winner = await readAuthEntry(tx, {
+        reference: handoffId,
+        secret,
         attributionId,
         consentVersion,
         consentChoiceAt,
-        clientId: receipt.clientId,
-        sessionId: receipt.sessionId,
-        consent: receipt.advertisingRevokedAt
-          ? { ...receipt.consent, adUserData: 'denied', adPersonalization: 'denied' }
-          : receipt.consent,
-        campaign: safeAcquisition({
-          utm_source: receipt.utmSource ?? undefined,
-          utm_medium: receipt.utmMedium ?? undefined,
-          utm_campaign: receipt.utmCampaign ?? undefined,
-        }),
-        landingPath: sanitizeVendorPublicPath(receipt.firstLandingPath ?? ''),
-        occurredAt,
-        expiresAt: new Date(occurredAt.getTime() + SIGNUP_HANDOFF_MAX_AGE_SECONDS * 1000),
-      })
-      .returning({ reference: analyticsSignupHandoffs.handoffId });
+        now: occurredAt,
+      });
+      if (winner?.clientId !== receipt.clientId || winner.sessionId !== receipt.sessionId)
+        return undefined;
+      return { reference: handoffId, secret };
+    }
     return handoff && { ...handoff, secret };
   });
 }
@@ -275,7 +313,10 @@ export async function consumeSignupHandoff(
         ),
       )
       .for('update');
-    if (!receipt) return 'receipt_unavailable';
+    if (!receipt) {
+      console.info('[Analytics] signup', { reason: 'receipt_or_owner_mismatch' });
+      return 'receipt_unavailable';
+    }
     const [handoff] = await tx
       .select()
       .from(analyticsSignupHandoffs)
@@ -284,11 +325,17 @@ export async function consumeSignupHandoff(
           eq(analyticsSignupHandoffs.handoffId, binding.reference),
           eq(analyticsSignupHandoffs.bindingHash, digest(binding.secret)),
           eq(analyticsSignupHandoffs.attributionId, binding.attributionId),
-          gt(analyticsSignupHandoffs.expiresAt, now),
         ),
       )
       .for('update');
-    if (!handoff) return 'signup_handoff_missing';
+    if (!handoff) {
+      console.info('[Analytics] signup', { reason: 'signup_handoff_missing' });
+      return 'signup_handoff_missing';
+    }
+    if (handoff.expiresAt <= now) {
+      console.info('[Analytics] signup', { reason: 'handoff_expired' });
+      return 'signup_handoff_invalid';
+    }
     if (
       handoff.consentVersion !== binding.consentVersion ||
       handoff.consentChoiceAt.getTime() !== binding.consentChoiceAt.getTime()
@@ -300,8 +347,15 @@ export async function consumeSignupHandoff(
       handoff.occurredAt > occurredAt ||
       handoff.consentChoiceAt > occurredAt ||
       handoff.sessionId * 1000 > occurredAt.getTime()
-    )
+    ) {
+      console.info('[Analytics] signup', {
+        reason:
+          handoff.sessionId * 1000 > occurredAt.getTime()
+            ? 'session_started_after_signup'
+            : 'handoff_after_signup',
+      });
       return 'signup_handoff_invalid';
+    }
 
     await tx
       .update(analyticsAttributions)

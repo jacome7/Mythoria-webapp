@@ -1,6 +1,12 @@
 import { setRequestLocale } from 'next-intl/server';
 import { redirect } from 'next/navigation';
-import { buildAuthEntryPath, buildAuthReturnPath } from '@/lib/auth-return';
+import {
+  AUTH_ENTRY_PARAM,
+  buildAuthEntryPath,
+  buildAuthReturnPath,
+  getSignupHandoffParam,
+  withAuthReference,
+} from '@/lib/auth-return';
 import SignInClient from './SignInClient';
 import { getLeadSession, isFirstLeadAccess } from '@/lib/lead-session';
 
@@ -36,7 +42,13 @@ export default async function SignInPage({
     const targetLocale = leadSession.language || locale;
 
     const returnPath = buildAuthReturnPath(reader, `/${targetLocale}/profile/onboarding`);
-    redirect(buildAuthEntryPath(targetLocale, 'sign-up', returnPath));
+    redirect(
+      withAuthReference(
+        buildAuthEntryPath(targetLocale, 'sign-up', returnPath),
+        AUTH_ENTRY_PARAM,
+        getSignupHandoffParam(reader.get(AUTH_ENTRY_PARAM)),
+      ),
+    );
   }
 
   return <SignInClient locale={locale} />;

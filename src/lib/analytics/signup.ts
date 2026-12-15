@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { NewAnalyticsOutboxEntry } from '@/db/schema';
 
+export const SIGNUP_HANDOFF_MAX_AGE_SECONDS = 30 * 60;
 export const SIGN_UP_RECOVERY_MS = 24 * 60 * 60 * 1000;
 
 /** Clerk supplies Unix milliseconds; never substitute login or webhook receipt time. */
@@ -50,6 +51,6 @@ export function signUpOutboxEntry(clerkUserId: string, occurredAt: Date): NewAna
     params: { method: 'unknown' },
     suppressionReason: 'signup_handoff_missing',
     occurredAt,
-    availableAt: new Date(occurredAt.getTime() + 5 * 60 * 1000),
+    availableAt: new Date(occurredAt.getTime() + SIGNUP_HANDOFF_MAX_AGE_SECONDS * 1000),
   };
 }

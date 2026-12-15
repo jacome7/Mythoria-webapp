@@ -1,5 +1,8 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
+import { beginAuthEntry } from '@/lib/analytics/auth-entry-client';
+import { getStoredConsent } from '@/lib/consent';
 import { SignIn } from '@clerk/nextjs';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
@@ -52,7 +55,21 @@ export default function SignInClient({ locale }: SignInClientProps) {
   const safeRedirect = search
     ? buildAuthReturnPath(search, `/${locale}/my-stories`)
     : `/${locale}/my-stories`;
-  const authReference = getSignupHandoffParam(search?.get(AUTH_ENTRY_PARAM));
+  const supplied = getSignupHandoffParam(search?.get(AUTH_ENTRY_PARAM));
+  const pending = useRef<Promise<string | undefined> | undefined>(undefined);
+  const [recovered, setRecovered] = useState<string>();
+  useEffect(() => {
+    if (supplied || getStoredConsent()?.state.analytics_storage !== 'granted') return;
+    let active = true;
+    pending.current ??= beginAuthEntry('prepare');
+    void pending.current.then((reference) => {
+      if (active) setRecovered(reference);
+    });
+    return () => {
+      active = false;
+    };
+  }, [supplied]);
+  const authReference = supplied ?? recovered;
   const signUpUrl = withAuthReference(
     buildAuthEntryPath(locale, 'sign-up', safeRedirect),
     AUTH_ENTRY_PARAM,

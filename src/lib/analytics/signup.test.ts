@@ -28,7 +28,7 @@ describe('authoritative registration time', () => {
     expect(clerkCreationTime(created, now)).toEqual(created);
     expect(signUpOutboxEntry('clerk-1', created)).toMatchObject({
       occurredAt: created,
-      availableAt: new Date('2026-09-05T11:05:00Z'),
+      availableAt: new Date('2026-09-05T11:30:00Z'),
     });
   });
   it('uses a stable signup key without retaining the raw Clerk ID', () => {

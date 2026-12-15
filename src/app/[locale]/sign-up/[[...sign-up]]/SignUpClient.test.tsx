@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+let mockGranted = false;
+jest.mock('@/lib/consent', () => ({
+  getStoredConsent: () => (mockGranted ? { state: { analytics_storage: 'granted' } } : undefined),
+}));
 const mockClerkSignUp = jest.fn();
 let mockSearch = new URLSearchParams();
 const mockStartRegistration = jest.fn();
@@ -46,9 +50,26 @@ const translations = {
 };
 
 beforeEach(() => {
+  mockGranted = false;
   mockSearch = new URLSearchParams();
   mockClerkSignUp.mockClear();
   mockStartRegistration.mockReset();
+});
+
+it('recovers a direct signup once and keeps its binding on reload', async () => {
+  mockGranted = true;
+  const reference = '00000000-0000-4000-8000-000000000001';
+  window.history.replaceState(null, '', '/pt-PT/sign-up');
+  mockStartRegistration.mockResolvedValue(reference);
+  const first = render(
+    <SignUpClient locale="pt-PT" translations={translations} leadSession={null} />,
+  );
+  await waitFor(() => expect(window.location.search).toContain('signup_ref=' + reference));
+  first.unmount();
+  mockSearch = new URLSearchParams(window.location.search);
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+  expect(mockStartRegistration).toHaveBeenCalledTimes(1);
+  expect(mockClerkSignUp.mock.calls.at(-1)![0].forceRedirectUrl).toContain(reference);
 });
 
 it('carries only the opaque signup reference to the successful Clerk return', () => {

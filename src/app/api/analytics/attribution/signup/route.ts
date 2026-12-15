@@ -18,6 +18,7 @@ export const runtime = 'nodejs';
 const entrySchema = z.object({
   action: z.enum(['prepare', 'signup']),
   authReference: z.string().uuid().optional(),
+  retryKey: z.string().uuid().optional(),
   useExistingReceipt: z.boolean().optional(),
   analyticsContext: z
     .object({
@@ -34,26 +35,29 @@ const cookieOptions = {
   maxAge: SIGNUP_HANDOFF_MAX_AGE_SECONDS,
 };
 
+function unavailable(reason: string) {
+  console.info('[Analytics] signup', { reason });
+  return NextResponse.json({ reason }, { status: 202 });
+}
+
 export async function POST(request: NextRequest) {
   const fetchSite = request.headers.get('sec-fetch-site');
   if (analyticsPrivacyPaused() || (fetchSite && fetchSite !== 'same-origin'))
-    return NextResponse.json({ reason: 'privacy_paused' }, { status: 202 });
+    return unavailable('privacy_paused');
 
   const cookie = request.cookies.get(CONSENT_COOKIE_NAME)?.value;
   const evidence = readConsentEvidence(cookie);
-  if (!readAnalyticsConsentCookie(cookie) || !evidence)
-    return NextResponse.json({ reason: 'consent_missing' }, { status: 202 });
+  if (!readAnalyticsConsentCookie(cookie) || !evidence) return unavailable('consent_missing');
   const attributionId = z
     .string()
     .uuid()
     .safeParse(request.cookies.get('mythoria_attribution')?.value);
-  if (!attributionId.success)
-    return NextResponse.json({ reason: 'receipt_unavailable' }, { status: 202 });
+  if (!attributionId.success) return unavailable('receipt_unavailable');
 
   try {
-    if ((await auth()).userId) return NextResponse.json({ reason: 'signed_in' }, { status: 202 });
+    if ((await auth()).userId) return unavailable('signed_in');
     const body = entrySchema.safeParse(await request.json().catch(() => undefined));
-    if (!body.success) return NextResponse.json({ reason: 'missing_session' }, { status: 202 });
+    if (!body.success) return unavailable('missing_session');
     const { action, analyticsContext } = body.data;
     const authReference = getSignupHandoffParam(body.data.authReference);
     const occurredAt = new Date();
@@ -70,8 +74,9 @@ export async function POST(request: NextRequest) {
           occurredAt,
           analyticsContext,
           prepareSignIn: action === 'prepare',
+          retryKey: body.data.retryKey,
         }));
-    if (!handoff) return NextResponse.json({ reason: 'missing_session' }, { status: 202 });
+    if (!handoff) return unavailable(authReference ? 'handoff_reference_lost' : 'missing_session');
 
     if (
       action === 'signup' &&
@@ -82,7 +87,7 @@ export async function POST(request: NextRequest) {
         now: occurredAt,
       }))
     )
-      return NextResponse.json({ reason: 'missing_session' }, { status: 202 });
+      return unavailable('handoff_invalid');
 
     const response = NextResponse.json({ reference: handoff.reference });
     response.cookies.set(authEntryCookie(handoff.reference), handoff.secret, {
@@ -97,6 +102,6 @@ export async function POST(request: NextRequest) {
     }
     return response;
   } catch {
-    return NextResponse.json({ reason: 'signup_handoff_unavailable' }, { status: 202 });
+    return unavailable('signup_handoff_unavailable');
   }
 }

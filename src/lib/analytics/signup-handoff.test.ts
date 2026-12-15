@@ -157,6 +157,12 @@ it('binds original identity and campaign to the durable signup key only once', a
   expect(upsert).toHaveBeenCalledTimes(1);
 });
 
+it('rejects expired evidence even before the cleanup worker runs', async () => {
+  readHandoff.mockResolvedValueOnce([{ ...evidence, expiresAt: now }]);
+  expect(await consumeSignupHandoff(account)).toBe('signup_handoff_invalid');
+  expect(upsert).not.toHaveBeenCalled();
+});
+
 it('does not repair a registration created before the original intent', async () => {
   expect(await consumeSignupHandoff({ ...account, occurredAt: choiceAt })).toBe(
     'signup_handoff_invalid',

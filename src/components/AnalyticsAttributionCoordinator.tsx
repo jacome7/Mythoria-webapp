@@ -1,5 +1,6 @@
 'use client';
 
+import { prepareAuthEntry, clearPreparedAuthEntry } from '@/lib/analytics/auth-entry-client';
 import { useUser } from '@clerk/nextjs';
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
@@ -8,9 +9,13 @@ import {
   ANALYTICS_TAG_READY_EVENT,
   ANALYTICS_URL_CLEANED_EVENT,
 } from '@/lib/analytics/destinations';
-import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
 import { landingAcquisition, stageAcquisition } from '@/lib/analytics/acquisition';
 import { observeEngagement } from '@/lib/analytics/engagement';
+import {
+  canMeasureGaPage,
+  sanitizeVendorPublicPath,
+  sanitizeAnalyticsPathname,
+} from '@/lib/analytics/page-context';
 import {
   captureAnalyticsAttribution,
   clearAnalyticsAttributionReceipt,
@@ -36,6 +41,10 @@ function clearCampaignFromCurrentUrl(preserveShare = true): void {
   const originalSearch = url.search;
   for (const key of [
     ...CAMPAIGN_QUERY_KEYS,
+    // Cleanup only. These identifiers must never enter acquisition or redirect payloads.
+    'olref',
+    'gad_source',
+    'gad_campaignid',
     'landing_path',
     'landingPath',
     'landing_slug',
@@ -102,7 +111,7 @@ export default function AnalyticsAttributionCoordinator() {
     if (!reference) return;
     let active = true;
     const finish = async () => {
-      for (const delay of LINK_RETRY_DELAYS_MS) {
+      for (const delay of PENDING_SIGN_UP_RETRY_DELAYS_MS) {
         if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
         if (!active || currentAuthor.current !== author) return;
         if (getStoredConsent()?.state.analytics_storage !== 'granted') break;
@@ -143,6 +152,7 @@ export default function AnalyticsAttributionCoordinator() {
       linkedAuthor.current = undefined;
       return;
     }
+    clearPreparedAuthEntry();
     if (linkedEmailAuthor.current !== author) {
       linkedEmailAuthor.current = author;
       void linkAttribution(
@@ -181,6 +191,23 @@ export default function AnalyticsAttributionCoordinator() {
       const campaign = includeCurrentCampaign
         ? landingAcquisition(url.searchParams, grant.preferences?.advertising === true)
         : undefined;
+      // Release the isolated frame immediately, even when receipt persistence is slow.
+      if (includeCurrentCampaign) {
+        // A new campaign can arrive inside the same GA session.
+        if (campaign?.utm_source) clearPreparedAuthEntry();
+        if (campaign && safePath === url.pathname)
+          stageAcquisition(grant.timestamp, safePath, campaign);
+        clearCampaignFromCurrentUrl();
+        const cleaned = new URL(window.location.href);
+        if (
+          cleaned.search &&
+          sanitizeVendorPublicPath(cleaned.pathname) &&
+          !canMeasureGaPage(cleaned, document.referrer)
+        ) {
+          console.info('[Analytics] signup', { reason: 'landing_parameters_blocked' });
+        }
+        window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+      }
       const analyticsContext = await getGoogleAnalyticsContext({ timeoutMs: 500 });
       if (!active()) return;
 
@@ -190,17 +217,19 @@ export default function AnalyticsAttributionCoordinator() {
         campaign,
       });
       if (!active()) return;
-      if (url.href === window.location.href) {
-        if (campaign && safePath === url.pathname)
-          stageAcquisition(grant.timestamp, safePath, campaign);
-        clearCampaignFromCurrentUrl();
-        window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
-      }
       if (!captured) {
         lastCapture.current = undefined;
         return;
       }
-      if (analyticsContext?.sessionId) enriched = true;
+      if (analyticsContext?.sessionId) {
+        enriched = true;
+        if (!signedInAuthor && !currentAuthor.current && analyticsContext.clientId) {
+          void prepareAuthEntry(grant.timestamp, {
+            clientId: analyticsContext.clientId,
+            sessionId: analyticsContext.sessionId,
+          });
+        }
+      }
       if (
         signedInAuthor &&
         linkedAuthor.current !== signedInAuthor &&
@@ -230,6 +259,7 @@ export default function AnalyticsAttributionCoordinator() {
       clearGoogleAnalyticsContextCache();
       clearEnrichmentTimers();
       enriched = false;
+      clearPreparedAuthEntry();
       clearAnalyticsAttributionReceipt();
       linkedAuthor.current = undefined;
       lastCapture.current = undefined;
@@ -239,6 +269,7 @@ export default function AnalyticsAttributionCoordinator() {
       }
       // A grant starts a new observation window. Earlier navigation and campaign touches are discarded.
       clearCampaignFromCurrentUrl(false);
+      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
       void capture(false);
       scheduleEnrichment();
     };

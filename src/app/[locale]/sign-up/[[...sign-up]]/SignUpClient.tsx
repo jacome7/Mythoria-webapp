@@ -1,6 +1,7 @@
 'use client';
 
 import { SignUp } from '@clerk/nextjs';
+import { getStoredConsent } from '@/lib/consent';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
@@ -75,23 +76,36 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
   );
   const [signup, setSignup] = useState<{ reference: string; handoff?: string }>();
   useEffect(() => {
-    if (!switchReference) return;
-    if (request.current?.reference !== switchReference)
-      request.current = { reference: switchReference, result: startRegistration(switchReference) };
+    if (
+      directHandoff ||
+      (!switchReference && getStoredConsent()?.state.analytics_storage !== 'granted')
+    )
+      return;
+    const key = switchReference ?? 'direct';
+    if (request.current?.reference !== key)
+      request.current = { reference: key, result: startRegistration(switchReference) };
     let active = true;
     void request.current.result.then((handoff) => {
-      if (active) setSignup({ reference: switchReference, handoff });
+      if (!active) return;
+      setSignup({ reference: key, handoff });
+      if (handoff && !switchReference && /\/sign-up(?:\/|$)/.test(window.location.pathname)) {
+        // Keep the same activation across reloads during email verification.
+        const url = new URL(window.location.href);
+        url.searchParams.set(SIGNUP_HANDOFF_PARAM, handoff);
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      }
     });
     return () => {
       active = false;
     };
-  }, [switchReference]);
+  }, [switchReference, directHandoff]);
 
   const preparingSignup = switchReference && signup?.reference !== switchReference;
   const handoff =
-    directHandoff || (signup?.reference === switchReference ? signup?.handoff : undefined);
+    directHandoff ||
+    (signup?.reference === (switchReference ?? 'direct') ? signup?.handoff : undefined);
   const completedSignUp = withAuthReference(safeRedirect, SIGNUP_HANDOFF_PARAM, handoff);
-  const signinReference = authReference || directHandoff;
+  const signinReference = authReference || handoff;
   const signInUrl = withAuthReference(
     `${buildAuthEntryPath(locale, 'sign-in', safeRedirect)}&auth_mode=sign-in`,
     AUTH_ENTRY_PARAM,

@@ -56,6 +56,7 @@ export function GET(request: NextRequest) {
     };
     const script = document.createElement('script');
     script.referrerPolicy = 'no-referrer';
+    script.onerror = () => port.postMessage({blocked:true});
     script.onload = () => port.postMessage({ready:true});
     script.src = 'https://www.googletagmanager.com/gtag/js?id='+id;
     document.head.append(script);
