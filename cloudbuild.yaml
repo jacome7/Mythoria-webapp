@@ -1,7 +1,15 @@
 steps:
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
-    entrypoint: python3
-    args: ['scripts/analytics/release_guard.py', 'before', '$_SERVICE_NAME', '$_REGION', '$PROJECT_ID', '$_GIT_SHA']
+    entrypoint: bash
+    args:
+      - '-ec'
+      - 'exec "$$(gcloud info --format="value(basic.python_location)")" scripts/analytics/release_guard.py "$$@"'
+      - 'release-guard'
+      - 'before'
+      - '$_SERVICE_NAME'
+      - '$_REGION'
+      - '$PROJECT_ID'
+      - '$_GIT_SHA'
   # Get secrets from Secret Manager for build args
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
     entrypoint: 'bash'
@@ -57,8 +65,16 @@ steps:
       - 'gcr.io/$PROJECT_ID/$_SERVICE_NAME'
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
-    entrypoint: python3
-    args: ['scripts/analytics/release_guard.py', 'check', '$_SERVICE_NAME', '$_REGION', '$PROJECT_ID', '$_GIT_SHA']
+    entrypoint: bash
+    args:
+      - '-ec'
+      - 'exec "$$(gcloud info --format="value(basic.python_location)")" scripts/analytics/release_guard.py "$$@"'
+      - 'release-guard'
+      - 'check'
+      - '$_SERVICE_NAME'
+      - '$_REGION'
+      - '$PROJECT_ID'
+      - '$_GIT_SHA'
   # Release an image to an existing service, retaining its runtime settings.
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
     entrypoint: gcloud
@@ -115,8 +131,16 @@ steps:
       # env-parity-preserved: BIOGRAPHER_INTERNAL_API_KEY,LULU_PRINT_CLIENT_SECRET
 
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:latest'
-    entrypoint: python3
-    args: ['scripts/analytics/release_guard.py', 'promote', '$_SERVICE_NAME', '$_REGION', '$PROJECT_ID', '$_GIT_SHA']
+    entrypoint: bash
+    args:
+      - '-ec'
+      - 'exec "$$(gcloud info --format="value(basic.python_location)")" scripts/analytics/release_guard.py "$$@"'
+      - 'release-guard'
+      - 'promote'
+      - '$_SERVICE_NAME'
+      - '$_REGION'
+      - '$PROJECT_ID'
+      - '$_GIT_SHA'
 
 images:
   - 'gcr.io/$PROJECT_ID/$_SERVICE_NAME:$_GIT_SHA'
