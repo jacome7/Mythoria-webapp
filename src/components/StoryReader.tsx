@@ -12,6 +12,7 @@ import { getLogoForGraphicalStyle } from '../utils/logo-mapping';
 import { toAbsoluteImageUrl } from '../utils/image-url';
 import PremiumBookReader from './PremiumBookReader';
 import type { PremiumBookReaderData } from '@/lib/premium-children-book/reader';
+import { storyShareReaderDestination } from '@/lib/analytics/story-share-reader';
 
 interface Chapter {
   id: string;
@@ -45,6 +46,7 @@ interface StoryReaderProps {
   editablePremium?: boolean;
   editingPremium?: boolean;
   onPremiumEditionChanged?: () => Promise<void>;
+  premiumShareStoryId?: string;
 }
 
 export default function StoryReader(props: StoryReaderProps) {
@@ -55,6 +57,7 @@ export default function StoryReader(props: StoryReaderProps) {
         editableStoryId={props.editablePremium ? props.storyId : undefined}
         isEditing={props.editingPremium}
         onEditionChanged={props.onPremiumEditionChanged}
+        shareStoryId={props.premiumShareStoryId}
       />
     );
   return <ChapterStoryReader {...props} />;
@@ -125,7 +128,8 @@ function ChapterStoryReader({
   const navigateToChapter = (chapterNumber: number) => {
     const slug = window.location.pathname.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?p\/([^/]+)/)?.[1];
     const base = slug ? `/${locale}/p/${slug}` : `/${locale}/stories/read/${storyId}`;
-    router.push(chapterNumber === 0 ? base : `${base}/chapter/${chapterNumber}`);
+    const target = chapterNumber === 0 ? base : `${base}/chapter/${chapterNumber}`;
+    router.push(storyShareReaderDestination(target, chapterNumber > 0));
   };
 
   const navigateToNextChapter = () => {

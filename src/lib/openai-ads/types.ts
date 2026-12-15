@@ -17,7 +17,28 @@ export interface AdContext {
   sourceUrl: string;
   /** ISO-8601 timestamp of when the context was captured. */
   capturedAt: string;
+  /** Internal proof attached only to a successful generation conversion. */
+  storyEvidence?: StoryAdsEvidence;
 }
+
+export interface StoryAdsEvidence {
+  receiptId: string;
+  capturedAt: string;
+  expiresAt: string;
+  consentVersion: number;
+  consentChoiceAt: string;
+  opprefHash?: string;
+  opprefExpiresAt?: string;
+}
+
+export type StoryAdsSuppression =
+  | 'story_ad_evidence_missing'
+  | 'story_ad_evidence_denied'
+  | 'story_ad_evidence_revoked'
+  | 'story_ad_evidence_expired';
+
+export type StoredStoryAdsEvidence =
+  StoryAdsEvidence | { suppression: 'story_ad_evidence_expired' | 'story_ad_evidence_revoked' };
 
 export const AD_CONTEXT_LIMITS = {
   oppref: 512,

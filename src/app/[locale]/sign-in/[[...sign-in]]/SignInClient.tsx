@@ -6,7 +6,14 @@ import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { buildAuthEntryPath, buildAuthReturnPath } from '@/lib/auth-return';
+import {
+  AUTH_ENTRY_PARAM,
+  buildAuthEntryPath,
+  buildAuthReturnPath,
+  getSignupHandoffParam,
+  SIGNUP_HANDOFF_PARAM,
+  withAuthReference,
+} from '@/lib/auth-return';
 
 interface SignInClientProps {
   locale: string;
@@ -45,7 +52,14 @@ export default function SignInClient({ locale }: SignInClientProps) {
   const safeRedirect = search
     ? buildAuthReturnPath(search, `/${locale}/my-stories`)
     : `/${locale}/my-stories`;
-  const signUpUrl = buildAuthEntryPath(locale, 'sign-up', safeRedirect);
+  const authReference = getSignupHandoffParam(search?.get(AUTH_ENTRY_PARAM));
+  const signUpUrl = withAuthReference(
+    buildAuthEntryPath(locale, 'sign-up', safeRedirect),
+    AUTH_ENTRY_PARAM,
+    authReference,
+  );
+  const completedSignIn = withAuthReference(safeRedirect, AUTH_ENTRY_PARAM, authReference);
+  const completedSignUp = withAuthReference(safeRedirect, SIGNUP_HANDOFF_PARAM, authReference);
   return (
     <div className="min-h-screen bg-gradient-to-br from-orange-50 to-amber-50 flex">
       {/* Left side - Logo and branding (only on desktop) */}
@@ -109,8 +123,8 @@ export default function SignInClient({ locale }: SignInClientProps) {
             <SignIn
               routing="hash"
               signUpUrl={signUpUrl}
-              forceRedirectUrl={safeRedirect}
-              signUpForceRedirectUrl={safeRedirect}
+              forceRedirectUrl={completedSignIn}
+              signUpForceRedirectUrl={completedSignUp}
               fallbackRedirectUrl={`/${locale}/my-stories`}
               appearance={{
                 elements: {

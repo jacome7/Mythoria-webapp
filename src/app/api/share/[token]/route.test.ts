@@ -60,6 +60,7 @@ jest.mock('@/lib/premium-children-book/storage', () => ({
 }));
 
 import { GET } from './route';
+import { readerLinkReference } from '@/lib/analytics/story-share-link';
 import premiumBook from '@/lib/premium-children-book/worker-manifest.fixture.json';
 
 const viewToken = '00000000-0000-4000-8000-000000000001';
@@ -106,7 +107,7 @@ describe('GET /api/share/[token]', () => {
       },
     ]);
 
-    const response = (await GET({ headers: { get: () => null } } as unknown as Request, {
+    const response = (await GET(new Request('https://mythoria.pt/api/share/token-1'), {
       params: Promise.resolve({ token: 'token-1' }),
     })) as { status: number; json: () => Promise<unknown> };
 
@@ -133,11 +134,11 @@ describe('GET /api/share/[token]', () => {
     expect(await response.json()).toMatchObject({ success: true, storyId: premiumBook.storyId });
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(response.cookies.get('mythoria_reader_link')).toMatchObject({
-      value: viewToken,
+      value: readerLinkReference(premiumBook.storyId, viewToken),
       path: '/api/analytics/qualified-share',
       httpOnly: true,
       sameSite: 'lax',
-      maxAge: 120,
+      maxAge: 1800,
     });
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
@@ -209,7 +210,6 @@ describe('GET /api/share/[token]', () => {
 
   it.each([
     ['reader', 'denied', false, 200],
-    [null, 'granted', false, 401],
     ['reader', 'granted', true, 410],
   ] as const)(
     'omits the premium cookie for user %s with %s consent and revoked=%s',
@@ -220,4 +220,15 @@ describe('GET /api/share/[token]', () => {
       expect(response.cookies.get('mythoria_reader_link')).toBeUndefined();
     },
   );
+
+  it('sets only the opaque short-lived reader reference for a consented anonymous preview', async () => {
+    authMock.mockResolvedValue({ userId: null });
+    const response = await premiumShareRequest('granted', false);
+    expect(response.status).toBe(401);
+    expect(response.cookies.get('mythoria_reader_link')).toMatchObject({
+      value: readerLinkReference(premiumBook.storyId, viewToken),
+      maxAge: 120,
+    });
+    expect(response.headers.get('set-cookie')).not.toContain(viewToken);
+  });
 });

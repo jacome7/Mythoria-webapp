@@ -30,6 +30,16 @@ Withdrawal marks the receipt revoked and suppresses undelivered rows. An already
 
 Apply migration `0054_signup_outbox_privacy` before deploying the updated signup writers. It replaces legacy signup keys in place with a deterministic SHA-256 digest and clears the stored GA outbox user ID. A database trigger applies the same transformation to inserts from older revisions, so they still conflict on the existing signup. Keep the migration in place on rollback. An older attribution-link revision can miss the pending status if its recovery request races a delivery claim. Keep `ANALYTICS_DELIVERY_TARGET=off` until attribution-link traffic reaches the updated revision. The shared drain continues to publish story requests.
 
+## Story sharing
+
+GA4 `share` records a successful clipboard copy, a resolved native share sheet, a WhatsApp or Facebook window launched by the share control, or an explicit email handoff to the browser. The email action cannot confirm that a mail application opened. No method measures delivery. An action has its own idempotency key and uses the sender's existing eligible analytics receipt. Creating a link and publishing or unpublishing a story do not record a share. The former OpenAI Ads event on link creation and publication is disabled.
+
+`story_share_open` records a valid arrival from a tagged share link once per story and real GA client/session. A private authentication preview can count as an arrival. Owner views, expired links, revoked links, and invalid links are excluded. Restricted reader and sharing surfaces use only the receipt's existing GA session when it began less than 30 minutes ago, consistent with the authentication handoff on restricted surfaces. The private-link validation cookie contains a digest of the link credential and stays scoped to the first-party receipt endpoint. Vendor parameters contain the approved opaque story reference.
+
+`story_share_qualified_open` requires an authorized chapter or premium story spread to be visible for at least 10 seconds, with a reader scroll following user input, an explicit chapter navigation, or a premium page turn into story pages. Background time, synopsis and covers do not count. A private read requires a signed-in non-owner and current link authorization. The existing receipt/story and account/story uniqueness constraints still handle repeat reading. Growth event production uses `GROWTH_MEASUREMENT_V2_ENABLED`.
+
+An accepted qualified read can supply 30 days of first-party share assistance, including when a usable GA session is unavailable. The receipt fields and original reading timestamp are updated together with the qualified read. A duplicate read leaves the original window in place. Paid acquisition and campaign attribution remain independent. The privacy pause stops both the new events and assistance capture. Withdrawal suppresses pending delivery and removes the associated receipt evidence. A subsequent grant does not replay the earlier URL.
+
 ## Release evidence
 
 ### 2026-12-13 isolated validation (UTC)

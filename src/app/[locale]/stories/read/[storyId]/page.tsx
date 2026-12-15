@@ -322,6 +322,7 @@ function StoryCover({ storyId }: { storyId: string }) {
         editingPremium={editingPremiumBook}
         onPremiumEditionChanged={refreshPremiumBook}
         premiumBook={premiumBook}
+        premiumShareStoryId={storyId}
         currentChapter={0} // 0 = first page
       />
 

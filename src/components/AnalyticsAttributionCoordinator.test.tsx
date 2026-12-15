@@ -77,6 +77,25 @@ describe('AnalyticsAttributionCoordinator', () => {
     expect(JSON.stringify(payload)).not.toContain('private-sentinel');
   });
 
+  it('never passes a private reader token or campaign details to attribution', async () => {
+    mockPathname = '/en-US/s/private-token';
+    window.history.replaceState(
+      null,
+      '',
+      `${mockPathname}?utm_source=copy_link&utm_medium=referral&utm_campaign=story_share&utm_id=a1b2c3d4e5f6&utm_content=private_view`,
+    );
+    setConsent(true);
+    render(<AnalyticsAttributionCoordinator />);
+    await waitFor(() =>
+      expect(mockCapture).toHaveBeenCalledWith({
+        analyticsContext: undefined,
+        landingPath: '/en-US/s/:token',
+        campaign: { utm_campaign: 'story_share' },
+      }),
+    );
+    expect(JSON.stringify(mockCapture.mock.calls)).not.toContain('private-token');
+  });
+
   it('clears cached identity and optional receipt state on revocation', async () => {
     setConsent(true);
     render(<AnalyticsAttributionCoordinator />);

@@ -7,9 +7,21 @@ import {
 export const AUTH_RETURN_PARAM = 'redirect';
 export const LEGACY_AUTH_RETURN_PARAM = 'redirectUrl';
 export const SIGNUP_HANDOFF_PARAM = 'signup_ref';
+export const AUTH_ENTRY_PARAM = 'auth_ref';
 
 export function getSignupHandoffParam(value: string | null | undefined): string | undefined {
   return value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value) ? value : undefined;
+}
+
+export function withAuthReference(
+  path: string,
+  key: typeof SIGNUP_HANDOFF_PARAM | typeof AUTH_ENTRY_PARAM,
+  reference?: string,
+): string {
+  if (!reference) return path;
+  const url = new URL(path, 'https://mythoria.pt');
+  url.searchParams.set(key, reference);
+  return url.pathname + url.search + url.hash;
 }
 
 type SearchParamsReader = { get(name: string): string | null };
@@ -60,6 +72,8 @@ export function buildAuthReturnPath(search: SearchParamsReader, fallback: string
   const requested = readFirst(search, AUTH_RETURN_PARAM, LEGACY_AUTH_RETURN_PARAM);
   const safeReturn = sanitizeInternalReturnPath(requested, fallback);
   const result = new URL(safeReturn, 'https://mythoria.pt');
+  result.searchParams.delete(AUTH_ENTRY_PARAM);
+  result.searchParams.delete(SIGNUP_HANDOFF_PARAM);
 
   const landingPath = sanitizeInternalReturnPath(
     readFirst(search, 'landing_path', 'landingPath'),

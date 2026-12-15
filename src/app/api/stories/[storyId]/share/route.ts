@@ -1,44 +1,123 @@
 import { readAnalyticsConsentCookie } from '@/lib/analytics/consent-server';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { db } from '@/db';
-import { stories, shareLinks, storyCollaborators, authors } from '@/db/schema';
+import { analyticsOutbox, stories, shareLinks, storyCollaborators, authors } from '@/db/schema';
 import { eq, and, or, gt } from 'drizzle-orm';
 import { routing, isValidLocale } from '@/i18n/routing';
 import { authorService, PublicStoryValidationError, storyService } from '@/db/services';
 import { analyticsReference } from '@/lib/analytics/reference';
-import { cookiesFromHeaders, resolveAdContextSafely } from '@/lib/openai-ads/context';
-import { conversions, type OpenAiConversion } from '@/lib/openai-ads/events';
-import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
+import { cookiesFromHeaders } from '@/lib/openai-ads/context';
+import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+import {
+  STORY_SHARE_METHODS,
+  STORY_SHARE_SCOPES,
+  storyShareEventParams,
+} from '@/lib/analytics/story-share';
+import {
+  activeReceipt,
+  growthOutboxContext,
+  hasRecentGrowthGaSession,
+  requestAnalyticsReceipt,
+} from '@/lib/growth/measurement-server';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { z } from 'zod';
 
 const shareSettingsHeaders = { 'Cache-Control': 'private, no-store' };
 const uuid = z.uuid();
 
-/** Enqueues the OpenAI Ads `story_shared` conversion; never throws. */
-async function enqueueStoryShared(
-  request: Request,
-  authorId: string,
-  conversion: OpenAiConversion,
-): Promise<void> {
-  await enqueueAdConversion(db, {
-    conversion,
-    authorId,
-    adContext: await resolveAdContextSafely({
-      headers: request.headers,
-      cookies: cookiesFromHeaders(request.headers),
-      authorId,
-    }),
+const actionInput = z.object({
+  actionId: uuid,
+  method: z.enum(STORY_SHARE_METHODS),
+  scope: z.enum(STORY_SHARE_SCOPES),
+});
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ storyId: string }> },
+) {
+  const noContent = () => new NextResponse(null, { status: 204 });
+  const receiptId = requestAnalyticsReceipt(request);
+  if (!receiptId || request.headers.get('sec-fetch-site') === 'cross-site') return noContent();
+  const { storyId } = await context.params;
+  const parsed = actionInput.safeParse(await request.json().catch(() => null));
+  if (!uuid.safeParse(storyId).success || !parsed.success) return noContent();
+  const { actionId, method, scope } = parsed.data;
+  const { userId } = await auth();
+  const author = userId ? await authorService.getAuthorByClerkId(userId) : undefined;
+  if (!author) return noContent();
+  const authorId = author.authorId;
+  const [story] = await db
+    .select({ authorId: stories.authorId, features: stories.features })
+    .from(stories)
+    .leftJoin(storyCollaborators, eq(storyCollaborators.storyId, stories.storyId))
+    .where(
+      and(
+        eq(stories.storyId, storyId),
+        scope === 'public' ? eq(stories.isPublic, true) : undefined,
+        or(
+          eq(stories.authorId, authorId),
+          and(eq(storyCollaborators.userId, authorId), eq(storyCollaborators.role, 'editor')),
+        ),
+      ),
+    )
+    .limit(1);
+  if (
+    !story ||
+    (hasPremiumBookMarker(story.features) &&
+      (story.authorId !== authorId || scope === 'private_edit'))
+  )
+    return noContent();
+  if (scope !== 'public') {
+    const [activeLink] = await db
+      .select({ id: shareLinks.id })
+      .from(shareLinks)
+      .where(
+        and(
+          eq(shareLinks.storyId, storyId),
+          eq(shareLinks.accessLevel, scope === 'private_edit' ? 'edit' : 'view'),
+          eq(shareLinks.revoked, false),
+          gt(shareLinks.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    if (!activeLink) return noContent();
+  }
+  await db.transaction(async (tx) => {
+    const receipt = await activeReceipt(tx, receiptId);
+    const occurredAt = new Date();
+    if (
+      !receipt ||
+      (receipt.authorId && receipt.authorId !== authorId) ||
+      !hasRecentGrowthGaSession(receipt, occurredAt)
+    )
+      return;
+    const itemId = analyticsReference(storyId);
+    await tx
+      .insert(analyticsOutbox)
+      .values({
+        ...growthOutboxContext(receipt),
+        authorId,
+        occurredAt,
+        eventName: 'share',
+        dedupeKey: `growth:share_action:${actionId}`,
+        params: {
+          method,
+          content_type: 'story',
+          item_id: itemId,
+          ...storyShareEventParams({ itemId, method, scope }),
+        },
+      })
+      .onConflictDoNothing();
   });
+  return noContent();
 }
 
 // Helper function to get locale and translations
 function shareAnalyticsReference(request: Request, storyId: string) {
-  return readAnalyticsConsentCookie(
-    cookiesFromHeaders(request.headers).get(CONSENT_COOKIE_NAME)?.value,
-  )
+  return !analyticsPrivacyPaused() &&
+    readAnalyticsConsentCookie(cookiesFromHeaders(request.headers).get(CONSENT_COOKIE_NAME)?.value)
     ? { storyRef: analyticsReference(storyId) }
     : {};
 }
@@ -86,35 +165,26 @@ async function getTranslations(request: Request) {
 }
 
 export async function POST(request: Request, context: { params: Promise<{ storyId: string }> }) {
-  console.log('[Share API] POST request received');
   try {
     const { userId } = await auth();
     const { t } = await getTranslations(request);
-    console.log('[Share API] User ID:', userId);
     if (!userId) {
-      console.log('[Share API] No user ID, returning 401');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const { storyId } = await context.params;
-    console.log('[Share API] Story ID:', storyId);
-    console.log('[Share API] Context params:', context.params);
 
     // Validate storyId
     if (!storyId || storyId === 'undefined') {
-      console.log('[Share API] Invalid story ID');
       return NextResponse.json({ error: 'Invalid story ID' }, { status: 400 });
     }
 
     const body = await request.json();
-    console.log('[Share API] Request body:', body);
-    const { allowEdit, makePublic, expiresInDays = 30 } = body; // Check if user owns the story or is a collaborator with edit permissions
-    console.log('[Share API] Checking story ownership...');
+    const { allowEdit, makePublic, expiresInDays = 30 } = body;
 
     // Get the current user's author record
     const author = await authorService.getAuthorByClerkId(userId);
     if (!author) {
-      console.log('[Share API] Author not found');
       return NextResponse.json({ error: 'Author not found' }, { status: 404 });
     }
 
@@ -147,7 +217,6 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
       .limit(1);
 
     if (!story.length) {
-      console.log('[Share API] Story not found or access denied');
       return NextResponse.json({ error: 'Story not found or access denied' }, { status: 404 });
     }
 
@@ -168,17 +237,12 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
         return NextResponse.json({ error: 'Story not found or access denied' }, { status: 404 });
       }
 
-      // One stable id per story: repeated public toggles deduplicate.
-      const adConversion = conversions.storyShared(`${storyId}_public`, 'public');
-      await enqueueStoryShared(request, author.authorId, adConversion);
-
       return NextResponse.json({
         success: true,
         linkType: 'public',
         url: `/p/${published.slug}`,
         ...shareAnalyticsReference(request, storyId),
         message: t('sharing.publicAccessible'),
-        adEventId: adConversion.eventId,
       });
     }
 
@@ -215,12 +279,6 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
 
     const shareToken = shareLink[0].id;
     const shareUrl = allowEdit ? `/s/${shareToken}/edit` : `/s/${shareToken}`;
-    // The share link id is a bearer token: only its opaque reference may reach OpenAI.
-    const adConversion = conversions.storyShared(
-      analyticsReference(shareToken),
-      allowEdit ? 'private_edit' : 'private_view',
-    );
-    await enqueueStoryShared(request, author.authorId, adConversion);
     return NextResponse.json({
       success: true,
       linkType: 'private',
@@ -230,7 +288,6 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
       accessLevel,
       expiresAt: expiresAt.toISOString(),
       message: `Private ${accessLevel} link created`,
-      adEventId: adConversion.eventId,
     });
   } catch (error) {
     if (error instanceof PublicStoryValidationError) {
@@ -239,7 +296,9 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
         { status: 422 },
       );
     }
-    console.error('Error creating share link:', error);
+    console.error('Error creating share link', {
+      errorType: error instanceof Error ? error.name : 'UnknownError',
+    });
     return NextResponse.json({ error: 'Failed to create share link' }, { status: 500 });
   }
 }
@@ -334,7 +393,9 @@ export async function GET(request: Request, context: { params: Promise<{ storyId
       { headers: shareSettingsHeaders },
     );
   } catch (error) {
-    console.error('Error fetching share links:', error);
+    console.error('Error fetching share links', {
+      errorType: error instanceof Error ? error.name : 'UnknownError',
+    });
     return NextResponse.json({ error: 'Failed to fetch share links' }, { status: 500 });
   }
 }

@@ -9,7 +9,7 @@ import {
   stories,
 } from '@/db/schema';
 import { readAnalyticsConsentCookie } from '@/lib/analytics/consent-server';
-import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+import { analyticsPrivacyPaused, isGaClientId } from '@/lib/analytics/destinations';
 import type { ReferralTransaction } from '@/db/services/referrals';
 import type { NextRequest } from 'next/server';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
@@ -27,7 +27,11 @@ export function requestAnalyticsReceipt(request: NextRequest): string | undefine
   if (value && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)) return value;
 }
 
-export async function activeReceipt(tx: ReferralTransaction, receiptId: string) {
+export async function activeReceipt(
+  tx: ReferralTransaction,
+  receiptId: string,
+  lock: 'share' | 'update' = 'share',
+) {
   const [receipt] = await tx
     .select()
     .from(analyticsAttributions)
@@ -38,7 +42,7 @@ export async function activeReceipt(tx: ReferralTransaction, receiptId: string) 
         gt(analyticsAttributions.expiresAt, new Date()),
       ),
     )
-    .for('share');
+    .for(lock);
   return receipt;
 }
 
@@ -50,6 +54,15 @@ export function growthOutboxContext(receipt: typeof analyticsAttributions.$infer
     consent: receipt.consent,
     engagementTimeMsec: receipt.engagementTimeMsec,
   };
+}
+
+export function hasRecentGrowthGaSession(
+  receipt: Pick<typeof analyticsAttributions.$inferSelect, 'clientId' | 'sessionId'>,
+  at: Date,
+): boolean {
+  if (!isGaClientId(receipt.clientId) || !receipt.sessionId) return false;
+  const age = at.getTime() - receipt.sessionId * 1_000;
+  return age >= 0 && age < 30 * 60_000;
 }
 
 export async function saveCreationObservation(

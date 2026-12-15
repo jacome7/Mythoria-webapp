@@ -158,7 +158,7 @@ export default function PublicChapterPage() {
 
   return (
     <div className="min-h-screen bg-base-100">
-      <QualifiedShareOpen publicSlug={slug} />
+      <QualifiedShareOpen publicSlug={slug} reader={{ chapter: chapterNumber }} />
       {/* Header */}
       <div className="bg-base-200 border-b border-base-300 p-4 print:hidden">
         <div className="max-w-6xl mx-auto">

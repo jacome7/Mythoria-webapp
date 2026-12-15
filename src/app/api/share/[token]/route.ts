@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
 import { readAnalyticsConsentCookie } from '@/lib/analytics/consent-server';
 import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
+import { readerLinkCookie, readerLinkReference } from '@/lib/analytics/story-share-link';
 import { cookiesFromHeaders } from '@/lib/openai-ads/context';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { db } from '@/db';
@@ -20,7 +21,9 @@ function withQualifiedReaderLink(
   response: NextResponse,
   request: Request,
   token: string,
+  storyId: string,
   eligible: boolean,
+  maxAge = 30 * 60,
 ) {
   if (
     eligible &&
@@ -28,8 +31,8 @@ function withQualifiedReaderLink(
     new URL(request.url).searchParams.get('utm_campaign') === 'story_share' &&
     readAnalyticsConsentCookie(cookiesFromHeaders(request.headers).get(CONSENT_COOKIE_NAME)?.value)
   ) {
-    response.cookies.set('mythoria_reader_link', token, {
-      maxAge: 120,
+    response.cookies.set(readerLinkCookie, readerLinkReference(storyId, token), {
+      maxAge,
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
@@ -89,13 +92,13 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
         { status: 410 },
       );
     }
-    if (isPremiumBook && link.storyStatus !== 'published') {
+    if (!link.story || (isPremiumBook && link.storyStatus !== 'published')) {
       return NextResponse.json({ error: 'Story not found' }, { status: 404 });
     }
 
     // For edit and view links, authentication is required
     if ((link.accessLevel === 'edit' || link.accessLevel === 'view') && !userId) {
-      return NextResponse.json(
+      const response = NextResponse.json(
         {
           success: false,
           requiresAuth: true,
@@ -109,7 +112,15 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
           },
           accessLevel: link.accessLevel,
         },
-        { status: 401 },
+        { status: 401, headers: { 'Cache-Control': 'private, no-store' } },
+      );
+      return withQualifiedReaderLink(
+        response,
+        request,
+        token,
+        link.storyId,
+        !isPremiumBook || link.accessLevel === 'view',
+        120,
       );
     }
 
@@ -134,6 +145,7 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
         response,
         request,
         token,
+        link.storyId,
         Boolean(userId) && link.accessLevel === 'view',
       );
     }
@@ -151,8 +163,6 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
 
       if (!existingAuthor.length) {
         // User doesn't exist in authors table, create them or update existing with new clerkUserId
-        console.log('Creating/updating author for user accessing shared link:', userId);
-
         try {
           // Get user details from Clerk
           const clerkUser = await currentUser();
@@ -181,9 +191,10 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
           });
 
           currentAuthorId = author.authorId;
-          console.log('Successfully created/updated author:', author.authorId);
         } catch (error) {
-          console.error('Failed to create/update author for shared link access:', error);
+          console.error('Failed to create or update author for shared link access', {
+            errorType: error instanceof Error ? error.name : 'UnknownError',
+          });
           return NextResponse.json({ error: 'Failed to create user account' }, { status: 500 });
         }
       } else {
@@ -212,16 +223,27 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
     }
 
     // Use the canonical read route so downstream code doesn't mis-route.
-    const response = NextResponse.json({
-      success: true,
-      story: link.story,
-      author: link.author,
-      accessLevel: link.accessLevel,
-      redirectUrl: `/stories/read/${link.storyId}${link.accessLevel === 'edit' ? '?mode=edit' : ''}`,
-    });
-    return withQualifiedReaderLink(response, request, token, Boolean(currentAuthorId));
+    const response = NextResponse.json(
+      {
+        success: true,
+        story: link.story,
+        author: link.author,
+        accessLevel: link.accessLevel,
+        redirectUrl: `/stories/read/${link.storyId}${link.accessLevel === 'edit' ? '?mode=edit' : ''}`,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    );
+    return withQualifiedReaderLink(
+      response,
+      request,
+      token,
+      link.storyId,
+      Boolean(currentAuthorId),
+    );
   } catch (error) {
-    console.error('Error accessing shared story:', error);
+    console.error('Error accessing shared story', {
+      errorType: error instanceof Error ? error.name : 'UnknownError',
+    });
     return NextResponse.json({ error: 'Failed to access shared story' }, { status: 500 });
   }
 }

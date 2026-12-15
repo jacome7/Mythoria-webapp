@@ -1,32 +1,72 @@
 'use client';
 
 import { useUser } from '@clerk/nextjs';
-import { useEffect, useRef } from 'react';
-import { trackAuth } from '../lib/analytics';
+import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
+import { AUTH_ENTRY_PARAM, getSignupHandoffParam, SIGNUP_HANDOFF_PARAM } from '@/lib/auth-return';
+import { ANALYTICS_URL_CLEANED_EVENT } from '@/lib/analytics/destinations';
+import { hasPendingAnalyticsWithdrawal } from '@/lib/analytics/receipt-client';
+import { getStoredConsent } from '@/lib/consent';
 
-/** The first loaded Clerk state establishes a baseline for consented login diagnostics. */
 export function useAuthTracking() {
-  const { isLoaded, isSignedIn, user } = useUser();
-  const wasSignedIn = useRef<boolean | undefined>(undefined);
-  const method = normalizeAuthMethod(user?.externalAccounts?.[0]?.provider);
+  const { isLoaded, isSignedIn } = useUser();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (!isLoaded) return;
-    const signedIn = Boolean(isSignedIn);
-    if (wasSignedIn.current === false && signedIn) trackAuth.login({ method });
-    wasSignedIn.current = signedIn;
-  }, [isLoaded, isSignedIn, method]);
+    if (!isLoaded || !isSignedIn || /\/(?:sign-in|sign-up)(?:\/|$)/.test(pathname)) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(AUTH_ENTRY_PARAM)) return;
+    const reference = getSignupHandoffParam(url.searchParams.get(AUTH_ENTRY_PARAM));
+    const grant = getStoredConsent();
+    let active = true;
 
-  return { isSignedIn, user, isLoaded };
-}
+    const finish = async () => {
+      if (
+        reference &&
+        !url.searchParams.has(SIGNUP_HANDOFF_PARAM) &&
+        grant?.state.analytics_storage === 'granted'
+      ) {
+        for (const delay of [0, 250, 500, 1000]) {
+          if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
+          if (
+            !active ||
+            getStoredConsent()?.timestamp !== grant.timestamp ||
+            hasPendingAnalyticsWithdrawal('analytics')
+          )
+            break;
+          try {
+            const response = await fetch('/api/analytics/attribution/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ reference }),
+              keepalive: true,
+              signal: AbortSignal.timeout(1500),
+            });
+            if (response.status !== 401 && response.status < 500) break;
+          } catch {
+            // A short retry covers Clerk hydration and transient response failures.
+          }
+        }
+      }
+      if (!active) return;
+      const current = new URL(window.location.href);
+      if (
+        current.pathname !== url.pathname ||
+        current.searchParams.get(AUTH_ENTRY_PARAM) !== url.searchParams.get(AUTH_ENTRY_PARAM)
+      )
+        return;
+      current.searchParams.delete(AUTH_ENTRY_PARAM);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        current.pathname + current.search + current.hash,
+      );
+      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+    };
 
-export function normalizeAuthMethod(provider?: string | null): string {
-  if (!provider) return 'email';
-  const method = provider
-    .toLowerCase()
-    .replace(/^oauth_?/, '')
-    .replace(/^saml_?/, '');
-  return ['apple', 'facebook', 'github', 'google', 'microsoft'].includes(method)
-    ? method
-    : 'social';
+    void finish();
+    return () => {
+      active = false;
+    };
+  }, [isLoaded, isSignedIn, pathname]);
 }

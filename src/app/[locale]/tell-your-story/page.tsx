@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import ClientAuthWrapper from '../../../components/ClientAuthWrapper';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect } from 'react';
@@ -43,18 +43,18 @@ export default function TellYourStoryPage() {
             <h1 className="text-4xl font-bold">{tTellYourStoryPage('signedOut.title')}</h1>
             <p className="text-lg text-gray-600">{tTellYourStoryPage('signedOut.subtitle')}</p>
             <div className="space-x-4">
-              <Link
+              <RegistrationLink
                 href={buildAuthEntryPath(locale, 'sign-up', returnPath)}
                 className="btn btn-primary"
               >
                 {tTellYourStoryPage('signedOut.getStarted')}
-              </Link>
-              <Link
+              </RegistrationLink>
+              <SignInLink
                 href={buildAuthEntryPath(locale, 'sign-in', returnPath)}
                 className="btn btn-outline"
               >
                 {tAuth('signIn')}
-              </Link>
+              </SignInLink>
             </div>
           </div>
         }

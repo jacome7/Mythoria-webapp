@@ -1,0 +1,1 @@
+ALTER TABLE "story_generation_requests" ADD COLUMN "story_ads_evidence" jsonb;

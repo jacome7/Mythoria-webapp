@@ -26,7 +26,7 @@ jest.mock('./capi', () => ({
 
 jest.mock('./receipt', () => ({
   sendWithReceipts: async (items: { event: unknown }[]) => ({
-    blocked: new Set(),
+    blocked: new Map(),
     result: await sendOpenAiEventsMock(items.map((i) => i.event)),
   }),
 }));
@@ -264,47 +264,96 @@ describe('fanOutAdConversions', () => {
     jest.spyOn(console, 'info').mockImplementation(() => undefined);
   });
 
-  afterEach(() => jest.restoreAllMocks());
-
-  it('builds story_generated from completed runs and copies the lead context', async () => {
-    const occurredAt = new Date(Date.now() - HOUR);
-    queueSelects(
-      [
-        {
-          outboxId: 'src-1',
-          dedupeKey: 'story_generation_completed:run-1',
-          authorId: 'author-1',
-          occurredAt,
-        },
-        {
-          outboxId: 'src-2',
-          dedupeKey: 'story_generation_completed:run-2',
-          authorId: 'author-2',
-          occurredAt,
-        },
-      ],
-      [{ eventId: 'story_run-1', adContext: grantedContext }],
-    );
-    const values = mockInsert();
-
-    await expect(fanOutAdConversions()).resolves.toEqual({ created: 2 });
-
-    expect(values[0]).toMatchObject({
-      eventId: 'story_generated_run-1',
-      customEventName: 'story_generated',
-      dedupeName: 'story_generated',
-      authorId: 'author-1',
-      sourceOutboxId: 'src-1',
-      occurredAt,
-      adContext: grantedContext,
-      data: conversions.storyGenerated('run-1').data,
-    });
-    expect(values[1]).toMatchObject({
-      eventId: 'story_generated_run-2',
-      sourceOutboxId: 'src-2',
-      adContext: null,
-    });
+  afterEach(() => {
+    selectMock.mockReset();
+    jest.restoreAllMocks();
   });
+
+  function completedRun() {
+    const capturedAt = new Date(Date.now() - HOUR).toISOString();
+    const expiresAt = new Date(Date.now() + HOUR).toISOString();
+    const consent = { analyticsStorage: 'granted', adUserData: 'granted' };
+    return {
+      outboxId: 'src-1',
+      runId: 'run-1',
+      dedupeKey: 'story_generation_completed:run-1',
+      authorId: 'author-1',
+      occurredAt: new Date(Date.now() - MINUTE),
+      consent,
+      matchingSource: true,
+      requestEvidence: {
+        receiptId: 'original-receipt',
+        capturedAt,
+        expiresAt,
+        consentVersion: 3,
+        consentChoiceAt: capturedAt,
+        opprefHash: sha256HexNode('oppref-123'),
+        opprefExpiresAt: expiresAt,
+      },
+      receipt: {
+        consent,
+        consentVersion: 3,
+        consentChoiceAt: new Date(capturedAt),
+        expiresAt: new Date(expiresAt),
+        revokedAt: null,
+        advertisingRevokedAt: null,
+      },
+    };
+  }
+
+  it.each([null, grantedContext])(
+    'uses run evidence independently of lead cleanup (%p)',
+    async (leadContext) => {
+      const source = completedRun();
+      queueSelects([source], [{ eventId: 'story_run-1', adContext: leadContext }]);
+      const values = mockInsert();
+      mockUpdates([]);
+
+      await expect(fanOutAdConversions()).resolves.toEqual({ created: 1 });
+
+      expect(selectMock).toHaveBeenCalledTimes(1);
+      expect(values[0]).toMatchObject({
+        eventId: 'story_generated_run-1',
+        customEventName: 'story_generated',
+        dedupeName: 'story_generated',
+        sourceOutboxId: 'src-1',
+        occurredAt: source.occurredAt,
+        adContext: { adConsent: 'granted', storyEvidence: source.requestEvidence },
+      });
+      expect(values[0].adContext).not.toHaveProperty('oppref');
+      expect(values[0].adContext).not.toHaveProperty('ipAddress');
+      expect(values[0].adContext).not.toHaveProperty('obref');
+      expect(values[0].adContext).not.toHaveProperty('userAgent');
+    },
+  );
+
+  it.each(['missing', 'denied', 'revoked', 'expired'] as const)(
+    'records %s evidence once without granting delivery',
+    async (reason) => {
+      const source = completedRun();
+      const changes = {
+        missing: { requestEvidence: null },
+        denied: { requestEvidence: null, consent: { ...source.consent, adUserData: 'denied' } },
+        revoked: { receipt: { ...source.receipt, advertisingRevokedAt: new Date() } },
+        expired: {
+          requestEvidence: {
+            ...source.requestEvidence,
+            expiresAt: source.occurredAt.toISOString(),
+          },
+        },
+      };
+      queueSelects([{ ...source, ...changes[reason] }]);
+      const values = mockInsert();
+      mockUpdates([]);
+
+      await expect(fanOutAdConversions()).resolves.toEqual({ created: 1 });
+      expect(values[0]).toMatchObject({
+        skippedAt: expect.any(Date),
+        lastError: `story_ad_evidence_${reason}`,
+        adContext: null,
+      });
+    },
+  );
 
   it('does nothing when there are no unfanned completions', async () => {
     queueSelects([]);
@@ -514,9 +563,15 @@ describe('deliverAdConversions', () => {
     );
   });
 
-  it('defers a recent event without context until an attribution can be found', async () => {
-    const row = outboxRow({ adContext: null, occurredAt: new Date(Date.now() - 10 * MINUTE) });
-    queueSelects([row]);
+  it('defers a recent signup while its handoff may still be consumed', async () => {
+    const row = outboxRow({
+      eventId: 'signup_user_abc',
+      eventType: 'registration_completed',
+      dedupeName: 'registration_completed',
+      adContext: null,
+      occurredAt: new Date(Date.now() - 10 * MINUTE),
+    });
+    queueSelects([row], []);
     const sets = mockUpdates([row]);
     const before = Date.now();
 
@@ -552,7 +607,7 @@ describe('deliverAdConversions', () => {
     const row = outboxRow({ adContext: null });
     queueSelects([row]);
     mockUpdates([row]);
-    await expect(deliverAdConversions()).resolves.toMatchObject({ delivered: 0, deferred: 1 });
+    await expect(deliverAdConversions()).resolves.toMatchObject({ delivered: 0, skipped: 1 });
     expect(sendOpenAiEventsMock).not.toHaveBeenCalled();
   });
   it('does not queue unsupported advertising conversions', async () => {

@@ -13,6 +13,7 @@ import PremiumBookPageTurn, {
   type PageTurnDirection,
 } from './PremiumBookPageTurn';
 import PremiumBookEditingControls from './PremiumBookEditingControls';
+import QualifiedShareOpen from './QualifiedShareOpen';
 import './PremiumTypeset.css';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -50,11 +51,15 @@ export default function PremiumBookReader({
   editableStoryId,
   isEditing = false,
   onEditionChanged,
+  shareStoryId,
+  sharePublicSlug,
 }: {
   book: PremiumBookReaderData;
   editableStoryId?: string;
   isEditing?: boolean;
   onEditionChanged?: () => Promise<void>;
+  shareStoryId?: string;
+  sharePublicSlug?: string;
 }) {
   const t = useTranslations('PremiumBook');
   const facing = useSyncExternalStore(
@@ -72,6 +77,9 @@ export default function PremiumBookReader({
   const firstVisible = visible[0];
   const lastVisible = visible[visible.length - 1];
   const cover = page === 0 ? book.front : page === lastPage ? book.back : undefined;
+  const isStorySpread = visible.some((number) =>
+    ['opener', 'spread', 'ending'].includes(book.pages[number - 1]?.kind),
+  );
   const coverLabel = page === 0 ? t('frontCover') : t('backCover');
   const brandedCover = book.generationDesignVersion === 1;
   const coverLogo =
@@ -126,6 +134,14 @@ export default function PremiumBookReader({
 
   return (
     <section className="py-6" aria-label={t('readerLabel')} tabIndex={0} onKeyDown={handleKeyDown}>
+      {isStorySpread && !isEditing && (shareStoryId || sharePublicSlug) && (
+        <QualifiedShareOpen
+          storyId={shareStoryId}
+          publicSlug={sharePublicSlug}
+          reader={{ premium: true }}
+          arrival={false}
+        />
+      )}
       <h1
         className={
           coverTitleVisible ? 'sr-only' : 'mb-5 px-3 text-center text-2xl font-semibold sm:px-6'

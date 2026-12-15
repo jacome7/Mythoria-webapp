@@ -1,7 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mockClerkSignUp = jest.fn();
 let mockSearch = new URLSearchParams();
+const mockStartRegistration = jest.fn();
+
+jest.mock('@/lib/analytics/auth-entry-client', () => ({
+  startRegistration: (reference: string) => mockStartRegistration(reference),
+}));
 
 jest.mock('@clerk/nextjs', () => ({
   SignUp: (props: Record<string, unknown>) => {
@@ -43,6 +48,7 @@ const translations = {
 beforeEach(() => {
   mockSearch = new URLSearchParams();
   mockClerkSignUp.mockClear();
+  mockStartRegistration.mockReset();
 });
 
 it('carries only the opaque signup reference to the successful Clerk return', () => {
@@ -73,4 +79,20 @@ it('localizes a required checkbox and clears the error after selection', () => {
   expect(check.validationMessage).toBe(translations.requiredChoice);
   fireEvent.click(check);
   expect(check.checkValidity()).toBe(true);
+});
+
+it('redeems a deliberate switch from Clerk with the original continuation', async () => {
+  const reference = '00000000-0000-4000-8000-000000000001';
+  mockSearch = new URLSearchParams({ auth_ref: reference, redirect: '/pt-PT/my-stories' });
+  mockStartRegistration.mockResolvedValue(reference);
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+
+  await waitFor(() => expect(mockClerkSignUp).toHaveBeenCalled());
+  expect(mockStartRegistration).toHaveBeenCalledTimes(1);
+  expect(mockStartRegistration).toHaveBeenCalledWith(reference);
+  const props = mockClerkSignUp.mock.calls.at(-1)![0];
+  const destination = new URL(props.forceRedirectUrl, 'https://mythoria.pt');
+  expect(destination.pathname).toBe('/pt-PT/my-stories');
+  expect(destination.searchParams.get('signup_ref')).toBe(reference);
+  expect(destination.searchParams.has('auth_ref')).toBe(false);
 });

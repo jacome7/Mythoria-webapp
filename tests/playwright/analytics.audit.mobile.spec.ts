@@ -162,6 +162,20 @@ test('inspects actual Google requests on the isolated audit stream', async ({
       ((url.hostname === 'www.googletagmanager.com' &&
         ['/gtag/js', '/gtag/destination'].includes(url.pathname)) ||
         (/(^|\.)google-analytics\.com$/.test(url.hostname) && url.pathname === '/g/collect'));
+    if (!allowed) {
+      const decoded = decodeLayers(payload);
+      console.warn('Blocked audit request', {
+        destination: url.hostname,
+        endpoint: ['/gtag/js', '/gtag/destination', '/g/collect'].includes(url.pathname)
+          ? url.pathname
+          : 'other',
+        production: decoded.includes(productionMeasurementId),
+        expectedStream: stream === measurementId,
+        privateSentinel: Object.values(sentinels).some((value) => decoded.includes(value)),
+        framePath: decoded.includes('/api/analytics/frame'),
+        authReference: /auth_ref|signup_ref|redirect_url/.test(decoded),
+      });
+    }
     collected.push({ url: request.url(), payload, allowed });
     if (allowed) await route.continue();
     else await route.abort();
@@ -386,6 +400,28 @@ test('inspects actual Google requests on the isolated audit stream', async ({
           { timeout: 10000 },
         )
         .toBe(true);
+
+      // A login entry prepares context without claiming registration intent.
+      await page.locator('a[href="/en-US/sign-in"]:visible').first().click();
+      await expect(page).toHaveURL(/\/en-US\/sign-in\?.*auth_ref=/);
+      const reference = new URL(page.url()).searchParams.get('auth_ref');
+      const startCount = async () =>
+        (
+          await db.query(
+            'SELECT 1 FROM analytics_outbox WHERE dedupe_key=$1 AND client_id=$2 AND session_id=$3',
+            ['sign_up_started:' + reference, visitor.client, visitor.session],
+          )
+        ).rowCount;
+      expect(await startCount()).toBe(0);
+      await page.locator('a[href^="/en-US/sign-up?"]:visible').first().click();
+      await expect(page).toHaveURL(/\/en-US\/sign-up\?/);
+      await expect.poll(startCount).toBe(1);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#mythoria-audit-google-tag')).toHaveCount(0);
+      expect(await startCount()).toBe(1);
+      expect(collected.some(({ payload }) => decodeLayers(payload).includes(reference!))).toBe(
+        false,
+      );
     } finally {
       await db.end();
     }

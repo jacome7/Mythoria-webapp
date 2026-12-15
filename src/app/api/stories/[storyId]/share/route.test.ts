@@ -6,11 +6,9 @@ const mockEnqueueAdConversion = jest.fn();
 const mockUpdate = jest.fn(() => mockChain());
 const mockWhere = jest.fn();
 const mockResults: unknown[] = [];
-const mockAdContext = {
-  adConsent: 'denied',
-  sourceUrl: 'https://mythoria.pt',
-  capturedAt: '2026-11-16T00:00:00.000Z',
-};
+const mockRequestAnalyticsReceipt = jest.fn();
+const mockActiveReceipt = jest.fn();
+const mockOutboxValues = jest.fn();
 
 /** Chainable Drizzle stand-in: every builder call returns itself; awaiting yields the next result. */
 function mockChain(): unknown {
@@ -36,7 +34,19 @@ function mockChain(): unknown {
   return proxy;
 }
 
-const mockDb = { select: () => mockChain(), insert: () => mockChain(), update: mockUpdate };
+const mockDb = {
+  select: () => mockChain(),
+  insert: () => mockChain(),
+  update: mockUpdate,
+  transaction: (callback: (tx: object) => unknown) =>
+    callback({
+      insert: () => ({
+        values: (value: unknown) => ({
+          onConflictDoNothing: () => mockOutboxValues(value),
+        }),
+      }),
+    }),
+};
 
 jest.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }));
 jest.mock('@/i18n/routing', () => ({
@@ -58,12 +68,19 @@ jest.mock('@/lib/openai-ads/outbox', () => ({
 }));
 jest.mock('@/lib/openai-ads/context', () => ({
   cookiesFromHeaders: () => ({ get: () => undefined }),
-  resolveAdContextSafely: jest.fn(async () => mockAdContext),
+}));
+jest.mock('@/lib/growth/measurement-server', () => ({
+  requestAnalyticsReceipt: () => mockRequestAnalyticsReceipt(),
+  activeReceipt: () => mockActiveReceipt(),
+  growthOutboxContext: () => ({}),
+  hasRecentGrowthGaSession: jest.requireActual('@/lib/growth/measurement-server')
+    .hasRecentGrowthGaSession,
 }));
 
+import { NextRequest } from 'next/server';
 import { analyticsReference } from '@/lib/analytics/reference';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { DELETE, GET, POST } from './route';
+import { DELETE, GET, PATCH, POST } from './route';
 
 const storyId = '11111111-1111-4111-8111-111111111111';
 const shareLinkId = '22222222-2222-4222-8222-222222222222';
@@ -76,7 +93,7 @@ const request = (body: Record<string, unknown>) =>
   });
 const params = { params: Promise.resolve({ storyId }) };
 
-describe('POST /api/stories/[storyId]/share (OpenAI Ads)', () => {
+describe('sharing analytics', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockResults.length = 0;
@@ -87,44 +104,26 @@ describe('POST /api/stories/[storyId]/share (OpenAI Ads)', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('uses one stable public id so repeated public toggles deduplicate', async () => {
+  it('publishes the story without enqueuing a share', async () => {
     mockResults.push([{ storyId, authorId: 'author-1', isPublic: false }]);
     mockSetPublicVisibility.mockResolvedValue({ slug: 'my-story' });
 
     const response = await POST(request({ makePublic: true }), params);
 
-    expect(await response.json()).toMatchObject({
-      linkType: 'public',
-      adEventId: `share_${storyId}_public`,
-    });
-    expect(mockEnqueueAdConversion).toHaveBeenCalledWith(mockDb, {
-      conversion: expect.objectContaining({
-        customEventName: 'story_shared',
-        eventId: `share_${storyId}_public`,
-        data: expect.objectContaining({
-          contents: [expect.objectContaining({ id: 'story_share_public' })],
-        }),
-      }),
-      authorId: 'author-1',
-      adContext: mockAdContext,
-    });
+    expect(await response.json()).toMatchObject({ linkType: 'public' });
+    expect(mockEnqueueAdConversion).not.toHaveBeenCalled();
+    expect(mockOutboxValues).not.toHaveBeenCalled();
   });
 
-  it('never sends the private share token, only its opaque reference', async () => {
+  it('creates a private link without enqueuing a share', async () => {
     mockResults.push([{ storyId, authorId: 'author-1', isPublic: false }], [{ id: shareLinkId }]);
 
     const response = await POST(request({ allowEdit: true }), params);
     const json = await response.json();
 
-    const expectedId = `share_${analyticsReference(shareLinkId)}`;
-    expect(json).toMatchObject({ token: shareLinkId, adEventId: expectedId });
-    expect(mockEnqueueAdConversion).toHaveBeenCalledWith(
-      mockDb,
-      expect.objectContaining({
-        conversion: expect.objectContaining({ eventId: expectedId }),
-      }),
-    );
-    expect(JSON.stringify(mockEnqueueAdConversion.mock.calls)).not.toContain(shareLinkId);
+    expect(json).toMatchObject({ token: shareLinkId });
+    expect(mockEnqueueAdConversion).not.toHaveBeenCalled();
+    expect(mockOutboxValues).not.toHaveBeenCalled();
   });
 
   it('does not enqueue when a story is made private', async () => {
@@ -134,6 +133,38 @@ describe('POST /api/stories/[storyId]/share (OpenAI Ads)', () => {
 
     expect(await response.json()).toMatchObject({ linkType: 'private', url: '' });
     expect(mockEnqueueAdConversion).not.toHaveBeenCalled();
+  });
+
+  it('enqueues a completed action using an opaque reference and a stable retry key', async () => {
+    mockRequestAnalyticsReceipt.mockReturnValue('receipt');
+    mockActiveReceipt.mockResolvedValue({
+      authorId: 'author-1',
+      clientId: '123.456',
+      sessionId: Math.floor(Date.now() / 1000),
+    });
+    mockResults.push([{ authorId: 'author-1' }], [{ id: shareLinkId }]);
+    const actionId = '33333333-3333-4333-8333-333333333333';
+    const action = new NextRequest(shareSettingsUrl, {
+      method: 'PATCH',
+      body: JSON.stringify({ actionId, method: 'copy_link', scope: 'private_view' }),
+    });
+
+    expect((await PATCH(action, params)).status).toBe(204);
+    expect(mockOutboxValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'share',
+        dedupeKey: `growth:share_action:${actionId}`,
+        params: {
+          method: 'copy_link',
+          content_type: 'story',
+          item_id: analyticsReference(storyId),
+          story_share_method: 'copy_link',
+          story_share_scope: 'private_view',
+          story_share_item_id: analyticsReference(storyId),
+        },
+      }),
+    );
+    expect(JSON.stringify(mockOutboxValues.mock.calls)).not.toContain(shareLinkId);
   });
 });
 

@@ -1,5 +1,7 @@
 'use client';
 
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ArrowLeft, BookOpen, Copy, CreditCard, Edit3, Share2, Volume2 } from 'lucide-react';
@@ -520,12 +522,12 @@ export default function ListenStoryPage() {
             <h1 className="text-4xl font-bold">{tListenStory('accessRestricted')}</h1>
             <p className="text-lg text-gray-600">{tListenStory('needSignInToListen')}</p>
             <div className="space-x-4">
-              <button onClick={() => router.push(`/${locale}/sign-in`)} className="btn btn-primary">
+              <SignInLink href={`/${locale}/sign-in`} className="btn btn-primary">
                 {tActions('signIn')}
-              </button>
-              <button onClick={() => router.push(`/${locale}/sign-up`)} className="btn btn-outline">
+              </SignInLink>
+              <RegistrationLink href={`/${locale}/sign-up`} className="btn btn-outline">
                 {tActions('createAccount')}
-              </button>
+              </RegistrationLink>
             </div>
           </div>
         </div>

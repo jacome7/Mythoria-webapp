@@ -1,24 +1,38 @@
 import { and, eq, gt, or, isNull } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { currentUser } from '@clerk/nextjs/server';
+import { z } from 'zod';
 import { clerkCreationTime } from '@/lib/analytics/signup';
-import { consumeSignupHandoff, signupHandoffCookie } from '@/lib/analytics/signup-handoff';
+import {
+  authEntryCookie,
+  consumeSignupHandoff,
+  signupHandoffCookie,
+} from '@/lib/analytics/signup-handoff';
 import { getSignupHandoffParam } from '@/lib/auth-return';
 import { db } from '@/db';
 import { analyticsAttributions } from '@/db/schema';
 import { getCurrentAuthor } from '@/lib/auth';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
-import { readAnalyticsConsentCookie } from '@/lib/analytics/consent-server';
+import { readAnalyticsConsentCookie, readConsentEvidence } from '@/lib/analytics/consent-server';
 import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
 import { linkGrowthRecipient } from '@/lib/growth/measurement-server';
 
 export const runtime = 'nodejs';
 
+async function linkRecipient(attributionId: string, authorId: string) {
+  await linkGrowthRecipient(attributionId, authorId).catch(() => {
+    console.warn('[Attribution] Recipient measurement unavailable');
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
+    const cookie = request.cookies.get(CONSENT_COOKIE_NAME)?.value;
+    const fetchSite = request.headers.get('sec-fetch-site');
     if (
       analyticsPrivacyPaused() ||
-      !readAnalyticsConsentCookie(request.cookies.get(CONSENT_COOKIE_NAME)?.value)
+      (fetchSite && fetchSite !== 'same-origin') ||
+      !readAnalyticsConsentCookie(cookie)
     ) {
       return NextResponse.json({ linked: false });
     }
@@ -29,9 +43,18 @@ export async function POST(request: NextRequest) {
       { signupReference?: unknown } | undefined;
     if (typeof payload?.signupReference === 'string') {
       const reference = getSignupHandoffParam(payload.signupReference);
-      const secret = reference && request.cookies.get(signupHandoffCookie(reference))?.value;
-      if (!reference || !secret || !/^[A-Za-z0-9_-]{43}$/.test(secret))
+      const secret =
+        reference &&
+        (request.cookies.get(signupHandoffCookie(reference))?.value ||
+          request.cookies.get(authEntryCookie(reference))?.value);
+      const attributionId = z
+        .string()
+        .uuid()
+        .safeParse(request.cookies.get('mythoria_attribution')?.value);
+      if (!reference || !secret || !/^[A-Za-z0-9_-]{43}$/.test(secret) || !attributionId.success)
         return NextResponse.json({ linked: false, reason: 'signup_handoff_missing' });
+      const evidence = readConsentEvidence(cookie);
+      if (!evidence) return NextResponse.json({ linked: false, reason: 'consent_missing' });
       const now = new Date();
       const clerkUser = await currentUser();
       const occurredAt =
@@ -39,6 +62,8 @@ export async function POST(request: NextRequest) {
           ? clerkCreationTime(clerkUser.createdAt, now)
           : undefined;
       const result = await consumeSignupHandoff({
+        ...evidence,
+        attributionId: attributionId.data,
         reference,
         secret,
         authorId: author.authorId,
@@ -46,18 +71,26 @@ export async function POST(request: NextRequest) {
         occurredAt,
         now,
       });
+      if (result === 'linked') await linkRecipient(attributionId.data, author.authorId);
       const response = NextResponse.json({
         linked: result === 'linked',
         ...(result === 'pending' ? { signUpPending: true } : {}),
         ...(result !== 'linked' && result !== 'pending' ? { reason: result } : {}),
       });
       if (result !== 'pending') {
-        response.cookies.set(signupHandoffCookie(reference), '', {
+        const cookieOptions = {
           httpOnly: true,
-          sameSite: 'lax',
+          sameSite: 'lax' as const,
           secure: process.env.NODE_ENV === 'production',
-          path: '/api/analytics/attribution/link',
           maxAge: 0,
+        };
+        response.cookies.set(signupHandoffCookie(reference), '', {
+          ...cookieOptions,
+          path: '/api/analytics/attribution/link',
+        });
+        response.cookies.set(authEntryCookie(reference), '', {
+          ...cookieOptions,
+          path: '/api/analytics/attribution',
         });
       }
       return response;
@@ -84,9 +117,7 @@ export async function POST(request: NextRequest) {
       .returning({ id: analyticsAttributions.attributionId });
     if (!linked) return NextResponse.json({ linked: false });
 
-    await linkGrowthRecipient(attributionId, author.authorId).catch(() => {
-      console.warn('[Attribution] Recipient measurement unavailable');
-    });
+    await linkRecipient(attributionId, author.authorId);
     console.info('[AnalyticsAttributionLink]', { linked: true });
 
     return NextResponse.json({ linked: true });

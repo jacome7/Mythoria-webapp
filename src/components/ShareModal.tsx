@@ -6,12 +6,9 @@ import { useEffect, useId, useState } from 'react';
 import { Check, Copy, Globe, Info, Lock, Mail, Share2, Users, X } from 'lucide-react';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { useLocale, useTranslations } from 'next-intl';
-import { trackEvent } from '@/lib/analytics';
-import { conversions } from '@/lib/openai-ads/events';
-import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
+import { ensureAnalyticsAttributionReceipt } from '@/lib/analytics/receipt-client';
 import {
   buildStoryShareUrl,
-  storyShareEventParams,
   type StoryShareContext,
   type StoryShareMethod,
   type StoryShareScope,
@@ -37,7 +34,6 @@ interface ShareData {
   accessLevel?: 'view' | 'edit';
   expiresAt?: string;
   message: string;
-  adEventId?: string;
 }
 
 interface PrivateShareLink {
@@ -159,13 +155,28 @@ export default function ShareModal({
     const url = getFullUrl(basePath);
     return context ? buildStoryShareUrl(url, context) : url;
   };
-  const recordShare = (context: StoryShareContext) => {
-    trackEvent('share', {
-      method: context.method,
-      content_type: 'story',
-      item_id: context.itemId,
-      ...storyShareEventParams(context),
-    });
+  const recordShare = async (context: StoryShareContext | undefined, grant: number | undefined) => {
+    if (!context || grant === undefined) return;
+    const sameGrant = () => {
+      const consent = getStoredConsent();
+      return consent?.timestamp === grant && consent.state.analytics_storage === 'granted';
+    };
+    try {
+      if (!sameGrant() || !(await ensureAnalyticsAttributionReceipt()) || !sameGrant()) return;
+      await fetch(endpoint, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actionId: crypto.randomUUID(),
+          method: context.method,
+          scope: context.scope,
+        }),
+        keepalive: true,
+        referrerPolicy: 'no-referrer',
+      });
+    } catch {
+      // Analytics availability must not affect the share action.
+    }
   };
 
   const handleCreateShareLink = async () => {
@@ -187,16 +198,6 @@ export default function ShareModal({
       setShareData(data);
       setStoryRef(data.storyRef);
       if (data.token) setSettingsVersion((version) => version + 1);
-      // Only new links and publishing count as a share; making the story private does not.
-      const shareRef =
-        data.linkType === 'public' ? `${storyId}-public` : data.url ? data.token : undefined;
-      const shareScope = scopeForShare(data, false);
-      if (shareRef && shareScope && typeof data.adEventId === 'string' && data.adEventId) {
-        trackOpenAiAdsEvent({
-          ...conversions.storyShared(shareRef, shareScope),
-          eventId: data.adEventId,
-        });
-      }
       onShareSuccess?.(data);
     } catch {
       alert(tCommonShareModal('errors.shareLinkCreationFailed'));
@@ -207,10 +208,11 @@ export default function ShareModal({
 
   const copyToClipboard = async (url: string | undefined) => {
     const context = contextFor('copy_link');
+    const grant = getStoredConsent()?.timestamp;
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      if (context) recordShare(context);
+      void recordShare(context, grant);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2_000);
     } catch {
@@ -221,6 +223,7 @@ export default function ShareModal({
   const handleNativeShare = async () => {
     const url = taggedUrl('native_share');
     const context = contextFor('native_share');
+    const grant = getStoredConsent()?.timestamp;
     if (!url) return;
 
     if (!navigator.share) {
@@ -234,7 +237,7 @@ export default function ShareModal({
         text: tCommonShareModal('shareMessages.checkOut', { storyTitle }),
         url,
       });
-      if (context) recordShare(context);
+      void recordShare(context, grant);
     } catch {
       // Browsers expose cancellation and failure through the same rejection path.
     }
@@ -243,6 +246,7 @@ export default function ShareModal({
   const launchShare = (method: Exclude<StoryShareMethod, 'copy_link' | 'native_share'>) => {
     const url = taggedUrl(method);
     const context = contextFor(method);
+    const grant = getStoredConsent()?.timestamp;
     if (!url) return;
 
     const message = tCommonShareModal('shareMessages.checkOut', { storyTitle });
@@ -254,8 +258,21 @@ export default function ShareModal({
           : `mailto:?subject=${encodeURIComponent(
               tCommonShareModal('shareMessages.emailSubject', { storyTitle }),
             )}&body=${encodeURIComponent(tCommonShareModal('shareMessages.emailBody', { storyTitle, url }))}`;
-    const target = method === 'email' ? '_self' : '_blank';
-    if (window.open(destination, target, 'noopener,noreferrer') && context) recordShare(context);
+    try {
+      if (method === 'email') {
+        // The browser does not report whether a mail application handles the protocol.
+        window.open(destination, '_self', 'noopener,noreferrer');
+      } else {
+        // Asking for noopener in window.open makes its return value null even on success.
+        const popup = window.open('', '_blank');
+        if (!popup) return;
+        popup.opener = null;
+        popup.location.replace(destination);
+      }
+      void recordShare(context, grant);
+    } catch {
+      // The launch failed before the browser could hand off to the share destination.
+    }
   };
 
   const reset = () => {

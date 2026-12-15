@@ -1,6 +1,7 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { Show } from '@clerk/nextjs';
 import dynamic from 'next/dynamic';
@@ -12,7 +13,6 @@ const PrintOrderContent = dynamic(() => import('@/components/print-order/PrintOr
 export default function PrintOrderPage() {
   const params = useParams<{ storyId?: string }>();
   const storyId = (params?.storyId as string | undefined) ?? '';
-  const router = useRouter();
   const locale = useLocale();
   const tAuth = useTranslations('Auth');
 
@@ -28,26 +28,18 @@ export default function PrintOrderPage() {
             <h1 className="text-4xl font-bold">{tAuth('accessRestricted')}</h1>
             <p className="text-lg text-gray-600">{tAuth('needSignIn')}</p>
             <div className="space-x-4">
-              <button
-                onClick={() =>
-                  router.push(
-                    buildAuthEntryPath(locale, 'sign-in', `/${locale}/stories/print/${storyId}`),
-                  )
-                }
+              <SignInLink
+                href={buildAuthEntryPath(locale, 'sign-in', `/${locale}/stories/print/${storyId}`)}
                 className="btn btn-primary"
               >
                 {tAuth('signIn')}
-              </button>
-              <button
-                onClick={() =>
-                  router.push(
-                    buildAuthEntryPath(locale, 'sign-up', `/${locale}/stories/print/${storyId}`),
-                  )
-                }
+              </SignInLink>
+              <RegistrationLink
+                href={buildAuthEntryPath(locale, 'sign-up', `/${locale}/stories/print/${storyId}`)}
                 className="btn btn-outline"
               >
                 {tAuth('createAccount')}
-              </button>
+              </RegistrationLink>
             </div>
           </div>
         </div>

@@ -224,7 +224,7 @@ function StoryChapter({ storyId, chapterNumber }: { storyId: string; chapterNumb
       </div>
 
       {/* Story Reader */}
-      <QualifiedShareOpen storyId={storyId} />
+      <QualifiedShareOpen storyId={storyId} reader={{ chapter: chapterNumber }} />
       <StoryReader
         storyId={storyId}
         story={story}

@@ -15,7 +15,7 @@ import {
 import { authors } from './authors';
 import { stories } from './stories';
 import type { OpenAiEventData } from '@/lib/openai-ads/events';
-import type { AdContext } from '@/lib/openai-ads/types';
+import type { AdContext, StoredStoryAdsEvidence } from '@/lib/openai-ads/types';
 
 export interface AnalyticsConsent {
   analyticsStorage: 'granted';
@@ -144,6 +144,7 @@ export const storyGenerationRequests = pgTable(
     clientId: varchar('client_id', { length: 100 }),
     sessionId: bigint('session_id', { mode: 'number' }),
     consent: jsonb('consent').$type<AnalyticsConsent>(),
+    storyAdsEvidence: jsonb('story_ads_evidence').$type<StoredStoryAdsEvidence>(),
     status: varchar('status', { length: 32 }).default('queued').notNull(),
     publishAttempts: integer('publish_attempts').default(0).notNull(),
     availableAt: timestamp('available_at', { withTimezone: true }).defaultNow().notNull(),

@@ -1,3 +1,4 @@
+import { creditLineCents } from '@/lib/credit-quote';
 import Stripe from 'stripe';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -28,6 +29,7 @@ import {
   type AnalyticsConsent,
   type NewAnalyticsOutboxEntry,
   type PaymentOrder,
+  type FiscalDocument,
 } from '../schema';
 import {
   buildCheckoutPayload,
@@ -284,15 +286,70 @@ export function buildDirectOrderConversionInput(
   };
 }
 
-/** Build the authoritative GA4 purchase from the stored order and Stripe's final totals. */
+type IssuedAllocation = Pick<
+  FiscalDocument,
+  | 'orderId'
+  | 'authorId'
+  | 'provider'
+  | 'status'
+  | 'docNum'
+  | 'issuedAt'
+  | 'grossTotal'
+  | 'netTotal'
+  | 'taxTotal'
+>;
+
+function invoiceCents(amount: string | null) {
+  if (!amount || !/^\d+\.\d{2}$/.test(amount)) return undefined;
+  const cents = Number(amount.replace('.', ''));
+  return isKnownCents(cents) ? cents : undefined;
+}
+
+// Credit invoices use EUR. A completed Stripe charge proves gross, not the VAT split.
+function creditTax(
+  order: PaymentOrder,
+  invoice: IssuedAllocation | undefined,
+  gross: number | null | undefined,
+  discount: number | null | undefined,
+) {
+  if (
+    !invoice ||
+    invoice.provider !== 'keyinvoice' ||
+    !invoice.issuedAt ||
+    !invoice.docNum ||
+    !['issued', 'credit_note_required', 'credit_note_issued'].includes(invoice.status) ||
+    invoice.authorId !== order.authorId ||
+    invoice.orderId !== order.orderId ||
+    order.currency.toUpperCase() !== 'EUR' ||
+    !isKnownCents(gross) ||
+    (gross !== order.amount && !(isKnownCents(discount) && gross + discount === order.amount))
+  )
+    return undefined;
+  const tax = invoiceCents(invoice.taxTotal);
+  const net = invoiceCents(invoice.netTotal);
+  if (
+    invoiceCents(invoice.grossTotal) !== gross ||
+    tax === undefined ||
+    net === undefined ||
+    net + tax !== gross
+  )
+    return undefined;
+  return tax;
+}
+
+/** Use the issued credit invoice or the captured direct-payment allocation. */
 export function buildPaymentOrderPurchasePayload(
   order: PaymentOrder,
   customerType?: 'new' | 'returning',
+  invoice?: IssuedAllocation,
 ): GA4PurchasePayload | undefined {
   const metadata = order.metadata as StripeCheckoutMetadata | null;
   const creditBundle = order.creditBundle as { credits: number; price: number };
   const grossAmountCents = metadata?.stripe?.amountTotal;
-  const tax = metadata?.stripe?.totalDetails?.amount_tax;
+  const direct = (order.creditBundle as { directProduct?: string })?.directProduct;
+  const tax = direct
+    ? metadata?.stripe?.totalDetails?.amount_tax
+    : creditTax(order, invoice, grossAmountCents, metadata?.stripe?.totalDetails?.amount_discount);
   const shipping = metadata?.stripe?.totalDetails?.amount_shipping;
   if (
     !isKnownCents(grossAmountCents) ||
@@ -305,7 +362,6 @@ export function buildPaymentOrderPurchasePayload(
   ) {
     return undefined;
   }
-  const direct = (order.creditBundle as { directProduct?: string })?.directProduct;
   if (direct) {
     const item = directEcommerceItem(direct);
     if (!item || order.currency.toUpperCase() !== 'EUR' || grossAmountCents !== order.amount) {
@@ -417,8 +473,16 @@ export function buildPurchaseAnalyticsOutboxEntry(
   order: PaymentOrder,
   customerType?: 'new' | 'returning',
 ): NewAnalyticsOutboxEntry | undefined {
+  if (!order.completedAt) return undefined;
+  if (!(order.creditBundle as { directProduct?: string })?.directProduct) {
+    return buildOrderAnalyticsEvent(order, 'purchase', order.orderId, order.completedAt, {
+      transaction_id: order.orderId,
+      awaiting_invoice: true,
+      ...(customerType && { customer_type: customerType }),
+    });
+  }
   const payload = buildPaymentOrderPurchasePayload(order, customerType);
-  if (!payload || !order.completedAt) return undefined;
+  if (!payload) return undefined;
   return buildOrderAnalyticsEvent(order, 'purchase', order.orderId, order.completedAt, {
     ...payload,
   });
@@ -557,15 +621,22 @@ export function settledStripeRefundEvidence(
       ...allocation,
     },
     analytics:
-      allocation &&
-      buildOrderAnalyticsEvent(order, 'refund', refund.id, occurredAt, {
-        transaction_id: order.orderId,
-        currency,
-        value: allocation.netCents / 100,
-        tax: allocation.taxCents / 100,
-        shipping: allocation.shippingCents / 100,
-        ...(full && { items: purchase?.items }),
-      }),
+      !(order.creditBundle as { directProduct?: string })?.directProduct &&
+      stripe?.amountTotal === charge.amount
+        ? buildOrderAnalyticsEvent(order, 'refund', refund.id, occurredAt, {
+            transaction_id: order.orderId,
+            awaiting_invoice: true,
+            refund_cents: refund.amount,
+          })
+        : allocation &&
+          buildOrderAnalyticsEvent(order, 'refund', refund.id, occurredAt, {
+            transaction_id: order.orderId,
+            currency,
+            value: allocation.netCents / 100,
+            tax: allocation.taxCents / 100,
+            shipping: allocation.shippingCents / 100,
+            ...(full && { items: purchase?.items }),
+          }),
   };
 }
 
@@ -658,7 +729,7 @@ export const paymentService = {
     packages: Array<{ packageId: number; quantity: number }>,
   ): Promise<CalculatedOrderTotals> {
     let totalCredits = 0;
-    let totalAmount = 0;
+    let totalCents = 0;
     const itemsBreakdown: CalculatedOrderTotals['itemsBreakdown'] = [];
 
     for (const item of packages) {
@@ -667,11 +738,11 @@ export const paymentService = {
         throw new Error(`Invalid package ID: ${item.packageId}`);
       }
 
-      const itemTotalPrice = pkg.price * item.quantity;
+      const itemCents = creditLineCents(pkg.price, item.quantity);
       const itemTotalCredits = pkg.credits * item.quantity;
 
       totalCredits += itemTotalCredits;
-      totalAmount += itemTotalPrice;
+      totalCents += itemCents;
 
       itemsBreakdown.push({
         packageId: item.packageId,
@@ -679,13 +750,13 @@ export const paymentService = {
         quantity: item.quantity,
         credits: pkg.credits,
         unitPrice: pkg.price,
-        totalPrice: itemTotalPrice,
+        totalPrice: itemCents / 100,
       });
     }
 
     return {
       totalCredits,
-      totalAmount,
+      totalAmount: totalCents / 100,
       itemsBreakdown,
     };
   },
@@ -1105,7 +1176,9 @@ export const paymentService = {
           return { success: true, message: `Unhandled event: ${event.type}` };
       }
     } catch (error) {
-      console.error('Stripe webhook processing error:', error);
+      console.error('Stripe webhook processing error', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
       return { success: false, message: error instanceof Error ? error.message : 'Unknown error' };
     }
   },
@@ -1205,7 +1278,9 @@ export const paymentService = {
         invoiceHostedUrl = invoice.hosted_invoice_url || null;
         invoicePdf = invoice.invoice_pdf || null;
       } catch (error) {
-        console.error('Failed to retrieve Stripe invoice:', error);
+        console.error('Failed to retrieve Stripe invoice', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
       }
     }
 
@@ -1540,7 +1615,9 @@ export const paymentService = {
         dispute,
       });
     } catch (error) {
-      console.error('Failed to record fiscal dispute event:', error);
+      console.error('Failed to record fiscal dispute event', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
     }
   },
 
@@ -1554,7 +1631,6 @@ export const paymentService = {
     if ((order.creditBundle as { directProduct?: string })?.directProduct)
       throw new Error('Direct orders must use verified direct settlement');
     if (order.status === 'completed') {
-      console.log(`Order ${order.orderId} already completed, skipping duplicate processing`);
       return;
     }
 
@@ -1713,14 +1789,9 @@ export const paymentService = {
           error: adError instanceof Error ? adError.name : 'unknown',
         });
       }
-
-      console.log(
-        `Order ${updatedOrder.orderId} completed - ${creditBundle.credits} credits added to user ${updatedOrder.authorId}`,
-      );
     });
 
     if (!completedOrder) {
-      console.log(`Order ${order.orderId} was completed by another webhook worker`);
       return;
     }
 
@@ -1743,14 +1814,18 @@ export const paymentService = {
         });
       }
     } catch (error) {
-      console.error('Failed to send credits added notification:', error);
+      console.error('Failed to send credits added notification', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
     }
 
     if (options.paymentMethodData?.type === 'card') {
       try {
         await this.savePaymentMethod(completedOrder.authorId, options.paymentMethodData);
       } catch (error) {
-        console.error('Error saving payment method:', error);
+        console.error('Error saving payment method', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
       }
     }
 
@@ -1758,7 +1833,9 @@ export const paymentService = {
       const { fiscalDocumentService } = await import('./fiscal-documents');
       await fiscalDocumentService.issueForCompletedStripeOrder(completedOrder);
     } catch (error) {
-      console.error('Failed to issue KeyInvoice fiscal document:', error);
+      console.error('Failed to issue KeyInvoice fiscal document', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
     }
   },
 

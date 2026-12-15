@@ -201,7 +201,54 @@ describe('mapToStripeCheckoutLocale', () => {
   });
 });
 
+function invoice(
+  order: PaymentOrder,
+  grossTotal: string,
+  netTotal: string,
+  taxTotal: string | null,
+) {
+  return {
+    provider: 'keyinvoice' as const,
+    orderId: order.orderId,
+    authorId: order.authorId,
+    issuedAt: capturedAt,
+    status: 'issued' as const,
+    docNum: '42',
+    grossTotal,
+    netTotal,
+    taxTotal,
+  };
+}
 describe('buildPaymentOrderPurchasePayload', () => {
+  const credits = auditPayment({ creditBundle: { credits: 10, price: 2.5 } });
+  it('freezes only the original context until a credit invoice is available', () => {
+    const row = buildPurchaseAnalyticsOutboxEntry(credits);
+    expect(row?.params).toMatchObject({ transaction_id: credits.orderId, awaiting_invoice: true });
+    expect(row?.params).not.toHaveProperty('value');
+    expect(buildPaymentOrderPurchasePayload(credits)).toBeUndefined();
+  });
+  it('rejects unknown, mismatched and voided invoice allocations', () => {
+    const issued = invoice(credits, '2.50', '2.36', '0.14');
+    for (const override of [
+      { taxTotal: null },
+      { netTotal: '2.37' },
+      { grossTotal: '2.40', netTotal: '2.26' },
+      { status: 'voided' as const },
+      { authorId: 'wrong' },
+      { orderId: 'wrong' },
+      { issuedAt: null },
+      { docNum: null },
+    ]) {
+      expect(
+        buildPaymentOrderPurchasePayload(credits, undefined, { ...issued, ...override }),
+      ).toBeUndefined();
+    }
+    expect(buildPaymentOrderPurchasePayload(credits, undefined, issued)).toMatchObject({
+      value: 2.36,
+      tax: 0.14,
+    });
+  });
+
   it('respects a confirmed zero tax on direct Stripe payments', () => {
     expect(buildPaymentOrderPurchasePayload(auditPayment())).toMatchObject({
       transaction_id: auditOrder.orderId,
@@ -246,7 +293,7 @@ describe('buildPaymentOrderPurchasePayload', () => {
     });
   });
 
-  it('uses stored package lines and final Stripe totals as the shared purchase payload', () => {
+  it('reconciles stored package lines with the issued invoice after discounts', () => {
     const order = {
       orderId: 'order-123',
       amount: 3800,
@@ -278,15 +325,17 @@ describe('buildPaymentOrderPurchasePayload', () => {
         stripe: {
           amountTotal: 3700,
           paymentMethodType: 'card',
-          totalDetails: { amount_tax: 209, amount_discount: 100, amount_shipping: 0 },
+          totalDetails: { amount_tax: 0, amount_discount: 100, amount_shipping: 0 },
         },
       },
     } as unknown as Parameters<typeof buildPaymentOrderPurchasePayload>[0];
 
-    const webhookPayload = buildPaymentOrderPurchasePayload(order);
-    const browserPayload = buildPaymentOrderPurchasePayload(order);
-
-    expect(browserPayload).toEqual(webhookPayload);
+    expect(buildPaymentOrderPurchasePayload(order)).toBeUndefined();
+    const webhookPayload = buildPaymentOrderPurchasePayload(
+      order,
+      undefined,
+      invoice(order, '37.00', '34.91', '2.09'),
+    );
     expect(webhookPayload).toMatchObject({
       transaction_id: 'order-123',
       value: 34.91,
@@ -295,6 +344,8 @@ describe('buildPaymentOrderPurchasePayload', () => {
     });
     expect(webhookPayload).not.toHaveProperty('gross_value');
     expect(webhookPayload?.items).toHaveLength(2);
+    // Net prices already account for the discount. There is no verified per-line discount.
+    for (const item of webhookPayload!.items) expect(item).not.toHaveProperty('discount');
   });
 
   it('provides a stable legacy item when captured Stripe totals exist without an item breakdown', () => {
@@ -308,13 +359,15 @@ describe('buildPaymentOrderPurchasePayload', () => {
       },
     } as unknown as Parameters<typeof buildPaymentOrderPurchasePayload>[0];
 
-    expect(buildPaymentOrderPurchasePayload(order)).toMatchObject({
+    expect(
+      buildPaymentOrderPurchasePayload(order, undefined, invoice(order, '9.99', '9.99', '0.00')),
+    ).toMatchObject({
       transaction_id: 'legacy-order',
       value: 9.99,
       tax: 0,
       items: [{ item_id: 'credit_package_legacy_100', quantity: 1, price: 9.99 }],
     });
-    expect(buildPaymentOrderPurchasePayload(order)).not.toHaveProperty('gross_value');
+    expect(buildPaymentOrderPurchasePayload(order)).toBeUndefined();
   });
 });
 

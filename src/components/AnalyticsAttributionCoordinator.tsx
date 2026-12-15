@@ -24,9 +24,10 @@ const PENDING_SIGN_UP_RETRY_DELAYS_MS = [
   0, 250, 500, 1_000, 2_000, 5_000, 15_000, 30_000, 60_000, 60_000, 60_000, 70_000,
 ] as const;
 
-function clearCampaignFromCurrentUrl(): void {
+function clearCampaignFromCurrentUrl(preserveShare = true): void {
   const url = new URL(window.location.href);
   if (
+    preserveShare &&
     /^\/[a-z]{2}-[A-Z]{2}\/(?:p|s|stories\/read)\//.test(url.pathname) &&
     url.searchParams.get('utm_campaign') === 'story_share'
   )
@@ -179,16 +180,11 @@ export default function AnalyticsAttributionCoordinator() {
       const analyticsContext = await getGoogleAnalyticsContext({ timeoutMs: 500 });
       if (!active()) return;
 
-      // A raw share path is required only for the first-party legacy link validation.
-      const landingPath =
-        campaign?.utm_campaign === 'story_share' &&
-        /^\/[a-z]{2}-[A-Z]{2}\/(?:p|s)\//.test(url.pathname)
-          ? url.pathname
-          : safePath;
       const captured = await captureAnalyticsAttribution({
         analyticsContext,
-        landingPath,
-        campaign,
+        landingPath: safePath,
+        campaign:
+          campaign?.utm_campaign === 'story_share' ? { utm_campaign: 'story_share' } : campaign,
       });
       if (!active()) return;
       if (url.href === window.location.href) {
@@ -235,11 +231,11 @@ export default function AnalyticsAttributionCoordinator() {
       linkedAuthor.current = undefined;
       lastCapture.current = undefined;
       if (state.analytics_storage !== 'granted') {
-        clearCampaignFromCurrentUrl();
+        clearCampaignFromCurrentUrl(false);
         return;
       }
       // A grant starts a new observation window. Earlier navigation and campaign touches are discarded.
-      clearCampaignFromCurrentUrl();
+      clearCampaignFromCurrentUrl(false);
       void capture(false);
       scheduleEnrichment();
     };
@@ -261,7 +257,7 @@ export default function AnalyticsAttributionCoordinator() {
     if (consent?.analytics_storage === 'granted') {
       void capture(true);
       scheduleEnrichment();
-    } else if (consent) clearCampaignFromCurrentUrl();
+    } else if (consent) clearCampaignFromCurrentUrl(false);
 
     window.addEventListener(CONSENT_UPDATED_EVENT, onConsent);
     window.addEventListener(ANALYTICS_TAG_READY_EVENT, onTagReady);

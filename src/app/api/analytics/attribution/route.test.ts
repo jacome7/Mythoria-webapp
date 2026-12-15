@@ -252,7 +252,7 @@ describe('POST /api/analytics/attribution', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
-  it('accepts a share touch only when the public destination resolves to the opaque story reference', async () => {
+  it('never writes share campaign fields into a newly captured acquisition receipt', async () => {
     const storyId = '00000000-0000-4000-8000-000000000099';
     mockSelect.mockReturnValueOnce(selectRows([{ storyId }])).mockReturnValueOnce(selectRows([]));
     mockInsert.mockReturnValue({
@@ -279,54 +279,57 @@ describe('POST /api/analytics/attribution', () => {
       }),
     );
 
-    expect(await response.json()).toEqual({
-      captured: true,
-      storyShare: {
-        itemId: analyticsReference(storyId),
-        method: 'copy_link',
-        scope: 'public',
-      },
-    });
+    expect(await response.json()).toEqual({ captured: true });
     const insertValues = mockInsert.mock.results[0]?.value.values.mock.calls[0]?.[0];
-    expect(insertValues).toMatchObject({
-      storyShareItemId: analyticsReference(storyId),
-      storyShareMethod: 'copy_link',
-      storyShareScope: 'public',
-    });
+    expect(insertValues.storyShareItemId).toBeUndefined();
+    expect(insertValues.utmSource).toBeUndefined();
+    expect(insertValues.firstUtmCampaign).toBeUndefined();
     expect(JSON.stringify(insertValues)).not.toContain(storyId);
   });
 
-  it.each([
-    ['/en-US/s/00000000-0000-4000-8000-000000000099', 'private_view'],
-    ['/en-US/s/00000000-0000-4000-8000-000000000099/edit', 'private_edit'],
-  ])('validates %s as a %s share destination', async (landingPath, scope) => {
-    const storyId = '00000000-0000-4000-8000-000000000099';
-    mockSelect.mockReturnValueOnce(selectRows([{ storyId }]));
-    mockInsert.mockReturnValue({
-      values: jest.fn((values) => ({
-        returning: jest.fn().mockResolvedValue([{ attributionId }]),
-        values,
-      })),
-    });
-
-    const response = await POST(
-      request({
-        analyticsContext,
-        landingPath,
-        campaign: {
-          utm_source: 'native_share',
-          utm_medium: 'referral',
-          utm_campaign: 'story_share',
-          utm_id: analyticsReference(storyId),
-          utm_content: scope,
+  it('preserves a paid acquisition when the current navigation is a story share', async () => {
+    mockSelect.mockReturnValue(
+      selectRows([
+        {
+          attributionId,
+          clientId: '123.456',
+          utmSource: 'google',
+          utmCampaign: 'launch',
+          gclid: 'original-gclid',
         },
-      }),
+      ]),
+    );
+    const set = jest.fn(() => ({ where: () => ({ returning: async () => [{ attributionId }] }) }));
+    mockUpdate.mockReturnValue({ set });
+    const response = await POST(
+      request(
+        {
+          analyticsContext,
+          landingPath: '/en-US/s/:token',
+          campaign: {
+            utm_source: 'native_share',
+            utm_medium: 'referral',
+            utm_campaign: 'story_share',
+            utm_id: 'a1b2c3d4e5f6',
+            utm_content: 'private_view',
+            gclid: 'injected-gclid',
+          },
+        },
+        true,
+        true,
+      ),
     );
 
-    expect(await response.json()).toMatchObject({
-      captured: true,
-      storyShare: { itemId: analyticsReference(storyId), scope },
-    });
+    expect(await response.json()).toEqual({ captured: true });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        firstUtmSource: 'google',
+        firstUtmCampaign: 'launch',
+        firstClickIdentifier: 'original-gclid',
+      }),
+    );
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ utmSource: 'native_share' }));
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ gclid: 'injected-gclid' }));
   });
 
   it('keeps the receipt across GA hydration and does not re-emit a legacy share open', async () => {

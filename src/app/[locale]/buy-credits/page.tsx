@@ -6,8 +6,10 @@ import ReferralCustomer from '@/components/referrals/ReferralCustomer';
 import { AlertTriangle, CheckCircle, ShoppingCart } from 'lucide-react';
 import { Show } from '@clerk/nextjs';
 import Link from 'next/link';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import { buildAuthEntryPath } from '@/lib/auth-return';
+import { creditLineCents } from '@/lib/credit-quote';
 import { getSelectedCreditPackageId } from '@/lib/credit-package-selection';
 
 import { useSearchParams } from 'next/navigation';
@@ -93,19 +95,11 @@ function BuyCreditsContent() {
     return creditPackages.find((pkg) => pkg.id === id);
   };
 
-  const calculateSubtotal = () => {
-    return cart.reduce((sum, item) => {
+  const total =
+    cart.reduce((sum, item) => {
       const pkg = getPackageById(item.packageId);
-      if (!pkg) return sum;
-      return sum + (pkg.price / 1.06) * item.quantity;
-    }, 0);
-  };
-
-  const calculateVAT = (subtotal: number) => subtotal * 0.06;
-
-  const subtotal = calculateSubtotal();
-  const vatAmount = calculateVAT(subtotal);
-  const total = subtotal + vatAmount;
+      return sum + (pkg ? creditLineCents(pkg.price, item.quantity) : 0);
+    }, 0) / 100;
 
   useEffect(() => {
     if (!isMounted) return;
@@ -364,18 +358,18 @@ function BuyCreditsContent() {
                   </div>
                 ) : (
                   <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                    <Link
+                    <SignInLink
                       href={buildAuthEntryPath(locale, 'sign-in', purchaseReturnPath)}
                       className="btn btn-primary"
                     >
                       {tMyStoriesPage('signedOut.signIn')}
-                    </Link>
-                    <Link
+                    </SignInLink>
+                    <RegistrationLink
                       href={buildAuthEntryPath(locale, 'sign-up', purchaseReturnPath)}
                       className="btn btn-outline"
                     >
                       {tMyStoriesPage('signedOut.createAccount')}
-                    </Link>
+                    </RegistrationLink>
                   </div>
                 )}
               </div>
@@ -482,8 +476,6 @@ function BuyCreditsContent() {
                       tPricingPage={tPricingPage}
                       updateQuantity={handleUpdateQuantity}
                       removeFromCart={handleRemoveFromCart}
-                      subtotal={subtotal}
-                      vatAmount={vatAmount}
                       total={total}
                       cartItemsRef={cartItemsRef}
                     />

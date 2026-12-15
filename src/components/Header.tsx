@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SignInLink } from './RegistrationLink';
 import LandingCreationLink from './landing-pages/LandingCreationLink';
 import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
@@ -301,7 +302,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
         </div>
         {!isSignedIn ? (
           <div className={styles.authSlot}>
-            <Link href={`/${locale}/sign-in`} className={styles.signInButton}>
+            <SignInLink href={`/${locale}/sign-in`} className={styles.signInButton}>
               <ThemedArtwork
                 src={homepageAsset('button.webp')}
                 alt=""
@@ -311,7 +312,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
                 aria-hidden="true"
               />
               <span className={styles.signInButtonText}>{tCommonHeader('auth.signIn')}</span>
-            </Link>
+            </SignInLink>
           </div>
         ) : (
           <UserButton userProfileUrl={`/${locale}/profile`} userProfileMode="navigation">

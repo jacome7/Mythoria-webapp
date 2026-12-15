@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const trackEventMock = jest.fn();
 const trackOpenAiAdsEventMock = jest.fn();
 const getStoredConsentMock = jest.fn();
 
@@ -8,8 +7,8 @@ jest.mock('next-intl', () => ({
   useLocale: () => 'en-US',
   useTranslations: () => (key: string) => key,
 }));
-jest.mock('@/lib/analytics', () => ({
-  trackEvent: (...args: unknown[]) => trackEventMock(...args),
+jest.mock('@/lib/analytics/receipt-client', () => ({
+  ensureAnalyticsAttributionReceipt: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('@/lib/consent', () => ({
   CONSENT_UPDATED_EVENT: 'mythoria:consent-updated',
@@ -21,12 +20,18 @@ jest.mock('@/lib/openai-ads/pixel', () => ({
 
 import ShareModal from './ShareModal';
 
+function shareActions() {
+  return (global.fetch as jest.Mock).mock.calls
+    .filter(([, init]) => init?.method === 'PATCH')
+    .map(([, init]) => JSON.parse(init.body));
+}
+
 describe('ShareModal', () => {
   const storyRef = 'a1b2c3d4e5f6';
 
   beforeEach(() => {
     jest.clearAllMocks();
-    getStoredConsentMock.mockReturnValue({ state: { analytics_storage: 'granted' } });
+    getStoredConsentMock.mockReturnValue({ timestamp: 1, state: { analytics_storage: 'granted' } });
     global.fetch = jest.fn(async () =>
       Response.json({
         success: true,
@@ -40,7 +45,7 @@ describe('ShareModal', () => {
       value: { writeText: jest.fn().mockResolvedValue(undefined) },
     });
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
-    window.open = jest.fn(() => ({}) as Window);
+    window.open = jest.fn(() => ({ location: { replace: jest.fn() } }) as unknown as Window);
   });
 
   function renderPublicModal() {
@@ -67,18 +72,17 @@ describe('ShareModal', () => {
       expect.stringContaining('utm_source=copy_link'),
     );
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining(storyRef));
-    expect(trackEventMock).toHaveBeenCalledWith(
-      'share',
-      expect.objectContaining({
-        method: 'copy_link',
-        item_id: storyRef,
-        story_share_scope: 'public',
-      }),
+    await waitFor(() =>
+      expect(shareActions()).toEqual([
+        expect.objectContaining({
+          method: 'copy_link',
+          scope: 'public',
+          actionId: expect.any(String),
+        }),
+      ]),
     );
-    expect(JSON.stringify(trackEventMock.mock.calls)).not.toContain(
-      '00000000-0000-4000-8000-000000000001',
-    );
-    expect(JSON.stringify(trackEventMock.mock.calls)).not.toContain('A private title');
+    expect(JSON.stringify(shareActions())).not.toContain('00000000-0000-4000-8000-000000000001');
+    expect(JSON.stringify(shareActions())).not.toContain('A private title');
   });
 
   it.each(['whatsapp', 'facebook', 'email'] as const)(
@@ -90,10 +94,7 @@ describe('ShareModal', () => {
       fireEvent.click(button);
 
       expect(window.open).toHaveBeenCalledTimes(1);
-      expect(trackEventMock).toHaveBeenCalledWith(
-        'share',
-        expect.objectContaining({ method, item_id: storyRef }),
-      );
+      await waitFor(() => expect(shareActions()).toEqual([expect.objectContaining({ method })]));
     },
   );
 
@@ -106,10 +107,27 @@ describe('ShareModal', () => {
     fireEvent.click(button);
 
     await waitFor(() => expect(nativeShare).toHaveBeenCalledTimes(1));
-    expect(trackEventMock).toHaveBeenCalledWith(
-      'share',
-      expect.objectContaining({ method: 'native_share', item_id: storyRef }),
+    await waitFor(() =>
+      expect(shareActions()).toEqual([expect.objectContaining({ method: 'native_share' })]),
     );
+  });
+
+  it('records the fallback copy when the native share sheet is unavailable', async () => {
+    renderPublicModal();
+    await screen.findByDisplayValue(/utm_source=copy_link/);
+    fireEvent.click(screen.getByRole('button', { name: 'more' }));
+    await waitFor(() =>
+      expect(shareActions()).toEqual([expect.objectContaining({ method: 'copy_link' })]),
+    );
+  });
+
+  it('ignores a blocked social popup', async () => {
+    window.open = jest.fn(() => null);
+    renderPublicModal();
+    await screen.findByDisplayValue(/utm_source=copy_link/);
+    fireEvent.click(screen.getByRole('button', { name: 'facebook' }));
+    expect(window.open).toHaveBeenCalled();
+    expect(shareActions()).toEqual([]);
   });
 
   it('copies an ordinary public link with no analytics consent', async () => {
@@ -121,7 +139,7 @@ describe('ShareModal', () => {
         expect.stringMatching(/\/p\/safe-public-slug$/),
       ),
     );
-    expect(trackEventMock).not.toHaveBeenCalled();
+    expect(shareActions()).toEqual([]);
   });
 
   it('tags a generated private edit link with its private scope', async () => {
@@ -159,12 +177,15 @@ describe('ShareModal', () => {
     await waitFor(() => expect(whatsapp).toBeEnabled());
     fireEvent.click(whatsapp);
 
-    expect(decodeURIComponent(String((window.open as jest.Mock).mock.calls[0]?.[0]))).toContain(
+    const popup = (window.open as jest.Mock).mock.results[0].value;
+    expect(decodeURIComponent(popup.location.replace.mock.calls[0][0])).toContain(
       'utm_content=private_edit',
     );
-    expect(trackEventMock).toHaveBeenCalledWith(
-      'share',
-      expect.objectContaining({ method: 'whatsapp', story_share_scope: 'private_edit' }),
+    expect(popup.opener).toBeNull();
+    await waitFor(() =>
+      expect(shareActions()).toEqual([
+        expect.objectContaining({ method: 'whatsapp', scope: 'private_edit' }),
+      ]),
     );
   });
 
@@ -181,7 +202,7 @@ describe('ShareModal', () => {
 
     await waitFor(() => expect(cancelledShare).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1));
-    expect(trackEventMock).not.toHaveBeenCalled();
+    expect(shareActions()).toEqual([]);
   });
 
   describe('private link management', () => {
@@ -251,7 +272,7 @@ describe('ShareModal', () => {
       expect(screen.queryByText('management.view')).not.toBeInTheDocument();
       expect(screen.getByText('management.edit')).toBeVisible();
       expect(screen.getByText('management.deactivated')).toBeVisible();
-      expect(trackEventMock).not.toHaveBeenCalled();
+      expect(shareActions()).toEqual([]);
       expect(trackOpenAiAdsEventMock).not.toHaveBeenCalled();
     });
 
@@ -271,7 +292,7 @@ describe('ShareModal', () => {
     });
   });
 
-  describe('OpenAI Ads story_shared', () => {
+  describe('link creation and visibility', () => {
     const storyId = '00000000-0000-4000-8000-000000000001';
 
     function mockSharePost(postBody: Record<string, unknown>) {
@@ -298,7 +319,7 @@ describe('ShareModal', () => {
       );
     }
 
-    it('fires story_shared with the server event id for a new private link', async () => {
+    it('creates a private link without recording a share action', async () => {
       mockSharePost({
         success: true,
         linkType: 'private',
@@ -312,20 +333,12 @@ describe('ShareModal', () => {
       renderPrivateModal();
       fireEvent.click(screen.getByRole('button', { name: 'generateLink' }));
 
-      await waitFor(() => expect(trackOpenAiAdsEventMock).toHaveBeenCalledTimes(1));
-      expect(trackOpenAiAdsEventMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          eventType: 'custom',
-          customEventName: 'story_shared',
-          eventId: 'share_link-123',
-          data: expect.objectContaining({
-            contents: [expect.objectContaining({ id: 'story_share_private_view' })],
-          }),
-        }),
-      );
+      await screen.findByText('Created');
+      expect(shareActions()).toEqual([]);
+      expect(trackOpenAiAdsEventMock).not.toHaveBeenCalled();
     });
 
-    it('fires story_shared with the public scope when the story is published', async () => {
+    it('publishes the story without recording a share action', async () => {
       mockSharePost({
         success: true,
         linkType: 'public',
@@ -338,17 +351,9 @@ describe('ShareModal', () => {
       fireEvent.click(screen.getAllByRole('checkbox')[1]);
       fireEvent.click(screen.getByRole('button', { name: 'generateLink' }));
 
-      await waitFor(() =>
-        expect(trackOpenAiAdsEventMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            customEventName: 'story_shared',
-            eventId: `share_${storyId}-public`,
-            data: expect.objectContaining({
-              contents: [expect.objectContaining({ id: 'story_share_public' })],
-            }),
-          }),
-        ),
-      );
+      await screen.findByText('Public');
+      expect(shareActions()).toEqual([]);
+      expect(trackOpenAiAdsEventMock).not.toHaveBeenCalled();
     });
 
     it('does not fire without a server event id', async () => {

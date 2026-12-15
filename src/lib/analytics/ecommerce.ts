@@ -183,7 +183,6 @@ const allocateCents = (totalCents: number, weights: number[]): number[] => {
 const buildItems = (orderTotals: CreditOrderTotals, lineValueCents: number[]): GA4EcommerceItem[] =>
   orderTotals.itemsBreakdown.map((item, index) => {
     const price = Number((lineValueCents[index] / 100 / item.quantity).toFixed(6));
-    const grossUnitPrice = Number(item.unitPrice.toFixed(2));
     return {
       item_id: toStableItemId(item),
       item_name: `${item.credits} Mythoria Credits`,
@@ -192,7 +191,6 @@ const buildItems = (orderTotals: CreditOrderTotals, lineValueCents: number[]): G
       item_variant: item.packageKey || String(item.packageId),
       price,
       quantity: item.quantity,
-      ...(grossUnitPrice > price ? { discount: Number((grossUnitPrice - price).toFixed(6)) } : {}),
     };
   });
 

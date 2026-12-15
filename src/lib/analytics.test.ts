@@ -1,7 +1,6 @@
 import {
   clearGoogleAnalyticsContextCache,
   getGoogleAnalyticsContext,
-  trackAuth,
   trackEvent,
   trackStoryCreation,
 } from './analytics';
@@ -90,18 +89,14 @@ describe('canonical analytics event propagation', () => {
     });
   });
 
-  it('emits a login without setting or attaching a Clerk ID', () => {
+  it('leaves auth events to the server even when the browser has consent', () => {
     window.gtag = jest.fn();
-    trackAuth.login({ user_id: 'clerk-synthetic-sentinel', method: 'google' });
-    expect(window.gtag).toHaveBeenCalledTimes(1);
-    expect(window.gtag).toHaveBeenCalledWith(
-      'event',
-      'login',
-      expect.objectContaining({ method: 'google' }),
+    expect(trackEvent('login', { user_id: 'clerk-synthetic-sentinel', method: 'google' })).toBe(
+      false,
     );
-    expect(JSON.stringify(jest.mocked(window.gtag).mock.calls)).not.toContain(
-      'clerk-synthetic-sentinel',
-    );
+    expect(trackEvent('sign_up_started')).toBe(false);
+    expect(trackEvent('sign_up', { method: 'unknown' })).toBe(false);
+    expect(window.gtag).not.toHaveBeenCalled();
   });
 
   it('leaves payment conversions to the server even when the browser has consent', () => {

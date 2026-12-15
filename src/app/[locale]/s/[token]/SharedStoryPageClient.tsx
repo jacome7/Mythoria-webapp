@@ -8,6 +8,7 @@ import Image from 'next/image';
 import { toAbsoluteImageUrl } from '@/utils/image-url';
 import { getLogoForGraphicalStyle } from '@/utils/logo-mapping';
 import { buildAuthEntryPath } from '@/lib/auth-return';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import { buildStoryAuthReturnSearch } from '@/lib/campaign-context';
 import PremiumBookReader from '@/components/PremiumBookReader';
 import QualifiedShareOpen from '@/components/QualifiedShareOpen';
@@ -157,7 +158,9 @@ export default function SharedStoryPageClient() {
         }
       } catch (err) {
         if (controller.signal.aborted) return;
-        console.error('Error accessing shared story:', err);
+        console.error('Error accessing shared story', {
+          errorType: err instanceof Error ? err.name : 'UnknownError',
+        });
         setError(tSharedStoryPage('errors.failedToAccess'));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -191,7 +194,7 @@ export default function SharedStoryPageClient() {
             storyId={premiumShare.storyId}
           />
         )}
-        <PremiumBookReader book={premiumShare.book} />
+        <PremiumBookReader book={premiumShare.book} shareStoryId={premiumShare.storyId} />
         {premiumShare.storyId && <QualifiedShareOpen storyId={premiumShare.storyId} />}
       </>
     );
@@ -205,6 +208,7 @@ export default function SharedStoryPageClient() {
 
     return (
       <div className="min-h-screen bg-base-100">
+        <QualifiedShareOpen />
         <div className="container mx-auto px-4 py-8 max-w-4xl">
           <div className="text-center space-y-8">
             {/* Story Preview Section */}
@@ -257,12 +261,12 @@ export default function SharedStoryPageClient() {
               </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-                <a href={signInUrl} className="btn btn-primary btn-lg px-8">
+                <SignInLink href={signInUrl} className="btn btn-primary btn-lg px-8">
                   {tAuth('signIn')}
-                </a>
-                <a href={signUpUrl} className="btn btn-outline btn-lg px-8">
+                </SignInLink>
+                <RegistrationLink href={signUpUrl} className="btn btn-outline btn-lg px-8">
                   {tAuth('createAccount')}
-                </a>
+                </RegistrationLink>
               </div>
             </div>
 

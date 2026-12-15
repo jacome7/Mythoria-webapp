@@ -57,16 +57,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid request data', details }, { status: 400 });
     }
     const input = parsed.data;
+    const occurredAt = new Date();
     const {
       context: analyticsContext,
       consent: analyticsConsent,
       attributionId,
       primaryIntent,
+      consentVersion,
+      consentGrantedAt,
     } = await resolveServerAnalyticsContext({
       browserContext: input.analyticsContext,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
       authorId: author.authorId,
       storedConsentValue: request.cookies.get('mythoria_consent')?.value,
+      occurredAt,
     });
     if (analyticsConsent && !analyticsContext) {
       console.warn('[Analytics] Story completion has no consented GA4 context');
@@ -76,6 +80,7 @@ export async function POST(request: NextRequest) {
       headers: request.headers,
       cookies: request.cookies,
       authorId: author.authorId,
+      now: occurredAt,
     });
 
     const result = await startStoryGeneration({
@@ -94,6 +99,8 @@ export async function POST(request: NextRequest) {
       analyticsContext,
       analyticsConsent,
       adContext,
+      consentVersion,
+      consentGrantedAt,
     });
 
     return NextResponse.json(

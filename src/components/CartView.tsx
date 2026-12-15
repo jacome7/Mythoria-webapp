@@ -19,8 +19,6 @@ interface CartViewProps {
   tPricingPage: TFunc;
   updateQuantity: (packageId: number, quantity: number) => void;
   removeFromCart: (packageId: number) => void;
-  subtotal: number;
-  vatAmount: number;
   total: number;
   cartItemsRef: RefObject<HTMLDivElement | null>;
 }
@@ -32,8 +30,6 @@ export default function CartView({
   tPricingPage,
   updateQuantity,
   removeFromCart,
-  subtotal,
-  vatAmount,
   total,
   cartItemsRef,
 }: CartViewProps) {
@@ -101,15 +97,6 @@ export default function CartView({
         <div className="bg-base-200 rounded-lg p-3 sm:p-6 mb-6">
           <h3 className="text-lg font-bold mb-4">{tBuyCreditsPage('summary.title')}</h3>
           <div className="space-y-2">
-            <div className="flex justify-between">
-              <span>{tBuyCreditsPage('summary.subtotal')}</span>
-              <span>€{subtotal.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-sm text-gray-600">
-              <span>{tBuyCreditsPage('summary.vat')}</span>
-              <span>€{vatAmount.toFixed(2)}</span>
-            </div>
-            <div className="divider my-2"></div>
             <div className="flex justify-between text-xl font-bold">
               <span>{tBuyCreditsPage('summary.total')}</span>
               <span className="text-primary">€{total.toFixed(2)}</span>

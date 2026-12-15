@@ -6,7 +6,10 @@ import { ANALYTICS_URL_CLEANED_EVENT } from '@/lib/analytics/destinations';
 let mockSearch = new URLSearchParams('package=2');
 const mockTranslate = (key: string) => key;
 jest.mock('next-intl', () => ({ useLocale: () => 'pt-PT', useTranslations: () => mockTranslate }));
-jest.mock('next/navigation', () => ({ useSearchParams: () => mockSearch }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => mockSearch,
+  useRouter: () => ({ push: jest.fn() }),
+}));
 jest.mock('@clerk/nextjs', () => ({
   Show: ({ when, children }: { when: string; children: ReactNode }) =>
     when === 'signed-out' ? children : null,

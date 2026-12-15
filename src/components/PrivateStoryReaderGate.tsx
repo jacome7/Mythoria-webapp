@@ -2,7 +2,7 @@
 
 import { useAuth } from '@clerk/nextjs';
 import { useLocale, useTranslations } from 'next-intl';
-import Link from 'next/link';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import { Fragment, type ReactNode } from 'react';
 import { buildAuthEntryPath } from '@/lib/auth-return';
 
@@ -37,18 +37,18 @@ export default function PrivateStoryReaderGate({
           <h1 className="text-3xl font-bold">{tAuth('accessRestricted')}</h1>
           <p className="text-lg">{tAuth('needSignIn')}</p>
           <div className="flex justify-center gap-2">
-            <Link
+            <SignInLink
               href={buildAuthEntryPath(locale, 'sign-in', returnTo)}
               className="btn btn-primary"
             >
               {tAuth('signIn')}
-            </Link>
-            <Link
+            </SignInLink>
+            <RegistrationLink
               href={buildAuthEntryPath(locale, 'sign-up', returnTo)}
               className="btn btn-outline"
             >
               {tAuth('createAccount')}
-            </Link>
+            </RegistrationLink>
           </div>
         </div>
       </div>

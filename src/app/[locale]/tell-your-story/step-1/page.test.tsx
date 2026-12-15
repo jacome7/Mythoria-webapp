@@ -12,7 +12,10 @@ jest.mock('next-intl', () => ({
   useLocale: () => 'en-US',
   useTranslations: () => mockTranslate,
 }));
-jest.mock('next/navigation', () => ({ useSearchParams: () => mockSearch }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => mockSearch,
+  useRouter: () => ({ push: jest.fn() }),
+}));
 jest.mock('@/components/ClientAuthWrapper', () => ({
   __esModule: true,
   default: ({

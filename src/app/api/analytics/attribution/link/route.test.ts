@@ -10,6 +10,7 @@ const mockWhere = jest.fn();
 const mockUpdate = jest.fn();
 const mockSet = jest.fn();
 const mockReturning = jest.fn();
+const mockLinkRecipient = jest.fn().mockResolvedValue(undefined);
 const reference = '00000000-0000-4000-8000-000000000001';
 const otherDevice = '00000000-0000-4000-8000-000000000002';
 const secret = 'a'.repeat(43);
@@ -18,6 +19,8 @@ const consent =
   'mythoria_consent=' +
   encodeURIComponent(
     JSON.stringify({
+      version: 3,
+      timestamp: Date.now() - 3_000,
       state: { analytics_storage: 'granted' },
     }),
   );
@@ -25,9 +28,10 @@ const consent =
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: () => mockCurrentUser() }));
 jest.mock('@/lib/auth', () => ({ getCurrentAuthor: () => mockGetAuthor() }));
 jest.mock('@/lib/growth/measurement-server', () => ({
-  linkGrowthRecipient: jest.fn(async () => undefined),
+  linkGrowthRecipient: (...args: unknown[]) => mockLinkRecipient(...args),
 }));
 jest.mock('@/lib/analytics/signup-handoff', () => ({
+  authEntryCookie: (value: string) => `mythoria_auth_${value}`,
   signupHandoffCookie: (value: string) => `mythoria_signup_${value}`,
   consumeSignupHandoff: (value: unknown) => mockConsume(value),
 }));
@@ -50,12 +54,19 @@ jest.mock('@/db', () => ({
   },
 }));
 
-function request({ signup = false, bound = false, receipt = reference, granted = true } = {}) {
+function request({
+  signup = false,
+  bound = false,
+  prepared = false,
+  receipt = reference,
+  granted = true,
+} = {}) {
   const binding = bound ? `; mythoria_signup_${reference}=${secret}` : '';
+  const preparedBinding = prepared ? `; mythoria_auth_${reference}=${secret}` : '';
   return new NextRequest('https://mythoria.pt/api/analytics/attribution/link', {
     method: 'POST',
     headers: {
-      cookie: `${granted ? consent + '; ' : ''}mythoria_attribution=${receipt}${binding}`,
+      cookie: `${granted ? consent + '; ' : ''}mythoria_attribution=${receipt}${binding}${preparedBinding}`,
       'content-type': 'application/json',
     },
     body: signup ? JSON.stringify({ signupReference: reference }) : undefined,
@@ -133,6 +144,7 @@ describe('POST /api/analytics/attribution/link', () => {
       }),
     );
     expect(response.cookies.get(`mythoria_signup_${reference}`)?.maxAge).toBe(0);
+    expect(mockLinkRecipient).toHaveBeenCalledWith(reference, 'author-1');
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
@@ -145,6 +157,16 @@ describe('POST /api/analytics/attribution/link', () => {
       reason: 'signup_handoff_invalid',
     });
     expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ occurredAt: undefined }));
+    expect(mockLinkRecipient).not.toHaveBeenCalled();
+  });
+
+  it('accepts a browser-bound preparation for an automatic Clerk signup return', async () => {
+    const response = await POST(request({ signup: true, prepared: true }));
+    await expect(response.json()).resolves.toEqual({ linked: true });
+    expect(mockConsume).toHaveBeenCalledWith(
+      expect.objectContaining({ reference, secret, occurredAt: creation }),
+    );
+    expect(response.cookies.get(`mythoria_auth_${reference}`)?.maxAge).toBe(0);
   });
 
   it('logs a bounded failure if the author lookup throws', async () => {

@@ -15,6 +15,10 @@ jest.mock('motion/react', () => ({
   ...jest.requireActual('motion/react'),
   useReducedMotion: () => true,
 }));
+jest.mock('./QualifiedShareOpen', () => ({
+  __esModule: true,
+  default: () => <div data-testid="qualified-story-spread" />,
+}));
 
 const mockStandardImageJob = jest.fn();
 jest.mock('./ai-image-editor/useImageEditJob', () => ({
@@ -110,6 +114,16 @@ describe('premium edition lettering', () => {
     expect(
       within(screen.getByRole('article')).getByText(manifest.pages[4].text),
     ).toBeInTheDocument();
+  });
+
+  it('only observes qualified reading when a story spread is open', () => {
+    render(<PremiumBookReader book={legacy} sharePublicSlug="example" />);
+    const navigation = screen.getByRole('combobox');
+    expect(screen.queryByTestId('qualified-story-spread')).not.toBeInTheDocument();
+    fireEvent.change(navigation, { target: { value: '4' } });
+    expect(screen.queryByTestId('qualified-story-spread')).not.toBeInTheDocument();
+    fireEvent.change(navigation, { target: { value: '6' } });
+    expect(screen.getByTestId('qualified-story-spread')).toBeInTheDocument();
   });
   it.each([
     ['owner', { owned: true }],

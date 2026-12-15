@@ -3,6 +3,10 @@ import type { ReactNode } from 'react';
 import Header from './Header';
 import PrintOrderNavigationProvider from './print-order/PrintOrderNavigationProvider';
 
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useRouter: () => ({ push: jest.fn() }),
+}));
 let mockSignedIn = true;
 jest.mock('@clerk/nextjs', () => {
   const Wrapper = ({ children }: { children?: ReactNode }) => <div>{children}</div>;

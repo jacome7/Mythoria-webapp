@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import { useAuth } from '@clerk/nextjs';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -130,18 +130,18 @@ export default function Step1Page() {
               {tStoryStepsStep1('unauthenticated.description')}
             </p>
             <div className="space-y-4 sm:space-y-0 sm:space-x-4">
-              <Link
+              <SignInLink
                 href={buildAuthEntryPath(locale, 'sign-in', redirectPath)}
                 className="btn btn-primary btn-lg"
               >
                 {tStoryStepsStep1('unauthenticated.signIn')}
-              </Link>
-              <Link
+              </SignInLink>
+              <RegistrationLink
                 href={buildAuthEntryPath(locale, 'sign-up', redirectPath)}
                 className="btn btn-outline btn-lg"
               >
                 {tStoryStepsStep1('unauthenticated.signUp')}
-              </Link>
+              </RegistrationLink>
             </div>
           </div>
         }

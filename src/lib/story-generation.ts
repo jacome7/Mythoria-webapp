@@ -24,6 +24,7 @@ import type { StoryIntent } from '@/constants/intents';
 import { analyticsReference } from '@/lib/analytics/reference';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
+import { captureStoryAdsEvidence } from '@/lib/openai-ads/story-evidence';
 import type { AdContext } from '@/lib/openai-ads/types';
 import {
   premiumAudienceSchema,
@@ -59,6 +60,8 @@ export interface StartStoryGenerationInput {
    * no `lead_created` conversion is enqueued.
    */
   adContext?: AdContext | null;
+  consentVersion?: number;
+  consentGrantedAt?: Date;
 }
 
 export interface StartStoryGenerationResult {
@@ -284,6 +287,16 @@ export async function startStoryGeneration(
     const analyticsConsent = localPremiumTest
       ? undefined
       : input.analyticsContext?.consent || input.analyticsConsent;
+    const storyAdsEvidence = await captureStoryAdsEvidence(tx, {
+      attributionId: input.attributionId,
+      authorId: input.authorId,
+      clientId: input.analyticsContext?.clientId,
+      sessionId: input.analyticsContext?.sessionId,
+      consent: analyticsConsent,
+      adContext: input.adContext,
+      consentVersion: input.consentVersion,
+      consentGrantedAt: input.consentGrantedAt,
+    });
 
     await tx.insert(storyGenerationRequests).values({
       runId,
@@ -298,6 +311,7 @@ export async function startStoryGeneration(
       clientId: input.analyticsContext?.clientId,
       sessionId: input.analyticsContext?.sessionId,
       consent: analyticsConsent,
+      storyAdsEvidence,
       ...(localPremiumTest && { availableAt: new Date('9999-01-01T00:00:00.000Z') }),
     });
 

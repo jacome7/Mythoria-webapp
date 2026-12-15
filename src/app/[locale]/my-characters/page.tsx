@@ -1,11 +1,12 @@
 'use client';
 
 import { Show } from '@clerk/nextjs';
-import { useTranslations } from 'next-intl';
-import { Link } from '@/i18n/routing';
+import { useLocale, useTranslations } from 'next-intl';
+import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 import MyCharactersTable from '@/components/MyCharactersTable';
 
 export default function MyCharactersPage() {
+  const locale = useLocale();
   const tMyCharactersPage = useTranslations('MyCharactersPage');
 
   return (
@@ -15,12 +16,12 @@ export default function MyCharactersPage() {
           <h1 className="text-4xl font-bold">{tMyCharactersPage('signedOut.welcome')}</h1>
           <p className="text-lg text-gray-600">{tMyCharactersPage('signedOut.needSignIn')}</p>
           <div className="space-x-4">
-            <Link href="/sign-in" className="btn btn-primary">
+            <SignInLink href={`/${locale}/sign-in`} className="btn btn-primary">
               {tMyCharactersPage('signedOut.signIn')}
-            </Link>
-            <Link href="/sign-up" className="btn btn-outline">
+            </SignInLink>
+            <RegistrationLink href={`/${locale}/sign-up`} className="btn btn-outline">
               {tMyCharactersPage('signedOut.createAccount')}
-            </Link>
+            </RegistrationLink>
           </div>
         </div>
       </Show>

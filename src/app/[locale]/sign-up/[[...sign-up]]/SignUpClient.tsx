@@ -4,14 +4,17 @@ import { SignUp } from '@clerk/nextjs';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { startRegistration } from '@/lib/analytics/auth-entry-client';
 import type { LeadSessionData } from '@/types/lead';
 import { formatPhoneNumberForClerk } from '@/utils/phone-number';
 import {
+  AUTH_ENTRY_PARAM,
   buildAuthEntryPath,
   buildAuthReturnPath,
   getSignupHandoffParam,
   SIGNUP_HANDOFF_PARAM,
+  withAuthReference,
 } from '@/lib/auth-return';
 
 interface SignUpClientProps {
@@ -64,10 +67,36 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
   const search = useSearchParams();
   const defaultRedirect = `/${locale}/profile/onboarding`;
   const safeRedirect = search ? buildAuthReturnPath(search, defaultRedirect) : defaultRedirect;
-  const signupRedirect = new URL(safeRedirect, 'https://mythoria.pt');
-  const handoff = getSignupHandoffParam(search?.get(SIGNUP_HANDOFF_PARAM));
-  if (handoff) signupRedirect.searchParams.set(SIGNUP_HANDOFF_PARAM, handoff);
-  const completedSignUp = signupRedirect.pathname + signupRedirect.search + signupRedirect.hash;
+  const directHandoff = getSignupHandoffParam(search?.get(SIGNUP_HANDOFF_PARAM));
+  const authReference = getSignupHandoffParam(search?.get(AUTH_ENTRY_PARAM));
+  const switchReference = directHandoff ? undefined : authReference;
+  const request = useRef<{ reference: string; result: Promise<string | undefined> } | undefined>(
+    undefined,
+  );
+  const [signup, setSignup] = useState<{ reference: string; handoff?: string }>();
+  useEffect(() => {
+    if (!switchReference) return;
+    if (request.current?.reference !== switchReference)
+      request.current = { reference: switchReference, result: startRegistration(switchReference) };
+    let active = true;
+    void request.current.result.then((handoff) => {
+      if (active) setSignup({ reference: switchReference, handoff });
+    });
+    return () => {
+      active = false;
+    };
+  }, [switchReference]);
+
+  const preparingSignup = switchReference && signup?.reference !== switchReference;
+  const handoff =
+    directHandoff || (signup?.reference === switchReference ? signup?.handoff : undefined);
+  const completedSignUp = withAuthReference(safeRedirect, SIGNUP_HANDOFF_PARAM, handoff);
+  const signinReference = authReference || directHandoff;
+  const signInUrl = withAuthReference(
+    `${buildAuthEntryPath(locale, 'sign-in', safeRedirect)}&auth_mode=sign-in`,
+    AUTH_ENTRY_PARAM,
+    signinReference,
+  );
 
   // Prepare initial values for Clerk form (using the proper Clerk API)
   const initialValues = useMemo(() => {
@@ -154,31 +183,37 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
               <h2 className="text-2xl font-bold text-gray-800 mb-2">{translations.pageTitle}</h2>
               <p className="text-gray-600">{translations.pageSubtitle}</p>
             </div>
-            <SignUp
-              routing="hash"
-              signInUrl={`${buildAuthEntryPath(locale, 'sign-in', safeRedirect)}&auth_mode=sign-in`}
-              signInForceRedirectUrl={safeRedirect}
-              forceRedirectUrl={completedSignUp}
-              fallbackRedirectUrl={defaultRedirect}
-              initialValues={initialValues}
-              appearance={{
-                elements: {
-                  formButtonPrimary:
-                    'bg-amber-600 hover:bg-amber-700 text-sm normal-case font-medium',
-                  card: 'bg-transparent shadow-none',
-                  headerTitle: 'hidden',
-                  headerSubtitle: 'hidden',
-                  socialButtonsBlockButton:
-                    'bg-white border-2 border-gray-200 hover:bg-gray-50 text-gray-700 font-medium',
-                  socialButtonsBlockButtonText: 'font-medium',
-                  formFieldInput:
-                    'border-2 border-gray-200 focus:border-amber-500 focus:ring-amber-500',
-                  footerActionLink: 'text-amber-600 hover:text-amber-700',
-                  dividerLine: 'bg-gray-200',
-                  dividerText: 'text-gray-500',
-                },
-              }}
-            />
+            {!preparingSignup && (
+              <SignUp
+                routing="hash"
+                signInUrl={signInUrl}
+                signInForceRedirectUrl={withAuthReference(
+                  safeRedirect,
+                  AUTH_ENTRY_PARAM,
+                  signinReference,
+                )}
+                forceRedirectUrl={completedSignUp}
+                fallbackRedirectUrl={defaultRedirect}
+                initialValues={initialValues}
+                appearance={{
+                  elements: {
+                    formButtonPrimary:
+                      'bg-amber-600 hover:bg-amber-700 text-sm normal-case font-medium',
+                    card: 'bg-transparent shadow-none',
+                    headerTitle: 'hidden',
+                    headerSubtitle: 'hidden',
+                    socialButtonsBlockButton:
+                      'bg-white border-2 border-gray-200 hover:bg-gray-50 text-gray-700 font-medium',
+                    socialButtonsBlockButtonText: 'font-medium',
+                    formFieldInput:
+                      'border-2 border-gray-200 focus:border-amber-500 focus:ring-amber-500',
+                    footerActionLink: 'text-amber-600 hover:text-amber-700',
+                    dividerLine: 'bg-gray-200',
+                    dividerText: 'text-gray-500',
+                  },
+                }}
+              />
+            )}
           </div>
         </div>
       </div>

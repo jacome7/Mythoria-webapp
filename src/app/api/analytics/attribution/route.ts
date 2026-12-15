@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { analyticsAttributions, authors, shareLinks, stories } from '@/db/schema';
+import { analyticsAttributions, authors } from '@/db/schema';
 import { STORY_INTENTS } from '@/constants/intents';
 import {
   type ClientAnalyticsContext,
@@ -14,8 +14,6 @@ import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
 import { readAnalyticsConsentCookie, readConsentEvidence } from '@/lib/analytics/consent-server';
 import { analyticsPrivacyPaused, isGaClientId } from '@/lib/analytics/destinations';
 import { getLandingPageBySlug } from '@/content/landing-pages';
-import { analyticsReference } from '@/lib/analytics/reference';
-import { storyShareFromCampaign, type StoryShareContext } from '@/lib/analytics/story-share';
 import type { CampaignParams } from '@/lib/campaign-context';
 import { safeAcquisition } from '@/lib/analytics/acquisition';
 import { CONSENT_COOKIE_NAME } from '@/lib/consent';
@@ -62,61 +60,6 @@ const attributionSchema = z.object({
     .optional(),
 });
 
-function rawPathname(path: string | undefined): string | undefined {
-  if (!path) return undefined;
-  try {
-    return new URL(path, 'https://mythoria.pt').pathname;
-  } catch {
-    return undefined;
-  }
-}
-
-async function validateStoryShare(
-  campaign: CampaignParams,
-  landingPath: string | undefined,
-): Promise<StoryShareContext | undefined> {
-  const candidate = storyShareFromCampaign(campaign);
-  const pathname = rawPathname(landingPath);
-  if (!candidate || !pathname) return undefined;
-
-  const publicMatch = pathname.match(/^\/[a-z]{2}-[A-Z]{2}\/p\/([^/?#]+)\/?$/);
-  if (candidate.scope === 'public' && publicMatch) {
-    const [story] = await db
-      .select({ storyId: stories.storyId })
-      .from(stories)
-      .where(and(eq(stories.slug, publicMatch[1]), eq(stories.isPublic, true)))
-      .limit(1);
-    return story && analyticsReference(story.storyId) === candidate.itemId ? candidate : undefined;
-  }
-
-  const privateMatch = pathname.match(/^\/[a-z]{2}-[A-Z]{2}\/s\/([0-9a-f-]{36})(\/edit)?\/?$/i);
-  const isEditPath = Boolean(privateMatch?.[2]);
-  if (
-    !privateMatch ||
-    (candidate.scope === 'private_edit') !== isEditPath ||
-    candidate.scope === 'public'
-  ) {
-    return undefined;
-  }
-
-  const token = z.string().uuid().safeParse(privateMatch[1]);
-  if (!token.success) return undefined;
-  const [shareLink] = await db
-    .select({ storyId: shareLinks.storyId })
-    .from(shareLinks)
-    .where(
-      and(
-        eq(shareLinks.id, token.data),
-        eq(shareLinks.revoked, false),
-        gt(shareLinks.expiresAt, new Date()),
-      ),
-    )
-    .limit(1);
-  return shareLink && analyticsReference(shareLink.storyId) === candidate.itemId
-    ? candidate
-    : undefined;
-}
-
 function cookieReference(value: string | undefined, maxLength: number): string | undefined {
   if (!value) return undefined;
   let decoded = value;
@@ -153,31 +96,11 @@ function openAiReferenceFields(
   };
 }
 
-function storyShareFields(context: StoryShareContext | undefined, now: Date) {
-  if (!context) return {};
-  return {
-    storyShareItemId: context.itemId,
-    storyShareMethod: context.method,
-    storyShareScope: context.scope,
-    storyShareTouchedAt: now,
-    storyShareExpiresAt: new Date(now.getTime() + STORY_SHARE_MAX_AGE_SECONDS * 1_000),
-  };
-}
-
 function cleanAdReference(value?: string): string | undefined {
   return value && /^[A-Za-z0-9_.~-]+$/.test(value) ? value : undefined;
 }
 
 function sanitizeCampaignAttribution(campaign: CampaignParams): CampaignParams {
-  const share = storyShareFromCampaign(campaign);
-  if (share)
-    return {
-      utm_source: share.method,
-      utm_medium: campaign.utm_medium,
-      utm_campaign: 'story_share',
-      utm_id: share.itemId,
-      utm_content: share.scope,
-    };
   const acquisition = safeAcquisition(campaign);
   if (!acquisition) return {};
   return {
@@ -257,9 +180,10 @@ export async function POST(request: NextRequest) {
       wbraid,
       ...campaignParams
     } = body.campaign || {};
+    const shareTouch = campaignParams.utm_campaign === 'story_share';
     const campaign: CampaignParams = {
-      ...sanitizeCampaignAttribution(campaignParams),
-      ...(advertisingGranted
+      ...(shareTouch ? {} : sanitizeCampaignAttribution(campaignParams)),
+      ...(advertisingGranted && !shareTouch
         ? {
             gclid: cleanAdReference(gclid),
             gbraid: cleanAdReference(gbraid),
@@ -267,12 +191,15 @@ export async function POST(request: NextRequest) {
           }
         : {}),
     };
-    const openAiFields = openAiReferenceFields(
-      request,
-      advertisingGranted,
-      cleanAdReference(body.oppref || campaignOppref),
-      now,
-    );
+    const openAiFields =
+      shareTouch && advertisingGranted
+        ? {}
+        : openAiReferenceFields(
+            request,
+            advertisingGranted,
+            cleanAdReference(body.oppref || campaignOppref),
+            now,
+          );
     const expiresAt = new Date(now.getTime() + STORY_SHARE_MAX_AGE_SECONDS * 1_000);
     const pageFromContext = analytics.pageLocation
       ? sanitizeAnalyticsPathname(new URL(analytics.pageLocation).pathname)
@@ -302,8 +229,6 @@ export async function POST(request: NextRequest) {
         : campaign.wbraid
           ? 'wbraid'
           : undefined;
-    const incomingStoryShare = await validateStoryShare(campaign, rawLandingPath);
-    const shareFields = storyShareFields(incomingStoryShare, now);
     const insertValues = {
       clientId: analytics.clientId,
       sessionId,
@@ -336,7 +261,6 @@ export async function POST(request: NextRequest) {
       latestAttributionAt: now,
       expiresAt,
       ...(advertisingGranted ? openAiFields : {}),
-      ...shareFields,
     };
     // Compare the row at UPDATE time, not the earlier SELECT snapshot: parallel
     // captures must not retain an old boundary after a real acquisition change.
@@ -355,13 +279,6 @@ export async function POST(request: NextRequest) {
       gclid: advertisingGranted ? campaign.gclid : null,
       gbraid: advertisingGranted ? campaign.gbraid : null,
       wbraid: advertisingGranted ? campaign.wbraid : null,
-      ...(incomingStoryShare
-        ? {
-            storyShareItemId: shareFields.storyShareItemId,
-            storyShareMethod: shareFields.storyShareMethod,
-            storyShareScope: shareFields.storyShareScope,
-          }
-        : {}),
     };
     const unchangedContext = and(
       ...(Object.keys(temporalContext) as Array<keyof typeof temporalContext>).flatMap((key) => {
@@ -400,7 +317,6 @@ export async function POST(request: NextRequest) {
               else ${now.toISOString()}::timestamptz end`,
             expiresAt,
             ...openAiFields,
-            ...(incomingStoryShare ? shareFields : {}),
             firstLandingPath:
               existingRow.firstLandingPath || existingRow.landingSlug || landingPath,
             firstPrimaryIntent:
@@ -471,10 +387,7 @@ export async function POST(request: NextRequest) {
     const attribution = existing || inserted;
     if (!attribution) return NextResponse.json({ captured: false }, { status: 202 });
 
-    const response = NextResponse.json({
-      captured: true,
-      ...(incomingStoryShare ? { storyShare: incomingStoryShare } : {}),
-    });
+    const response = NextResponse.json({ captured: true });
     response.cookies.set('mythoria_attribution', attribution.attributionId, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

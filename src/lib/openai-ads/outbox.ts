@@ -17,7 +17,6 @@ import {
   eq,
   gt,
   gte,
-  inArray,
   isNotNull,
   isNull,
   like,
@@ -32,11 +31,11 @@ import {
   analyticsAttributions,
   analyticsOutbox,
   authors,
+  storyGenerationRequests,
   type AdConversionOutboxEntry,
 } from '@/db/schema';
 import { ANALYTICS_BASE_URL, sanitizeAnalyticsPageUrl } from '@/lib/analytics/page-context';
 import {
-  adEventId,
   conversionDedupeName,
   conversions,
   validateConversion,
@@ -45,7 +44,7 @@ import {
   type OpenAiEventType,
 } from './events';
 import { hashForOpenAi } from './hashing.server';
-import { sanitizeAdContext, type AdContext } from './types';
+import { sanitizeAdContext, type AdContext, type StoryAdsSuppression } from './types';
 import {
   isOpenAiCapiConfigured,
   adStart,
@@ -54,6 +53,7 @@ import {
   type OpenAiCapiUser,
 } from './capi';
 import { sendWithReceipts } from './receipt';
+import { storyAdsReceipt, storyAdsSuppression, withoutExpiredStoryClick } from './story-evidence';
 
 export const AD_CONVERSION_DESTINATION = 'openai';
 
@@ -82,6 +82,7 @@ const LAST_ERROR_MAX_LENGTH = 2000;
  */
 const ISOLATION_BUDGET_MS = 2 * MINUTE_MS;
 const PAYMENT_AD_CONTEXT_SCRUB_LIMIT = 500;
+const STORY_AD_EVIDENCE_SCRUB_LIMIT = 500;
 
 const STORY_COMPLETED_EVENT = 'story_generation_completed';
 const STORY_COMPLETED_PREFIX = `${STORY_COMPLETED_EVENT}:`;
@@ -219,36 +220,98 @@ export async function enqueueAdConversion(
   }
 }
 
-/**
- * Turns SGW-written `story_generation_completed` analytics rows into `story_generated`
- * conversions. Context is copied from the run's `lead_created` row when it still has one.
- */
+async function scrubStoryAdsEvidence(): Promise<void> {
+  await db.execute(sql`
+    WITH candidates AS (
+      SELECT req.run_id,
+        CASE
+          WHEN req.compensated_at IS NOT NULL OR req.status IN ('failed', 'blocked', 'delivery_failed')
+            THEN NULL
+          WHEN receipt.revoked_at IS NOT NULL OR receipt.advertising_revoked_at IS NOT NULL
+            THEN 'story_ad_evidence_revoked'
+          ELSE 'story_ad_evidence_expired'
+        END AS reason
+      FROM story_generation_requests req
+      LEFT JOIN analytics_attributions receipt ON receipt.attribution_id = req.attribution_id
+      WHERE req.story_ads_evidence IS NOT NULL AND (
+        req.compensated_at IS NOT NULL OR req.status IN ('failed', 'blocked', 'delivery_failed')
+        OR (req.story_ads_evidence ? 'capturedAt' AND (
+          receipt.revoked_at IS NOT NULL OR receipt.advertising_revoked_at IS NOT NULL
+          OR receipt.expires_at <= now()
+          OR (req.story_ads_evidence->>'expiresAt')::timestamptz <= now()
+        ))
+      )
+      ORDER BY req.created_at
+      LIMIT ${STORY_AD_EVIDENCE_SCRUB_LIMIT}
+      FOR UPDATE OF req SKIP LOCKED
+    )
+    UPDATE story_generation_requests req
+    SET story_ads_evidence = CASE WHEN candidates.reason IS NULL THEN NULL
+                                  ELSE jsonb_build_object('suppression', candidates.reason) END
+    FROM candidates WHERE req.run_id = candidates.run_id
+  `);
+}
+
+/** Materialize each successful workflow terminal event using its original request evidence. */
 export async function fanOutAdConversions(): Promise<{ created: number }> {
-  const since = new Date(Date.now() - FAN_OUT_WINDOW_MS);
-  const runIdFromKey = sql`substr(${analyticsOutbox.dedupeKey}, ${STORY_COMPLETED_PREFIX.length + 1})`;
+  await scrubStoryAdsEvidence();
+  const start = adStart();
+  if (!start || analyticsPrivacyPaused()) return { created: 0 };
+  const now = new Date();
+  const since = new Date(now.getTime() - FAN_OUT_WINDOW_MS);
+  const runIdText = sql`substr(${analyticsOutbox.dedupeKey}, ${STORY_COMPLETED_PREFIX.length + 1})`;
+  const runIdFromKey = sql`CASE WHEN ${runIdText} ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+    THEN (${runIdText})::uuid END`;
   const sources = await db
     .select({
       outboxId: analyticsOutbox.outboxId,
-      dedupeKey: analyticsOutbox.dedupeKey,
+      runId: storyGenerationRequests.runId,
       authorId: analyticsOutbox.authorId,
       occurredAt: analyticsOutbox.occurredAt,
+      consent: storyGenerationRequests.consent,
+      receipt: storyAdsReceipt,
+      requestEvidence: storyGenerationRequests.storyAdsEvidence,
+      matchingSource: sql<boolean>`
+        ${analyticsAttributions.clientId} = ${storyGenerationRequests.clientId}
+        AND ${analyticsAttributions.sessionId} = ${storyGenerationRequests.sessionId}
+        AND ${storyGenerationRequests.storyAdsEvidence}->>'receiptId' = ${analyticsAttributions.attributionId}::text
+        AND ${analyticsOutbox.attributionId} = ${storyGenerationRequests.attributionId}
+        AND ${analyticsOutbox.clientId} = ${storyGenerationRequests.clientId}
+        AND ${analyticsOutbox.sessionId} = ${storyGenerationRequests.sessionId}
+        AND ${analyticsOutbox.consent}->>'analyticsStorage' = 'granted'
+        AND ${analyticsOutbox.consent}->>'adUserData' = 'granted'`,
     })
     .from(analyticsOutbox)
+    .innerJoin(
+      storyGenerationRequests,
+      and(
+        eq(storyGenerationRequests.runId, runIdFromKey),
+        eq(storyGenerationRequests.authorId, analyticsOutbox.authorId),
+        eq(storyGenerationRequests.status, 'completed'),
+        isNull(storyGenerationRequests.compensatedAt),
+      ),
+    )
+    .leftJoin(
+      analyticsAttributions,
+      and(
+        eq(analyticsAttributions.attributionId, storyGenerationRequests.attributionId),
+        eq(analyticsAttributions.authorId, storyGenerationRequests.authorId),
+      ),
+    )
     .leftJoin(
       adConversionOutbox,
-      or(
-        eq(adConversionOutbox.sourceOutboxId, analyticsOutbox.outboxId),
-        and(
-          eq(adConversionOutbox.destination, AD_CONVERSION_DESTINATION),
-          eq(adConversionOutbox.dedupeName, 'story_generated'),
-          eq(adConversionOutbox.eventId, sql`'story_generated_' || ${runIdFromKey}`),
-        ),
+      and(
+        eq(adConversionOutbox.destination, AD_CONVERSION_DESTINATION),
+        eq(adConversionOutbox.dedupeName, 'story_generated'),
+        eq(adConversionOutbox.eventId, sql`'story_generated_' || ${storyGenerationRequests.runId}`),
       ),
     )
     .where(
       and(
         eq(analyticsOutbox.eventName, STORY_COMPLETED_EVENT),
         like(analyticsOutbox.dedupeKey, `${STORY_COMPLETED_PREFIX}%`),
+        gte(analyticsOutbox.occurredAt, start),
+        gte(storyGenerationRequests.createdAt, start),
         gte(analyticsOutbox.createdAt, since),
         isNull(adConversionOutbox.outboxId),
       ),
@@ -256,46 +319,76 @@ export async function fanOutAdConversions(): Promise<{ created: number }> {
     .orderBy(asc(analyticsOutbox.createdAt))
     .limit(FAN_OUT_LIMIT);
 
-  const candidates = sources
-    .map((source) => ({
-      source,
-      runId: source.dedupeKey.startsWith(STORY_COMPLETED_PREFIX)
-        ? source.dedupeKey.slice(STORY_COMPLETED_PREFIX.length).trim()
-        : '',
-    }))
-    .filter((candidate) => candidate.runId.length > 0);
-  if (candidates.length === 0) return { created: 0 };
-
-  const leadRows = await db
-    .select({ eventId: adConversionOutbox.eventId, adContext: adConversionOutbox.adContext })
-    .from(adConversionOutbox)
-    .where(
-      and(
-        eq(adConversionOutbox.destination, AD_CONVERSION_DESTINATION),
-        eq(adConversionOutbox.dedupeName, 'lead_created'),
-        inArray(
-          adConversionOutbox.eventId,
-          candidates.map((candidate) => adEventId.storyLead(candidate.runId)),
-        ),
-      ),
-    );
-  const leadContexts = new Map(leadRows.map((row) => [row.eventId, row.adContext]));
-
   let created = 0;
-  for (const { source, runId } of candidates) {
-    const inserted = await enqueueAdConversion(db, {
-      conversion: conversions.storyGenerated(runId),
-      authorId: source.authorId,
-      adContext: leadContexts.get(adEventId.storyLead(runId)) ?? null,
-      occurredAt: source.occurredAt,
-      sourceOutboxId: source.outboxId,
+  for (const source of sources) {
+    const evidence =
+      source.requestEvidence && 'capturedAt' in source.requestEvidence
+        ? source.requestEvidence
+        : null;
+    const capturedAt = Date.parse(evidence?.capturedAt ?? '');
+    const matchingRequest =
+      source.matchingSource &&
+      capturedAt >= start.getTime() &&
+      capturedAt <= source.occurredAt.getTime();
+    const reason =
+      source.consent?.adUserData === 'denied'
+        ? 'story_ad_evidence_denied'
+        : storyAdsSuppression(source.requestEvidence, source.receipt, now) ||
+          (matchingRequest ? undefined : 'story_ad_evidence_missing');
+    const conversion = conversions.storyGenerated(source.runId);
+    const inserted = await db.transaction(async (tx) => {
+      const rows = await insertAdConversionRow(tx, {
+        destination: AD_CONVERSION_DESTINATION,
+        eventId: conversion.eventId,
+        eventType: conversion.eventType,
+        customEventName: conversion.customEventName,
+        dedupeName: conversionDedupeName(conversion),
+        sourceOutboxId: source.outboxId,
+        authorId: source.authorId,
+        data: conversion.data,
+        occurredAt: source.occurredAt,
+        adContext:
+          evidence && !reason
+            ? {
+                adConsent: 'granted',
+                sourceUrl: ANALYTICS_BASE_URL,
+                capturedAt: evidence.capturedAt,
+                storyEvidence: withoutExpiredStoryClick(evidence, now),
+              }
+            : null,
+        ...(reason ? { skippedAt: now, lastError: reason } : {}),
+      });
+      await tx
+        .update(storyGenerationRequests)
+        .set({ storyAdsEvidence: null })
+        .where(
+          and(
+            eq(storyGenerationRequests.runId, source.runId),
+            isNotNull(storyGenerationRequests.storyAdsEvidence),
+          ),
+        );
+      return rows.length > 0;
     });
-    if (inserted) created += 1;
+    if (inserted) {
+      created += 1;
+      logAdOutcome(
+        {
+          eventId: conversion.eventId,
+          eventType: conversion.eventType,
+          dedupeName: 'story_generated',
+        },
+        reason ? 'skipped' : 'enqueued',
+        reason ? { reason } : undefined,
+      );
+    }
   }
   return { created };
 }
 
-type ContextResolution = { kind: 'ready'; context: AdContext } | { kind: 'defer' };
+type ContextResolution =
+  | { kind: 'ready'; context: AdContext }
+  | { kind: 'defer' }
+  | { kind: 'skip'; reason: StoryAdsSuppression };
 
 function deniedContext(now: Date): AdContext {
   return { adConsent: 'denied', sourceUrl: ANALYTICS_BASE_URL, capturedAt: now.toISOString() };
@@ -307,6 +400,8 @@ async function resolveDeliveryContext(
 ): Promise<ContextResolution> {
   // Advertising context must have been captured with the event; a later grant cannot
   // create consent for an earlier conversion.
+  if (entry.dedupeName === 'story_generated' && !entry.adContext?.storyEvidence)
+    return { kind: 'skip', reason: 'story_ad_evidence_missing' };
   const stored = entry.adContext ? sanitizeAdContext(entry.adContext) : undefined;
   if (stored) return { kind: 'ready', context: stored };
   if (!entry.authorId) return { kind: 'ready', context: deniedContext(now) };
@@ -347,7 +442,7 @@ async function resolveDeliveryContext(
     : [];
 
   if (!attribution) {
-    if (now.getTime() < occurredMs + CONTEXT_GRACE_MS) return { kind: 'defer' };
+    if (key && now.getTime() < occurredMs + CONTEXT_GRACE_MS) return { kind: 'defer' };
     return { kind: 'ready', context: deniedContext(now) };
   }
 
@@ -500,6 +595,13 @@ async function applyResult(
     return 'delivered';
   }
 
+  const lastError =
+    entry.dedupeName === 'story_generated'
+      ? result.status
+        ? `story_ad_http_${result.status}`
+        : 'story_ad_transport_failure'
+      : result.error.slice(0, LAST_ERROR_MAX_LENGTH);
+
   if (result.status === 401 || result.status === 403) {
     // Credential problems are not the event's fault: wait without consuming an attempt.
     await db
@@ -508,7 +610,7 @@ async function applyResult(
         availableAt: new Date(Date.now() + AUTH_RETRY_MS),
         claimToken: null,
         claimedAt: null,
-        lastError: result.error.slice(0, LAST_ERROR_MAX_LENGTH),
+        lastError,
       })
       .where(claimWhere);
     logAdOutcome(entry, 'failed', { status: result.status, reason: 'credentials_rejected' });
@@ -524,7 +626,7 @@ async function applyResult(
       availableAt: retryAt(attempts),
       claimToken: null,
       claimedAt: null,
-      lastError: result.error.slice(0, LAST_ERROR_MAX_LENGTH),
+      lastError,
       // A row that will never be sent must not keep a raw IP / user agent either.
       ...(exhausted ? { skippedAt: new Date(), adContext: null } : {}),
     })
@@ -684,14 +786,14 @@ export async function deliverAdConversions(): Promise<{
       continue;
     }
 
-    if (resolution.context.adConsent !== 'granted') {
+    if (resolution.kind === 'skip' || resolution.context.adConsent !== 'granted') {
       await db
         .update(adConversionOutbox)
         .set({
           skippedAt: new Date(),
           claimToken: null,
           claimedAt: null,
-          lastError: 'advertising_consent_missing',
+          lastError: resolution.kind === 'skip' ? resolution.reason : 'advertising_consent_missing',
           adContext: null,
         })
         .where(claimWhere);
@@ -720,14 +822,15 @@ export async function deliverAdConversions(): Promise<{
   const dispatch = async (items: PreparedEvent[]) => {
     const { result, blocked } = await sendWithReceipts(items);
     for (const item of items) {
-      if (!blocked.has(item.entry.outboxId)) continue;
+      const reason = blocked.get(item.entry.outboxId);
+      if (!reason) continue;
       await db
         .update(adConversionOutbox)
         .set({
           skippedAt: new Date(),
           claimToken: null,
           claimedAt: null,
-          lastError: 'no_matching_current_receipt',
+          lastError: reason,
           adContext: null,
         })
         .where(claimWhereFor(item.entry.outboxId, item.claimToken));

@@ -65,7 +65,10 @@ export async function GET(request: NextRequest) {
             lastError: fiscalDocument.lastError,
           }
         : null,
-      ecommerce: order.status === 'completed' ? buildPaymentOrderPurchasePayload(order) : undefined,
+      ecommerce:
+        order.status === 'completed'
+          ? buildPaymentOrderPurchasePayload(order, undefined, fiscalDocument ?? undefined)
+          : undefined,
     });
   } catch (error) {
     console.error('Error fetching Stripe checkout session:', error);

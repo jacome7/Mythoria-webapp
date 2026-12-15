@@ -67,7 +67,7 @@ export default function PublicPremiumBookPage({ slug }: { slug: string }) {
           )}
         </div>
       )}
-      <PremiumBookReader book={book.premiumBook} />
+      <PremiumBookReader book={book.premiumBook} sharePublicSlug={slug} />
       <QualifiedShareOpen publicSlug={slug} />
       <div className="mx-auto max-w-4xl px-4">
         <PublicStoryRating storyId={book.story.storyId} />

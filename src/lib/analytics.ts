@@ -43,11 +43,6 @@ export interface StoryEventParams extends AnalyticsEventParams {
   blocked_reason?: string;
 }
 
-export interface AuthEventParams extends AnalyticsEventParams {
-  user_id?: string;
-  method?: string;
-}
-
 export type PaidActionType = 'ebook' | 'audiobook' | 'print' | 'self_print' | 'ai_edit';
 export type PaidActionStage = 'started' | 'completed' | 'failed';
 
@@ -73,7 +68,14 @@ export function trackEvent(
   eventName: AnalyticsEvent,
   parameters?: Record<string, unknown>,
 ): boolean {
-  if (eventName === 'begin_checkout' || eventName === 'purchase' || eventName === 'refund')
+  if (
+    eventName === 'begin_checkout' ||
+    eventName === 'purchase' ||
+    eventName === 'refund' ||
+    eventName === 'login' ||
+    eventName === 'sign_up_started' ||
+    eventName === 'sign_up'
+  )
     return false;
   const measurementId = browserDestination();
   if (!measurementId) return false;
@@ -113,13 +115,6 @@ export function trackEvent(
     return false;
   }
 }
-
-export const trackAuth = {
-  signUpStarted: (params: AuthEventParams = {}) => trackEvent('sign_up_started', params),
-  login: ({ method }: AuthEventParams = {}) => {
-    trackEvent('login', { method: method || 'email' });
-  },
-};
 
 interface ItemListParams {
   item_list_id: string;

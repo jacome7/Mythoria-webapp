@@ -107,6 +107,89 @@ describe('durable outbox drains', () => {
     );
   });
 
+  it.each(['share', 'story_share_open', 'story_share_qualified_open'])(
+    'keeps the actual %s distinct from an earlier read',
+    async (eventName) => {
+      const params = {
+        story_share_item_id: 'abcdefabcdef',
+        story_share_scope: 'public',
+        story_share_method: 'email',
+      };
+      const entry = {
+        outboxId: 'second',
+        dedupeKey: 'second',
+        eventName,
+        authorId: 'viewer',
+        attributionId: 'receipt',
+        clientId: '123.456',
+        sessionId: 1712345678,
+        engagementTimeMsec: 1,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+        params,
+        occurredAt: new Date(),
+        attempts: 0,
+      };
+      mockPendingRows([entry]);
+      mockUpdate([entry]);
+      receiptMock.mockResolvedValue([
+        {
+          ...entry,
+          storyShareItemId: '111111111111',
+          storyShareMethod: 'copy_link',
+          storyShareScope: 'private_view',
+          storyShareTouchedAt: new Date(Date.now() - 10000),
+          storyShareExpiresAt: new Date(Date.now() + 10000),
+        },
+      ]);
+      validateEventMock.mockResolvedValue({ ok: true });
+      sendEventMock.mockResolvedValue({ ok: true });
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 1 });
+      expect(selectMock).toHaveBeenCalledTimes(1);
+      expect(sendEventMock.mock.calls[0][0].params).toEqual(params);
+      receiptMock.mockResolvedValueOnce([{ ...entry, sessionId: 456 }]);
+      expect(await deliverAnalytics()).toMatchObject({ skipped: 1 });
+      expect(sendEventMock).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each(['sign_up_started', 'login'])(
+    'freezes %s and strips grant details, even across a session refresh',
+    async (eventName) => {
+      const grant = new Date(Date.now() - 10000);
+      const entry = {
+        outboxId: 'auth',
+        dedupeKey: eventName + ':opaque',
+        eventName,
+        attributionId: 'receipt-1',
+        clientId: '123.456',
+        sessionId: 123,
+        engagementTimeMsec: 1,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+        params: { method: 'unknown', consent_version: 3, consent_choice_at: grant.toISOString() },
+        occurredAt: new Date(),
+        attempts: 0,
+      };
+      mockPendingRows([entry]);
+      mockUpdate([entry]);
+      const receipt = {
+        clientId: entry.clientId,
+        sessionId: 456,
+        consent: entry.consent,
+        consentVersion: 3,
+        consentChoiceAt: grant,
+      };
+      receiptMock.mockResolvedValue([receipt]);
+      validateEventMock.mockResolvedValue({ ok: true });
+      sendEventMock.mockResolvedValue({ ok: true });
+      await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 1 });
+      expect(sendEventMock.mock.calls[0][0].params).toEqual({ method: 'unknown' });
+      receiptMock
+        .mockResolvedValueOnce([receipt])
+        .mockResolvedValueOnce([{ ...receipt, consentChoiceAt: new Date() }]);
+      await expect(deliverAnalytics()).resolves.toMatchObject({ skipped: 1 });
+      expect(sendEventMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('does not claim pre-cutoff rows or drain without a production cutoff', async () => {
     const previousTarget = process.env.ANALYTICS_DELIVERY_TARGET;
     process.env.ANALYTICS_DELIVERY_TARGET = 'production';
@@ -330,8 +413,8 @@ describe('durable outbox drains', () => {
     async (_, clientId, sessionId) => {
       const pending = {
         outboxId: 'mismatch',
-        dedupeKey: 'share:mismatch',
-        eventName: 'share',
+        dedupeKey: 'story_generation_completed:mismatch',
+        eventName: 'story_generation_completed',
         authorId: 'author-1',
         attributionId: 'receipt-1',
         clientId: '123.456',

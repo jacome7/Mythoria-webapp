@@ -1,5 +1,18 @@
 import { createHash, randomUUID } from 'crypto';
-import { and, asc, eq, getTableColumns, gt, gte, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { db } from '@/db';
 import { restoreDirectOrder } from '@/lib/direct-payments';
 import {
@@ -7,6 +20,9 @@ import {
   analyticsAttributions,
   authorCreditBalances,
   creditLedger,
+  fiscalDocuments,
+  paymentOrders,
+  qualifiedShareOpens,
   stories,
   storyGenerationRequests,
   type AnalyticsConsent,
@@ -19,6 +35,7 @@ import {
   safeAdErrorMessage,
   scrubPaymentOrderAdContext,
 } from '@/lib/openai-ads/outbox';
+import { buildPaymentOrderPurchasePayload } from '@/db/services/payment';
 import { ga4Service } from './ga4';
 import {
   getProductionAnalyticsStart,
@@ -26,7 +43,13 @@ import {
   isGaClientId,
 } from './destinations';
 import { ANALYTICS_BASE_URL, sanitizeAnalyticsPageUrl } from './page-context';
-import { storyShareEventParams, storyShareFromCampaign } from './story-share';
+import { analyticsReference } from './reference';
+import {
+  isStoryShareMethod,
+  isStoryShareScope,
+  storyShareEventParams,
+  storyShareFromCampaign,
+} from './story-share';
 
 const MAX_DELIVERY_ATTEMPTS = 8;
 const BATCH_SIZE = 25;
@@ -63,7 +86,9 @@ function storyShareParamsForEvent(
   occurredAt: Date,
 ): Record<string, string> {
   if (
-    !attribution?.storyShareExpiresAt ||
+    !attribution?.storyShareTouchedAt ||
+    attribution.storyShareTouchedAt >= occurredAt ||
+    !attribution.storyShareExpiresAt ||
     attribution.storyShareExpiresAt <= occurredAt ||
     !attribution.storyShareItemId ||
     !attribution.storyShareMethod ||
@@ -87,6 +112,50 @@ function storyShareParamsForEvent(
   return context
     ? { story_share_attribution: 'within_30d', ...storyShareEventParams(context) }
     : {};
+}
+
+// Fiscal issuance runs independently of capture. Never estimate an allocation while it is pending.
+async function invoiceParams(entry: typeof analyticsOutbox.$inferSelect) {
+  const [record] = await db
+    .select({ order: paymentOrders, invoice: fiscalDocuments })
+    .from(paymentOrders)
+    .leftJoin(fiscalDocuments, eq(fiscalDocuments.orderId, paymentOrders.orderId))
+    .where(
+      and(
+        eq(paymentOrders.orderId, String(entry.params.transaction_id)),
+        eq(paymentOrders.authorId, entry.authorId ?? '00000000-0000-0000-0000-000000000000'),
+        eq(paymentOrders.status, 'completed'),
+      ),
+    )
+    .limit(1);
+  if (!record) return 'invoice_mismatch';
+  const { invoice, order } = record;
+  if (!invoice || ['draft', 'pending', 'issuing', 'failed'].includes(invoice.status))
+    return 'invoice_pending';
+  const purchase = buildPaymentOrderPurchasePayload(order, undefined, invoice);
+  if (!purchase) return 'invoice_mismatch';
+  const params = { ...entry.params };
+  delete params.awaiting_invoice;
+  if (entry.eventName === 'purchase') return { ...params, ...purchase };
+  const amount = params.refund_cents;
+  delete params.refund_cents;
+  const gross = Math.round((purchase.value + purchase.tax + (purchase.shipping ?? 0)) * 100);
+  if (
+    typeof amount !== 'number' ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > gross ||
+    (amount !== gross && (purchase.tax || purchase.shipping))
+  )
+    return 'refund_allocation_unknown';
+  return {
+    ...params,
+    currency: purchase.currency,
+    value: amount === gross ? purchase.value : amount / 100,
+    tax: purchase.tax,
+    shipping: purchase.shipping ?? 0,
+    ...(amount === gross && { items: purchase.items }),
+  };
 }
 
 export async function deliverAnalytics(): Promise<{
@@ -205,10 +274,45 @@ export async function deliverAnalytics(): Promise<{
       }
     }
     const commerce = ['begin_checkout', 'purchase', 'refund'].includes(claimed.eventName);
-    const frozen = commerce || claimed.eventName === 'sign_up';
+    const authEntry = claimed.eventName === 'sign_up_started' || claimed.eventName === 'login';
+    const shareEvent = ['share', 'story_share_open', 'story_share_qualified_open'].includes(
+      claimed.eventName,
+    );
+    const frozen = commerce || authEntry || claimed.eventName === 'sign_up';
     let effectiveEntry = claimed;
+    if (commerce && claimed.params.awaiting_invoice === true) {
+      const params = await invoiceParams(claimed);
+      if (typeof params === 'string') {
+        const pending =
+          params === 'invoice_pending' &&
+          Date.now() - claimed.occurredAt.getTime() < ATTRIBUTION_GRACE_MS;
+        await db
+          .update(analyticsOutbox)
+          .set({
+            claimToken: null,
+            claimedAt: null,
+            ...(pending
+              ? { availableAt: new Date(Date.now() + ATTRIBUTION_RETRY_MS), lastError: params }
+              : {
+                  skippedAt: new Date(),
+                  suppressionReason: params === 'invoice_pending' ? 'invoice_unavailable' : params,
+                }),
+          })
+          .where(claimWhere);
+        if (pending) deferred++;
+        else skipped++;
+        continue;
+      }
+      effectiveEntry = { ...claimed, params };
+    }
+    if (authEntry) {
+      const params = { ...claimed.params };
+      delete params.consent_version;
+      delete params.consent_choice_at;
+      effectiveEntry = { ...claimed, params };
+    }
     let effectiveAttribution: typeof analyticsAttributions.$inferSelect | undefined;
-    if (!frozen && effectiveEntry.authorId && effectiveEntry.attributionId) {
+    if (!frozen && !shareEvent && effectiveEntry.authorId && effectiveEntry.attributionId) {
       const eventTimeConditions = [
         isNull(analyticsAttributions.revokedAt),
         lte(analyticsAttributions.createdAt, effectiveEntry.occurredAt),
@@ -291,6 +395,7 @@ export async function deliverAnalytics(): Promise<{
 
     if (
       !frozen &&
+      !shareEvent &&
       !effectiveAttribution &&
       effectiveEntry.attributionId &&
       effectiveEntry.authorId
@@ -389,6 +494,42 @@ export async function deliverAnalytics(): Promise<{
       continue;
     }
 
+    // Only attach a qualified read on this exact receipt before the business event.
+    // The original paid campaign, client and session stay frozen.
+    if (
+      process.env.GROWTH_MEASUREMENT_V2_ENABLED === 'true' &&
+      effectiveEntry.authorId &&
+      (claimed.eventName === 'sign_up' || claimed.eventName === 'purchase')
+    ) {
+      const [read] = await db
+        .select()
+        .from(qualifiedShareOpens)
+        .where(
+          and(
+            eq(qualifiedShareOpens.receiptId, effectiveEntry.attributionId),
+            eq(qualifiedShareOpens.authorId, effectiveEntry.authorId),
+            gte(
+              qualifiedShareOpens.openedAt,
+              new Date(claimed.occurredAt.getTime() - 30 * 86400000),
+            ),
+            lt(qualifiedShareOpens.openedAt, claimed.occurredAt),
+          ),
+        )
+        .orderBy(desc(qualifiedShareOpens.openedAt), desc(qualifiedShareOpens.openId))
+        .limit(1);
+      if (read && isStoryShareMethod(read.method) && isStoryShareScope(read.scope)) {
+        effectiveEntry.params = {
+          ...effectiveEntry.params,
+          story_share_attribution: 'within_30d',
+          ...storyShareEventParams({
+            method: read.method,
+            scope: read.scope,
+            itemId: analyticsReference(read.storyId),
+          }),
+        };
+      }
+    }
+
     const event = {
       eventName: effectiveEntry.eventName,
       clientId: effectiveEntry.clientId!,
@@ -428,7 +569,7 @@ export async function deliverAnalytics(): Promise<{
               gt(analyticsAttributions.expiresAt, new Date()),
               gt(analyticsAttributions.expiresAt, event.occurredAt),
               claimed.eventName === 'sign_up'
-                ? sql`exists(select 1 from analytics_signup_handoffs h where h.author_id=${effectiveEntry.authorId} and h.attribution_id=${attributionId} and h.consumed_at is not null and h.client_id=${event.clientId} and h.session_id=${event.sessionId} and h.occurred_at<=${event.occurredAt.toISOString()}::timestamptz)`
+                ? sql`exists(select 1 from analytics_signup_handoffs h where h.author_id=${effectiveEntry.authorId} and h.attribution_id=${attributionId} and h.consumed_at is not null and h.consent_version=${analyticsAttributions.consentVersion} and h.consent_choice_at=${analyticsAttributions.consentChoiceAt} and h.client_id=${event.clientId} and h.session_id=${event.sessionId} and h.occurred_at<=${event.occurredAt.toISOString()}::timestamptz)`
                 : undefined,
               commerce
                 ? sql`exists(select 1 from payment_orders p where p.order_id::text=${event.eventName === 'begin_checkout' ? claimed.dedupeKey.slice('begin_checkout:'.length) : String(event.params.transaction_id ?? '')}
@@ -440,15 +581,17 @@ export async function deliverAnalytics(): Promise<{
               and (p.metadata#>>'{analytics,consent_granted_at}')::timestamptz=${analyticsAttributions.consentChoiceAt}
               and p.metadata#>>'{analytics,analytics_storage}'='granted')`
                 : undefined,
-              frozen
-                ? eq(
-                    analyticsAttributions.authorId,
-                    effectiveEntry.authorId ?? '00000000-0000-0000-0000-000000000000',
-                  )
-                : or(
-                    isNull(analyticsAttributions.latestAttributionAt),
-                    lte(analyticsAttributions.latestAttributionAt, event.occurredAt),
-                  ),
+              authEntry
+                ? undefined
+                : frozen
+                  ? eq(
+                      analyticsAttributions.authorId,
+                      effectiveEntry.authorId ?? '00000000-0000-0000-0000-000000000000',
+                    )
+                  : or(
+                      isNull(analyticsAttributions.latestAttributionAt),
+                      lte(analyticsAttributions.latestAttributionAt, event.occurredAt),
+                    ),
               effectiveEntry.authorId
                 ? or(
                     isNull(analyticsAttributions.authorId),
@@ -460,6 +603,10 @@ export async function deliverAnalytics(): Promise<{
           .for('share');
         if (
           !receipt ||
+          (authEntry &&
+            (receipt.consentVersion !== claimed.params.consent_version ||
+              !receipt.consentChoiceAt ||
+              receipt.consentChoiceAt.toISOString() !== claimed.params.consent_choice_at)) ||
           (!frozen &&
             (receipt.clientId !== event.clientId || receipt.sessionId !== event.sessionId)) ||
           receipt.consent.analyticsStorage !== 'granted'
@@ -515,6 +662,7 @@ export async function deliverAnalytics(): Promise<{
         .update(analyticsOutbox)
         .set({
           deliveredAt: new Date(),
+          ...(claimed.params.awaiting_invoice === true && { params: effectiveEntry.params }),
           attempts: effectiveEntry.attempts + 1,
           claimToken: null,
           claimedAt: null,
