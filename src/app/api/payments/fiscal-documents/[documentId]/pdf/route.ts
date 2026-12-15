@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { fiscalDocumentService } from '@/db/services';
+import { canDownloadFiscalPdf } from '@/db/services/fiscal-refunds';
 import { getCurrentAuthor } from '@/lib/auth';
 import { downloadFiscalDocumentPdf } from '@/lib/keyinvoice/pdf-storage';
 
@@ -18,7 +19,7 @@ export async function GET(
 
     const { documentId } = await params;
     const document = await fiscalDocumentService.getForAuthor(documentId, author.authorId);
-    if (!document || document.status !== 'issued' || !document.pdfStoragePath) {
+    if (!document?.pdfStoragePath || !canDownloadFiscalPdf(document.status)) {
       return NextResponse.json({ error: 'Fiscal document PDF not found' }, { status: 404 });
     }
 

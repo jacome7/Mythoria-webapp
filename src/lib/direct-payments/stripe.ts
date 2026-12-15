@@ -9,6 +9,7 @@ import {
   printFulfillments,
   type DirectRefundStatus,
 } from '@/db/schema';
+import { recordSettledFiscalRefund } from '@/db/services/fiscal-refunds';
 import { getStripeClient, mapToStripeCheckoutLocale } from '@/db/services/payment';
 import { recordDirectPurchase } from '@/lib/direct-purchase';
 import { isDirectPackProduct, openDirectRefundStatuses, type DirectProduct } from './catalog';
@@ -25,6 +26,7 @@ import {
   revokeDirectPack,
   type DirectOrder,
 } from './orders';
+import { directStripeTaxCode, snapshotDirectStripeTax } from './stripe-tax';
 
 const productNames: Record<DirectProduct, [string, string, string, string, string]> = {
   ebook: [
@@ -67,15 +69,6 @@ const productNames: Record<DirectProduct, [string, string, string, string, strin
 };
 const localePrefixes = ['en', 'pt', 'es', 'fr', 'de'];
 
-function directTaxCode(product: DirectProduct) {
-  const raw = process.env.DIRECT_STRIPE_TAX_CODES_JSON;
-  if (!raw) return {};
-  const code = JSON.parse(raw)?.[product];
-  if (typeof code !== 'string' || !/^txcd_\d{8}$/.test(code))
-    throw new DirectPaymentError('tax_code_missing', 503);
-  return { tax_code: code };
-}
-
 function stripeId(value: { id: string } | string | null | undefined) {
   return typeof value === 'string' ? value : (value?.id ?? null);
 }
@@ -99,7 +92,9 @@ async function createSession(
   order: DirectOrder,
   paymentOrder: NonNullable<Awaited<ReturnType<typeof externalOrder>>>,
 ) {
-  const metadata = paymentOrder.metadata as { direct?: { email: string; locale?: string } } | null;
+  const metadata = paymentOrder.metadata as {
+    direct?: { email: string; locale?: string; taxCode?: string };
+  } | null;
   const checkout = metadata?.direct;
   if (!checkout || !order.expiresAt) throw new Error('Direct Checkout details are missing');
   const locale = mapToStripeCheckoutLocale(checkout.locale);
@@ -127,7 +122,10 @@ async function createSession(
             currency: 'eur',
             unit_amount: order.stripeCents,
             tax_behavior: 'inclusive',
-            product_data: { name: title, ...directTaxCode(order.product) },
+            product_data: {
+              name: title,
+              tax_code: checkout.taxCode ?? directStripeTaxCode(order.product),
+            },
           },
           quantity: 1,
         },
@@ -264,6 +262,7 @@ async function syncPaidSession(order: DirectOrder, session: Stripe.Checkout.Sess
               }),
             amountSubtotal: session.amount_subtotal,
             totalDetails: session.total_details,
+            taxSnapshot: snapshotDirectStripeTax(session),
             customerDetails: session.customer_details,
           },
         },
@@ -304,7 +303,11 @@ async function syncPaidSession(order: DirectOrder, session: Stripe.Checkout.Sess
 
 function retrieveSession(id: string) {
   return getStripeClient().checkout.sessions.retrieve(id, {
-    expand: ['payment_intent.payment_method', 'payment_intent.latest_charge.balance_transaction'],
+    expand: [
+      'payment_intent.payment_method',
+      'payment_intent.latest_charge.balance_transaction',
+      'total_details.breakdown',
+    ],
   });
 }
 
@@ -420,12 +423,15 @@ async function applyDirectRefund(
   current: DirectOrder,
   charge: Stripe.Charge,
 ) {
-  if (
-    charge.currency !== 'eur' ||
-    charge.amount !== current.stripeCents ||
-    charge.amount_refunded <= current.refundedCents
-  )
-    return current;
+  if (charge.currency !== 'eur' || charge.amount !== current.stripeCents) return current;
+  if (current.paymentOrderId && charge.amount_refunded > 0) {
+    await recordSettledFiscalRefund(tx, {
+      orderId: current.paymentOrderId,
+      chargeId: charge.id,
+      amountRefundedCents: charge.amount_refunded,
+    });
+  }
+  if (charge.amount_refunded <= current.refundedCents) return current;
   if (current.balanceConvertedCents) {
     // An external operator bypassed the application's refund lock.
     directPaymentLogger.error('external_refund_after_balance_conversion', { orderId: current.id });

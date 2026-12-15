@@ -42,6 +42,7 @@ import { conversions, type CreditPackageConversionInput } from '../../lib/openai
 import { enqueueAdConversion } from '../../lib/openai-ads/outbox';
 import { sanitizeAdContext, type AdContext } from '../../lib/openai-ads/types';
 import { creditPackagesService } from './credit-packages';
+import { canDownloadFiscalPdf, recordSettledFiscalRefund } from './fiscal-refunds';
 
 type StripeClientConfig = NonNullable<ConstructorParameters<typeof Stripe>[1]>;
 // Keep the previous SDK's wire API version until the payment contract is migrated.
@@ -844,13 +845,13 @@ export const paymentService = {
           return { success: true, message: 'Stripe payment intent failed' };
 
         case 'charge.refunded':
-          await this.reconcileReferralCharge((event.data.object as Stripe.Charge).id, event.id);
           await this.recordStripeChargeEvent(
             event.data.object as Stripe.Charge,
             'refund_completed',
             event.id,
             getStripeRefundAmountCents(event, event.data.object as Stripe.Charge),
           );
+          await this.reconcileReferralCharge((event.data.object as Stripe.Charge).id, event.id);
           return { success: true, message: 'Stripe charge refund recorded' };
 
         case 'charge.dispute.created':
@@ -1206,6 +1207,27 @@ export const paymentService = {
     if (!order) return;
 
     await db.transaction(async (tx) => {
+      if (eventType === 'refund_completed') {
+        await recordSettledFiscalRefund(tx, {
+          orderId: order.orderId,
+          chargeId: charge.id,
+          amountRefundedCents: charge.amount_refunded,
+        });
+        if (stripeEventId) {
+          const [recorded] = await tx
+            .select({ id: paymentEvents.eventId })
+            .from(paymentEvents)
+            .where(
+              and(
+                eq(paymentEvents.orderId, order.orderId),
+                eq(paymentEvents.eventType, eventType),
+                sql`${paymentEvents.data}->>'stripeEventId' = ${stripeEventId}`,
+              ),
+            )
+            .limit(1);
+          if (recorded) return;
+        }
+      }
       await tx.insert(paymentEvents).values({
         orderId: order.orderId,
         eventType,
@@ -1257,17 +1279,6 @@ export const paymentService = {
           .onConflictDoNothing({ target: analyticsOutbox.dedupeKey });
       }
     });
-
-    try {
-      const { fiscalDocumentService } = await import('./fiscal-documents');
-      await fiscalDocumentService.recordFiscalEventForOrder(order.orderId, eventType, {
-        provider: 'stripe',
-        stripeEventId,
-        charge,
-      });
-    } catch (error) {
-      console.error('Failed to record fiscal refund event:', error);
-    }
   },
 
   async recordStripeDisputeEvent(dispute: Stripe.Dispute, stripeEventId?: string) {
@@ -1601,7 +1612,8 @@ export const paymentService = {
               docType: order.fiscalDocumentDocType,
               issuedAt: order.fiscalDocumentIssuedAt,
               pdfUrl:
-                order.fiscalDocumentStatus === 'issued' && order.fiscalDocumentPdfStoragePath
+                canDownloadFiscalPdf(order.fiscalDocumentStatus) &&
+                order.fiscalDocumentPdfStoragePath
                   ? `/api/payments/fiscal-documents/${order.fiscalDocumentId}/pdf`
                   : null,
               lastError: order.fiscalDocumentLastError,

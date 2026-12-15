@@ -180,6 +180,8 @@ WebApp owns physical order intents, immutable shipping snapshots and the credit 
 
 ## Direct payments
 
+Stripe-funded orders require an explicit product tax code before reservation. Direct invoices require Stripe VAT evidence. Never apply the historical credit fallback to these orders. See the [release checklist](docs/direct-payments-release.md) for manual refund review and scheduler activation.
+
 The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
 
 <!-- BEGIN:nextjs-agent-upgrade -->

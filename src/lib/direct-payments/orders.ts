@@ -49,6 +49,7 @@ import {
   type DirectCheckoutRequest,
   type DirectQuoteRequest,
 } from './order-input';
+import { directStripeTaxCode } from './stripe-tax';
 
 export type DirectOrder = typeof directOrders.$inferSelect;
 const localHoldMs = 30 * 60 * 1000;
@@ -357,6 +358,7 @@ export async function reserveDirectOrder(
     const expiresAt =
       !external && pack ? null : new Date(now.getTime() + (external ? stripeHoldMs : localHoldMs));
     if (external) {
+      const taxCode = directStripeTaxCode(quote.product);
       const [paymentOrder] = await tx
         .insert(paymentOrders)
         .values({
@@ -382,6 +384,7 @@ export async function reserveDirectOrder(
               targetId: quote.targetId,
               email: checkout.email,
               locale: checkout.locale,
+              taxCode,
             },
           },
           expiresAt,

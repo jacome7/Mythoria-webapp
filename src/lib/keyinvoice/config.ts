@@ -1,3 +1,5 @@
+import type { DirectStripeTaxSnapshot } from '@/lib/direct-payments/stripe-tax';
+
 export const KEYINVOICE_API_URL = 'https://login.keyinvoice.com/API5.php';
 export const FINAL_CONSUMER_VATIN = '999999990';
 export const DEFAULT_KEYINVOICE_DOC_TYPE = '34';
@@ -21,6 +23,13 @@ export interface KeyInvoiceTaxSelection {
   effectiveVatRate: number | null;
   usedFallback: boolean;
   sourceKey?: string;
+}
+
+export class DirectKeyInvoiceTaxHold extends Error {
+  constructor(reason: string) {
+    super(`Direct Stripe VAT requires fiscal review: ${reason}`);
+    this.name = 'DirectKeyInvoiceTaxHold';
+  }
 }
 
 function optionalEnv(name: string): string | undefined {
@@ -169,5 +178,67 @@ export function selectKeyInvoiceTax(params: {
     effectiveVatRate,
     usedFallback: true,
     sourceKey: 'fallback',
+  };
+}
+
+export function selectDirectKeyInvoiceTax({
+  amountTotalCents,
+  taxSnapshot,
+  taxIdByRate,
+}: {
+  amountTotalCents: number;
+  taxSnapshot?: DirectStripeTaxSnapshot | null;
+  taxIdByRate: Record<string, string>;
+}): KeyInvoiceTaxSelection {
+  if (!taxSnapshot?.enabled || taxSnapshot.status !== 'complete') {
+    throw new DirectKeyInvoiceTaxHold('automatic tax evidence is missing or incomplete');
+  }
+  if (taxSnapshot.taxes?.length !== 1) {
+    throw new DirectKeyInvoiceTaxHold('expected one Stripe tax breakdown entry');
+  }
+  const [tax] = taxSnapshot.taxes;
+  if (
+    tax?.country !== 'PT' ||
+    tax.state !== null ||
+    tax.jurisdictionLevel !== 'country' ||
+    !tax.jurisdiction
+  ) {
+    throw new DirectKeyInvoiceTaxHold('Stripe tax jurisdiction requires separate approval');
+  }
+  if (
+    tax.taxType !== 'vat' ||
+    tax.rateType !== 'percentage' ||
+    tax.inclusive !== true ||
+    (tax.reason !== 'standard_rated' && tax.reason !== 'reduced_rated') ||
+    typeof tax.rate !== 'number' ||
+    !Number.isFinite(tax.rate) ||
+    tax.rate <= 0 ||
+    tax.rate > 100 ||
+    tax.statutoryRate !== tax.rate
+  ) {
+    throw new DirectKeyInvoiceTaxHold('expected regular inclusive VAT at a confirmed rate');
+  }
+  if (
+    !Number.isSafeInteger(amountTotalCents) ||
+    amountTotalCents <= 0 ||
+    tax.amountCents !== taxSnapshot.amountTaxCents ||
+    tax.amountCents !== Math.round((amountTotalCents * tax.rate) / (100 + tax.rate))
+  ) {
+    throw new DirectKeyInvoiceTaxHold(
+      'Stripe tax amounts do not reconcile with the captured total',
+    );
+  }
+
+  const sourceKey = normalizeRateKey(tax.rate);
+  const taxId = Number(sourceKey) === tax.rate ? taxIdByRate[sourceKey] : undefined;
+  if (!taxId) {
+    throw new DirectKeyInvoiceTaxHold('no exact KeyInvoice rate mapping is configured');
+  }
+  return {
+    taxId,
+    vatRate: tax.rate,
+    effectiveVatRate: tax.rate,
+    usedFallback: false,
+    sourceKey,
   };
 }

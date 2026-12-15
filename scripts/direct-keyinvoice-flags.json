@@ -1,0 +1,6 @@
+{
+  "--update-env-vars": {
+    "KEYINVOICE_TAX_ID_BY_RATE_JSON": "{\"6\":\"3\",\"23\":\"1\"}",
+    "KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON": "{\"credits5\":\"Mythoria-Pack-05\",\"credits10\":\"Mythoria-Pack-10\",\"credits30\":\"Mythoria-Pack-30\",\"credits100\":\"Mythoria-Pack-100\",\"direct_ebook\":\"MYT-EBOOK\",\"direct_premium_ebook\":\"MYT-PREMIUM\",\"direct_audiobook\":\"MYT-AUDIO\",\"direct_self_print\":\"MYT-PDF\",\"direct_image_edits\":\"MYT-IMG5\",\"direct_text_edits\":\"MYT-TXT20\",\"direct_print\":\"MYT-PRINT\"}"
+  }
+}

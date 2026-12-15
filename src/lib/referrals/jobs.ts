@@ -292,7 +292,10 @@ export async function drainReferralOutbox() {
         if (row.kind === 'payment-fiscal-document') {
           const { fiscalDocumentService } = await import('@/db/services/fiscal-documents');
           const document = await fiscalDocumentService.issueForCompletedStripeOrder(order);
-          if (!document || document.status !== 'issued')
+          if (
+            !document ||
+            !['issued', 'credit_note_required', 'credit_note_issued'].includes(document.status)
+          )
             throw new Error('fiscal_document_not_issued');
         } else {
           const [author] = await db

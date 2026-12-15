@@ -14,6 +14,8 @@ import {
   directOrderRefunds,
   directOrders,
   directWalletLedger,
+  fiscalDocumentEvents,
+  fiscalDocuments,
   paymentEvents,
   paymentOrders,
   printFulfillments,
@@ -29,7 +31,7 @@ import {
   referralSnapshots,
   referralTerms,
 } from '@/db/schema';
-import { lineItemsFromOrder } from '@/db/services/fiscal-documents';
+import { fiscalDocumentService, lineItemsFromOrder } from '@/db/services/fiscal-documents';
 import { finishDirectEditJob } from '@/lib/direct-edit-jobs';
 import { buildKeyInvoiceDocumentPayload } from '@/lib/keyinvoice/document-builder';
 import { cancelPrintBeforeDispatch, requestPrintCancellation } from '@/lib/print/cancellation';
@@ -93,6 +95,12 @@ const checkout = {
 (target ? describe : describe.skip)('direct orders in isolated PostgreSQL', () => {
   let pool: Pool;
   const flags = {
+    KEYINVOICE_ENABLED: 'true',
+    KEYINVOICE_DRAFT_ONLY: 'true',
+    KEYINVOICE_TAX_ID_BY_RATE_JSON: '{"6":"3","23":"1"}',
+    KEYINVOICE_FALLBACK_TAX_ID: '3',
+    KEYINVOICE_PAYMENT_METHOD_ID_STRIPE: '7',
+    KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON: '{"direct_text_edits":"MYT-TXT20"}',
     DIRECT_PAYMENTS_ENABLED: 'true',
     DIRECT_STRIPE_TAX_CODES_JSON: JSON.stringify({
       ebook: 'txcd_00000001',
@@ -186,6 +194,7 @@ const checkout = {
   }
 
   function stripeSession(order: DirectOrder, paid: boolean): Stripe.Checkout.Session {
+    const tax = paid ? Math.round((order.stripeCents * 23) / 123) : 0;
     return {
       id: `cs_${order.id}`,
       url: 'https://checkout.stripe.example/sandbox',
@@ -205,6 +214,7 @@ const checkout = {
             id: `pi_${order.id}`,
             payment_method: { type: 'card' },
             latest_charge: {
+              id: `ch_${order.id}`,
               amount: order.stripeCents,
               amount_refunded: 0,
               currency: 'eur',
@@ -212,7 +222,34 @@ const checkout = {
             },
           }
         : null,
-      total_details: { amount_tax: paid ? 10 : 0, amount_shipping: 0, amount_discount: 0 },
+      automatic_tax: { enabled: true, status: paid ? 'complete' : null },
+      total_details: {
+        amount_tax: tax,
+        amount_shipping: 0,
+        amount_discount: 0,
+        ...(paid && {
+          breakdown: {
+            taxes: [
+              {
+                amount: tax,
+                taxable_amount: order.stripeCents - tax,
+                taxability_reason: 'standard_rated',
+                rate: {
+                  percentage: 23,
+                  effective_percentage: 23,
+                  inclusive: true,
+                  tax_type: 'vat',
+                  rate_type: 'percentage',
+                  country: 'PT',
+                  jurisdiction: 'Portugal',
+                  jurisdiction_level: 'country',
+                  state: null,
+                },
+              },
+            ],
+          },
+        }),
+      },
     } as unknown as Stripe.Checkout.Session;
   }
 
@@ -237,6 +274,9 @@ const checkout = {
     mockStripe.checkout.sessions.retrieve.mockResolvedValue(settled);
     const event = { type: 'checkout.session.completed', data: { object: settled } } as Stripe.Event;
     await Promise.all([handleDirectStripeEvent(event), handleDirectStripeEvent(event)]);
+    expect(mockStripe.checkout.sessions.retrieve).toHaveBeenLastCalledWith(settled.id, {
+      expand: expect.arrayContaining(['total_details.breakdown']),
+    });
     expect(
       await mockDatabase
         .select()
@@ -255,7 +295,16 @@ const checkout = {
     expect(payment).toMatchObject({
       amount: order.stripeCents,
       status: 'completed',
-      metadata: { stripe: { feeCents: 27, feeCurrency: 'eur' } },
+      metadata: {
+        stripe: {
+          feeCents: 27,
+          feeCurrency: 'eur',
+          taxSnapshot: {
+            status: 'complete',
+            taxes: [{ rate: 23, reason: 'standard_rated', country: 'PT' }],
+          },
+        },
+      },
     });
     expect(
       await mockDatabase
@@ -268,6 +317,28 @@ const checkout = {
     expect((await getOwnedDirectOrder(order.authorId, order.id)).status).toBe(expectedStatus);
     return payment;
   }
+
+  it('holds missing VAT and uses the confirmed rate on a 50-cent Stripe remainder', async () => {
+    const authorId = await fixture(200);
+    const order = await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    expect(order.stripeCents).toBe(50);
+    const payment = await confirmExternal(order);
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const held = await fiscalDocumentService.issueForCompletedStripeOrder({
+        ...payment,
+        metadata: { stripe: { totalDetails: { amount_tax: 9 } } },
+      });
+      expect(held).toMatchObject({
+        status: 'failed',
+        lastError: expect.stringContaining('requires fiscal review'),
+      });
+      const draft = await fiscalDocumentService.issueForCompletedStripeOrder(payment);
+      expect(draft).toMatchObject({ status: 'draft', taxId: '1', vatRate: '23.00' });
+    } finally {
+      log.mockRestore();
+    }
+  });
 
   it('records only the Stripe portion for a referred three-pack purchase and skips wallet-only settlement', async () => {
     const authorId = await fixture(623);
@@ -357,7 +428,9 @@ const checkout = {
         .from(analyticsOutbox)
         .where(eq(analyticsOutbox.dedupeKey, `purchase:${cash.id}`)),
     ).toMatchObject([
-      { params: { value: 1.17, tax: 0.1, items: [{ item_id: 'direct_text_edits', price: 1.17 }] } },
+      {
+        params: { value: 1.03, tax: 0.24, items: [{ item_id: 'direct_text_edits', price: 1.03 }] },
+      },
     ]);
     const fiscal = buildKeyInvoiceDocumentPayload({
       orderId: cash.id,
@@ -477,6 +550,7 @@ const checkout = {
       metadata: request.metadata,
     }));
     const charge = {
+      id: `ch_${order.id}`,
       amount: order.stripeCents,
       amount_refunded: order.stripeCents,
       currency: 'eur',
@@ -507,6 +581,49 @@ const checkout = {
     });
     return jobId;
   }
+
+  it('flags a refund arriving before the fiscal worker and deduplicates replayed charges', async () => {
+    const order = await mixedTextPack(await fixture(100));
+    const event = mockPackRefund(order);
+    await handleDirectStripeEvent(event);
+    await handleDirectStripeEvent(event);
+    const [payment] = await mockDatabase
+      .select()
+      .from(paymentOrders)
+      .where(eq(paymentOrders.orderId, order.id));
+    const held = await fiscalDocumentService.issueForCompletedStripeOrder(payment);
+    expect(held).toMatchObject({ status: 'credit_note_required', docNum: null });
+    const events = await mockDatabase
+      .select()
+      .from(fiscalDocumentEvents)
+      .where(eq(fiscalDocumentEvents.orderId, order.id));
+    expect(events.filter((e) => e.eventType === 'stripe_refund_settled')).toHaveLength(1);
+    expect(events.some((e) => e.eventType === 'insert_document_requested')).toBe(false);
+  });
+
+  it('does not reopen an existing credit note on a legacy charge replay', async () => {
+    const order = await mixedTextPack(await fixture(100));
+    const event = mockPackRefund(order);
+    await mockDatabase.insert(fiscalDocuments).values({
+      orderId: order.id,
+      authorId: order.authorId,
+      status: 'credit_note_issued',
+      docType: '34',
+      docNum: '123',
+      customerMode: 'final_consumer',
+    });
+    await mockDatabase.insert(fiscalDocumentEvents).values({
+      orderId: order.id,
+      eventType: 'refund_completed',
+      responsePayload: { charge: event.data.object },
+    });
+    await handleDirectStripeEvent(event);
+    const [document] = await mockDatabase
+      .select()
+      .from(fiscalDocuments)
+      .where(eq(fiscalDocuments.orderId, order.id));
+    expect(document.status).toBe('credit_note_issued');
+  });
 
   it('refunds the original wallet contribution once after a failed paid translation', async () => {
     const authorId = await fixture(100);
@@ -750,6 +867,48 @@ const checkout = {
     await directReconciliationCandidates();
   });
 
+  it('rejects a Stripe-backed checkout with no configured product tax code before reserving balance', async () => {
+    const authorId = await fixture(280);
+    const targetId = await story(authorId, 'published');
+    const input = checkoutRequest('audiobook', targetId);
+    const taxCodes = flags.DIRECT_STRIPE_TAX_CODES_JSON;
+    delete process.env.DIRECT_STRIPE_TAX_CODES_JSON;
+    try {
+      await expect(reserveDirectOrder(authorId, input, checkout)).rejects.toMatchObject({
+        code: 'tax_code_missing',
+        status: 503,
+      });
+      expect(await getDirectBalance(authorId)).toMatchObject({ balanceCents: 280 });
+      expect(
+        await mockDatabase.select().from(directOrders).where(eq(directOrders.authorId, authorId)),
+      ).toHaveLength(0);
+      expect(mockStripe.checkout.sessions.create).not.toHaveBeenCalled();
+
+      process.env.DIRECT_STRIPE_TAX_CODES_JSON = taxCodes;
+      const order = await reserveDirectOrder(authorId, input, checkout);
+      delete process.env.DIRECT_STRIPE_TAX_CODES_JSON;
+      const open = stripeSession(order, false);
+      mockStripe.checkout.sessions.create.mockResolvedValue(open);
+      await expect(syncDirectStripeOrder(order, true)).resolves.toMatchObject({
+        checkoutUrl: open.url,
+      });
+      expect(mockStripe.checkout.sessions.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          line_items: [
+            expect.objectContaining({
+              price_data: expect.objectContaining({
+                product_data: expect.objectContaining({ tax_code: 'txcd_00000002' }),
+              }),
+            }),
+          ],
+        }),
+        { idempotencyKey: `direct-order:${order.id}` },
+      );
+    } finally {
+      process.env.DIRECT_STRIPE_TAX_CODES_JSON = taxCodes;
+    }
+  });
+
   it('reserves an original-method refund before touching Stripe and never releases wallet twice', async () => {
     const authorId = await fixture(150);
     const targetId = await story(authorId, 'published');
@@ -786,6 +945,7 @@ const checkout = {
       }),
     ).rejects.toMatchObject({ status: 402 });
     mockStripe.charges.retrieve.mockResolvedValue({
+      id: 'ch_sandbox',
       amount: 150,
       amount_refunded: 150,
       currency: 'eur',
@@ -885,6 +1045,7 @@ const checkout = {
       metadata: request.metadata,
     }));
     mockStripe.charges.retrieve.mockResolvedValue({
+      id: 'ch_sandbox',
       amount: order.stripeCents,
       amount_refunded: order.stripeCents,
       currency: 'eur',
@@ -1104,6 +1265,7 @@ const checkout = {
           metadata: request.metadata,
         }));
         mockStripe.charges.retrieve.mockResolvedValue({
+          id: 'ch_sandbox',
           amount: payment.stripeCents,
           amount_refunded: payment.stripeCents,
           currency: 'eur',

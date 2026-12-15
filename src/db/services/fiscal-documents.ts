@@ -1,6 +1,13 @@
 import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { issueClaimPredicate, issueFence } from './fiscal-document-guards';
+import {
+  canDownloadFiscalPdf,
+  fiscalRefundReviewValues,
+  flagFiscalRefund,
+  hasSettledFiscalRefund,
+  lockFiscalPayment,
+} from './fiscal-refunds';
 
 import { db } from '@/db';
 import {
@@ -14,10 +21,13 @@ import {
   type PaymentOrder,
 } from '@/db/schema';
 import { keyInvoiceClient } from '@/lib/keyinvoice/client';
+import type { DirectStripeTaxSnapshot } from '@/lib/direct-payments/stripe-tax';
 import {
+  DirectKeyInvoiceTaxHold,
   FINAL_CONSUMER_VATIN,
   isKeyInvoiceEnabled,
   loadKeyInvoiceIssueConfig,
+  selectDirectKeyInvoiceTax,
   selectKeyInvoiceTax,
 } from '@/lib/keyinvoice/config';
 import {
@@ -77,6 +87,7 @@ interface StripeCheckoutMetadata {
     checkoutSessionId?: string | null;
     paymentIntentId?: string | null;
     paymentStatus?: string | null;
+    taxSnapshot?: DirectStripeTaxSnapshot | null;
     totalDetails?: {
       amount_tax?: number | null;
     } | null;
@@ -244,7 +255,7 @@ function formatFullDocNumber(
 }
 
 function fiscalPdfUrl(document: FiscalDocument | null | undefined): string | null {
-  if (!document?.pdfStoragePath || document.status !== 'issued') return null;
+  if (!document?.pdfStoragePath || !canDownloadFiscalPdf(document.status)) return null;
   return `/api/payments/fiscal-documents/${document.id}/pdf`;
 }
 
@@ -495,23 +506,42 @@ async function markFailed(document: FiscalDocument, error: unknown): Promise<voi
   const message = toErrorMessage(error);
   const nextRetryAt = retryTime(document.attemptCount || 1);
 
-  const [failed] = await db
-    .update(fiscalDocuments)
-    .set({
-      status: 'failed',
-      lastError: message,
-      nextRetryAt,
-      updatedAt: new Date(),
-    })
-    .where(issueFence(document))
-    .returning();
+  await db.transaction(async (tx) => {
+    await lockFiscalPayment(tx, document.orderId);
+    const [failed] = await tx
+      .update(fiscalDocuments)
+      .set({
+        status: 'failed',
+        lastError: message,
+        nextRetryAt,
+        updatedAt: new Date(),
+      })
+      .where(issueFence(document))
+      .returning();
+    if (!failed) return;
+    await tx.insert(fiscalDocumentEvents).values({
+      fiscalDocumentId: document.id,
+      orderId: document.orderId,
+      eventType:
+        error instanceof DirectKeyInvoiceTaxHold ? 'direct_tax_review_required' : 'issue_failed',
+      responsePayload: { error: message, nextRetryAt },
+    });
+    if (await hasSettledFiscalRefund(tx, document.orderId)) {
+      await flagFiscalRefund(tx, failed, false);
+    }
+  });
+}
 
-  if (!failed) return;
-  await recordFiscalEvent({
-    fiscalDocumentId: document.id,
-    orderId: document.orderId,
-    eventType: 'issue_failed',
-    responsePayload: { error: message, nextRetryAt },
+async function applyExistingFiscalRefund(document: FiscalDocument) {
+  return db.transaction(async (tx) => {
+    await lockFiscalPayment(tx, document.orderId);
+    if (!(await hasSettledFiscalRefund(tx, document.orderId))) return document;
+    const [current] = await tx
+      .select()
+      .from(fiscalDocuments)
+      .where(eq(fiscalDocuments.id, document.id))
+      .for('update');
+    return current ? flagFiscalRefund(tx, current, false) : document;
   });
 }
 
@@ -769,7 +799,9 @@ export const fiscalDocumentService = {
     if (order.status !== 'completed') return null;
 
     const config = loadKeyInvoiceIssueConfig();
-    const initialDocument = await ensureFiscalDocument(order, config.docType);
+    const initialDocument = await applyExistingFiscalRefund(
+      await ensureFiscalDocument(order, config.docType),
+    );
     if (initialDocument.status === 'issued' && initialDocument.pdfStoragePath) {
       return initialDocument;
     }
@@ -787,12 +819,19 @@ export const fiscalDocumentService = {
         stripeTaxId: getStripeTaxId(customerDetails),
         authorFiscalNumber: authorIdentity?.fiscalNumber,
       });
-      const tax = selectKeyInvoiceTax({
-        amountTotalCents: order.amount,
-        amountTaxCents: metadata.stripe?.totalDetails?.amount_tax,
-        taxIdByRate: config.taxIdByRate,
-        fallbackTaxId: config.fallbackTaxId,
-      });
+      const direct = (order.creditBundle as { directProduct?: string } | null)?.directProduct;
+      const tax = direct
+        ? selectDirectKeyInvoiceTax({
+            amountTotalCents: order.amount,
+            taxSnapshot: metadata.stripe?.taxSnapshot,
+            taxIdByRate: config.taxIdByRate,
+          })
+        : selectKeyInvoiceTax({
+            amountTotalCents: order.amount,
+            amountTaxCents: metadata.stripe?.totalDetails?.amount_tax,
+            taxIdByRate: config.taxIdByRate,
+            fallbackTaxId: config.fallbackTaxId,
+          });
 
       if (config.draftOnly) {
         const lines = lineItemsFromOrder(order);
@@ -922,25 +961,40 @@ export const fiscalDocumentService = {
           productIdsByPackageKey: config.productIdsByPackageKey,
         });
 
-        await recordFiscalEvent({
-          fiscalDocumentId: lockedDocument.id,
-          orderId: order.orderId,
-          eventType: 'insert_document_requested',
-          requestPayload: {
-            ...payload,
-            fiscal: {
-              tax,
-              customerMode: customer.mode,
-              vatSource: customer.vatSource,
-              ...(customer.mode === 'keyinvoice_client'
-                ? {
-                    vatin: customer.vatin,
-                    keyInvoiceClientId: customer.keyInvoiceClientId,
-                  }
-                : buildFinalConsumerAuditData()),
+        const mayInsert = await db.transaction(async (tx) => {
+          await lockFiscalPayment(tx, order.orderId);
+          const [current] = await tx
+            .select()
+            .from(fiscalDocuments)
+            .where(issueFence(lockedDocument))
+            .for('update');
+          if (!current) return false;
+          if (await hasSettledFiscalRefund(tx, order.orderId)) {
+            await flagFiscalRefund(tx, current, false);
+            return false;
+          }
+          await tx.insert(fiscalDocumentEvents).values({
+            fiscalDocumentId: lockedDocument.id,
+            orderId: order.orderId,
+            eventType: 'insert_document_requested',
+            requestPayload: {
+              ...payload,
+              fiscal: {
+                tax,
+                customerMode: customer.mode,
+                vatSource: customer.vatSource,
+                ...(customer.mode === 'keyinvoice_client'
+                  ? {
+                      vatin: customer.vatin,
+                      keyInvoiceClientId: customer.keyInvoiceClientId,
+                    }
+                  : buildFinalConsumerAuditData()),
+              },
             },
-          },
+          });
+          return true;
         });
+        if (!mayInsert) return getFiscalDocumentByOrderId(order.orderId);
 
         const inserted = await keyInvoiceClient.insertDocument(payload);
         await recordFiscalEvent({
@@ -1032,34 +1086,39 @@ export const fiscalDocumentService = {
         });
       }
 
-      const [issued] = await db
-        .update(fiscalDocuments)
-        .set({
-          status: 'issued',
-          docType: remoteDocument.DocType || documentForPdf.docType,
-          docSeries: remoteDocument.DocSeries || documentForPdf.docSeries,
-          docNum: remoteDocument.DocNum || documentForPdf.docNum,
-          fullDocNumber:
-            remoteDocument.FullDocNumber ||
-            documentForPdf.fullDocNumber ||
-            formatFullDocNumber(
-              pdfDocumentIdentity.docType,
-              pdfDocumentIdentity.docSeries,
-              pdfDocumentIdentity.docNum,
-            ),
-          atDocCodeId: remoteDocument.ATDocCodeID || null,
-          grossTotal: decimalString(remoteDocument.GrossTotal),
-          netTotal: decimalString(remoteDocument.NetTotal),
-          taxTotal: decimalString(remoteDocument.TaxTotal),
-          pdfStoragePath: storedPdf.storagePath,
-          pdfSha256: storedPdf.sha256,
-          lastError: null,
-          nextRetryAt: null,
-          issuedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(issueFence(lockedDocument))
-        .returning();
+      const [issued] = await db.transaction(async (tx) => {
+        await lockFiscalPayment(tx, order.orderId);
+        const requiresRefundReview = await hasSettledFiscalRefund(tx, order.orderId);
+        return tx
+          .update(fiscalDocuments)
+          .set({
+            status: 'issued',
+            docType: remoteDocument.DocType || documentForPdf.docType,
+            docSeries: remoteDocument.DocSeries || documentForPdf.docSeries,
+            docNum: remoteDocument.DocNum || documentForPdf.docNum,
+            fullDocNumber:
+              remoteDocument.FullDocNumber ||
+              documentForPdf.fullDocNumber ||
+              formatFullDocNumber(
+                pdfDocumentIdentity.docType,
+                pdfDocumentIdentity.docSeries,
+                pdfDocumentIdentity.docNum,
+              ),
+            atDocCodeId: remoteDocument.ATDocCodeID || null,
+            grossTotal: decimalString(remoteDocument.GrossTotal),
+            netTotal: decimalString(remoteDocument.NetTotal),
+            taxTotal: decimalString(remoteDocument.TaxTotal),
+            pdfStoragePath: storedPdf.storagePath,
+            pdfSha256: storedPdf.sha256,
+            lastError: null,
+            nextRetryAt: null,
+            issuedAt: new Date(),
+            updatedAt: new Date(),
+            ...(requiresRefundReview ? fiscalRefundReviewValues('issued') : {}),
+          })
+          .where(issueFence(lockedDocument))
+          .returning();
+      });
 
       if (!issued) throw new Error('Fiscal issue lock lost');
       return issued;
