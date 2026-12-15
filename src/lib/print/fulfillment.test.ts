@@ -154,6 +154,7 @@ jest.mock('./proof', () => ({
 }));
 jest.mock('@/config/environment', () => ({
   getEnvironmentConfig: () => ({
+    admin: { apiUrl: 'https://admin.test', apiKey: 'admin-key' },
     notification: { engineUrl: 'https://notify.test', apiKey: 'notification-key' },
   }),
 }));
@@ -1735,6 +1736,61 @@ describe('Lulu release safety', () => {
     expect(mockWrite.mock.calls[0][0]).toMatchObject({ luluExternalId: orderNumber });
     expect(mockFind).toHaveBeenCalledWith(orderNumber);
     expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates the Admin ticket when reconciliation first confirms a production Lulu submission', async () => {
+    process.env.LULU_PRINT_ENVIRONMENT = 'production';
+    const fetchTicket = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null));
+    const vendor = {
+      id: '77',
+      status: 'IN_PRODUCTION',
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1' }],
+    };
+    mockCurrentOrder = order({ status: 'uncertain', luluExternalId: orderNumber });
+    mockCurrentOrder.fulfillment.ticketId = confirmationId;
+    mockFind.mockResolvedValue(vendor);
+    mockGetJob.mockResolvedValue(vendor);
+
+    const recorded = await reconcilePrintOrder(mockCurrentOrder);
+    expect(recorded.fulfillment).toMatchObject({ status: 'submitted', vendor });
+    const [url, init] = fetchTicket.mock.calls[0];
+    expect(String(url)).toBe('https://admin.test/api/tickets/print-dispatched');
+    expect(init).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ticketId: confirmationId,
+      printRequestId: id,
+    });
+
+    await reconcilePrintOrder(recorded);
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sandbox', 'CREATED'],
+    ['production', 'ERROR'],
+    ['production', 'CANCELED'],
+    ['production', 'PAYMENT_FAILED'],
+  ])('does not update the ticket when Lulu in %s reports %s', async (environment, status) => {
+    process.env.LULU_PRINT_ENVIRONMENT = environment;
+    const fetchTicket = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null));
+    mockCurrentOrder = order({ status: 'uncertain', luluExternalId: orderNumber });
+    mockCurrentOrder.fulfillment.ticketId = confirmationId;
+    mockFind.mockResolvedValue({
+      id: '77',
+      status,
+      externalId: orderNumber,
+      tracking: [],
+      lines: [{ external_id: orderNumber + '-1' }],
+    });
+
+    await expect(reconcilePrintOrder(mockCurrentOrder)).resolves.toMatchObject({
+      fulfillment: { status: 'submitted', vendor: { id: '77', status } },
+    });
+    expect(fetchTicket).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 
   it.each([null, orderNumber])(

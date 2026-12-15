@@ -244,6 +244,8 @@ import {
 
       const tickets = new Map<string, string>();
       const printerEmails: unknown[] = [];
+      const dispatchUpdates: unknown[] = [];
+      let rejectDispatchUpdate = false;
       let delivery = 'sent';
       let ticketActive = true;
       const proofEmails: unknown[] = [];
@@ -259,6 +261,20 @@ import {
         }
         if (String(url) === 'https://admin.test/api/tickets/print-dispatch-eligibility')
           return Response.json({ eligible: ticketActive });
+        if (String(url) === 'https://admin.test/api/tickets/print-dispatched') {
+          const { ticketId, printRequestId } = JSON.parse(String(init?.body));
+          const order = await withPrintTicket(printRequestId, ticketId);
+          dispatchUpdates.push({
+            ticketId,
+            printRequestId,
+            method: init?.method,
+            apiKey: new Headers(init?.headers).get('x-api-key'),
+            status: order.fulfillment.status,
+          });
+          return new Response(null, {
+            status: rejectDispatchUpdate ? 403 : dispatchUpdates.length === 1 ? 503 : 204,
+          });
+        }
         if (String(url).includes('admin-print-request/'))
           return Response.json({ deliveryStatus: delivery });
         if (String(url) === 'https://notifications.test/email/admin-print-request') {
@@ -443,6 +459,14 @@ import {
       ]);
       const finalized = await withPrintTicket(manual.request.id, manual.fulfillment.ticketId!);
       expect(finalized.fulfillment.status).toBe('manual_sent');
+      const manualDispatchUpdate = {
+        ticketId: manual.fulfillment.ticketId,
+        printRequestId: manual.request.id,
+        method: 'POST',
+        apiKey: 'admin-key',
+        status: 'manual_sent',
+      };
+      expect(dispatchUpdates).toEqual([manualDispatchUpdate, manualDispatchUpdate]);
       expect(printerEmails).toHaveLength(1);
       expect(printerEmails[0]).toMatchObject({
         toEmail: partner.email,
@@ -580,6 +604,12 @@ import {
         luluExternalId: externalId,
         vendor: { id: jobId, environment: 'production', createdAt },
       });
+      expect(dispatchUpdates[2]).toEqual({
+        ...manualDispatchUpdate,
+        ticketId: fulfillment.ticketId,
+        printRequestId: request.id,
+        status: 'submitted',
+      });
       const [cost] = await mockDatabase
         .select()
         .from(printFulfillmentCosts)
@@ -648,6 +678,7 @@ import {
       delivery = 'uncertain';
       await Promise.all([releaseDuePartners(backlogId), releaseDuePartners(backlogId)]);
       expect(printerEmails).toHaveLength(2);
+      expect(dispatchUpdates).toHaveLength(3);
       const uncertain = await reread();
       expect(uncertain.fulfillment.status).toBe('manual_uncertain');
       const vendor = uncertain.fulfillment.vendor as { reservationId: string };
@@ -695,6 +726,11 @@ import {
       const reconciled = await verifyPrinter(resent, actor, replacement);
       expect(reconciled.fulfillment.status).toBe('manual_sent');
       expect(printerEmails).toHaveLength(3);
+      expect(dispatchUpdates[3]).toEqual({
+        ...manualDispatchUpdate,
+        ticketId: backlog.fulfillment.ticketId,
+        printRequestId: backlogId,
+      });
 
       const urgentOrder = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
       const urgentId = urgentOrder.request.id;
@@ -719,12 +755,19 @@ import {
         ),
       ).rejects.toMatchObject({ code: 'stale_preview' });
       expect(await releaseDuePartners(urgentId)).toEqual([]);
+      rejectDispatchUpdate = true;
       const urgentAttempts = await Promise.allSettled([
         sendPrinter(readyUrgent, pickupDraft, { ...urgentConsent, urgentReason }),
         sendPrinter(readyUrgent, pickupDraft, { ...urgentConsent, urgentReason }),
       ]);
       expect(urgentAttempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
       expect(printerEmails).toHaveLength(4);
+      expect(dispatchUpdates).toHaveLength(5);
+      expect(dispatchUpdates[4]).toEqual({
+        ...manualDispatchUpdate,
+        ticketId: urgentOrder.fulfillment.ticketId,
+        printRequestId: urgentId,
+      });
       expect(JSON.stringify(printerEmails[3])).not.toContain(urgentReason);
       expect(printerEmails[3]).toMatchObject({ bodyText: pickupDraft.bodyText });
       const urgentFinal = await withPrintTicket(urgentId, urgentOrder.fulfillment.ticketId!);

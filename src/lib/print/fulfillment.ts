@@ -19,6 +19,7 @@ import {
   stories,
 } from '@/db/schema';
 import { getEnvironmentConfig } from '@/config/environment';
+import { notifyAdminPrintDispatched } from './ticket-dispatch';
 import {
   findLuluJob,
   getLuluCoverDimensions,
@@ -2404,6 +2405,13 @@ async function recordVendor(order: Order, value: PrintVendor) {
     createdAt: previous?.createdAt ?? job.createdAt,
     costs: actualCosts ?? previous?.costs,
   });
+  const status = statusForVendor(vendor.status);
+  const newlyDispatched =
+    order.fulfillment.status !== 'submitted' &&
+    environment === 'production' &&
+    status !== 'cancelled' &&
+    status !== 'error' &&
+    vendor.status.toUpperCase() !== 'PAYMENT_FAILED';
   const recorded = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(printFulfillments)
@@ -2421,7 +2429,6 @@ async function recordVendor(order: Order, value: PrintVendor) {
         'stale_print_attempt',
         'The Lulu order status was updated concurrently.',
       );
-    const status = statusForVendor(vendor.status);
     if (status)
       await tx
         .update(printRequests)
@@ -2429,6 +2436,7 @@ async function recordVendor(order: Order, value: PrintVendor) {
         .where(eq(printRequests.id, order.request.id));
     return { ...order, fulfillment: row };
   });
+  if (newlyDispatched) await notifyAdminPrintDispatched(recorded);
   if (environment === 'production' && vendor.createdAt) {
     try {
       const actual = actualCosts;
@@ -2822,7 +2830,7 @@ export async function finalizeManualPrint(
   }
   if (row.status === 'manual_sent' || (row.status === 'manual_uncertain' && outcome !== 'sent'))
     return order;
-  return editableUpdate(order, {
+  const finalized = await editableUpdate(order, {
     status: outcome === 'sent' ? 'manual_sent' : 'manual_uncertain',
     vendor: { ...reservation, id: reservationId, status: outcome, tracking: [] },
     lastError:
@@ -2830,6 +2838,8 @@ export async function finalizeManualPrint(
         ? 'Manual dispatch may have succeeded. Check the provider email before taking further action.'
         : null,
   });
+  if (finalized.fulfillment.status === 'manual_sent') await notifyAdminPrintDispatched(finalized);
+  return finalized;
 }
 
 export async function correctPrintShipping(

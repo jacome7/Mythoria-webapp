@@ -1,4 +1,5 @@
 const endpoint = 'https://admin-print.fixture.invalid/api/tickets/paid-print';
+const dispatchedEndpoint = 'https://admin-print.fixture.invalid/api/tickets/print-dispatched';
 const key = 'print-admin-fixture';
 if (
   process.env.PLAYWRIGHT_CLERK_FIXTURE !== '1' ||
@@ -10,13 +11,21 @@ if (
 
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
-  if (String(input instanceof Request ? input.url : input) !== endpoint) return send(input, init);
+  const url = String(input instanceof Request ? input.url : input);
+  if (url !== endpoint && url !== dispatchedEndpoint) return send(input, init);
 
   const request = new Request(input, init);
   if (request.method !== 'POST' || request.headers.get('x-api-key') !== key) {
     return Response.json({ error: 'Invalid fixture print request' }, { status: 403 });
   }
-  const { category, printFormat, shippingAddress, orderDetails } = await request.json();
+  const body = await request.json();
+  if (url === dispatchedEndpoint) {
+    if (!body.printRequestId || body.ticketId !== body.printRequestId) {
+      return Response.json({ error: 'Invalid fixture print ticket' }, { status: 400 });
+    }
+    return new Response(null, { status: 204 });
+  }
+  const { category, printFormat, shippingAddress, orderDetails } = body;
   if (
     category !== 'print_request' ||
     printFormat !== 'hardcover' ||

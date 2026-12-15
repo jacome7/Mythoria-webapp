@@ -167,6 +167,8 @@ The [WebApp command contract](#internal-print-commands) defines versioned action
 
 Automatic dispatch uses the existing five-minute reconciliation schedule and approval hook. It requires the authenticated Admin ticket check at `POST /api/tickets/print-dispatch-eligibility` and the independent WebApp setting. A missing ticket response must prevent dispatch. The existing Admin and Notification Engine credentials are used. No new secrets or scheduler jobs are required.
 
+When a local printer email is confirmed or a production Lulu submission is recorded, WebApp commits the fulfillment state and sends `POST /api/tickets/print-dispatched` to Admin with `ticketId`, `printRequestId`, and the existing `x-api-key` header. This also covers confirmation through delivery verification and Lulu reconciliation. Sandbox jobs and supplier failures do not advance the ticket. Deploy the compatible Admin endpoint before promoting this WebApp version. The callback has a 1.5-second timeout per attempt and retries a transient failure once. If it still fails, WebApp logs `print_dispatch_ticket_update_failed` with the linked IDs. Check the confirmed fulfillment in Admin before updating the ticket. Keep the existing printer dispatch and supplier job when correcting the ticket status.
+
 ### Local verification on 15 December 2026
 
 | Service                   | Passing tests | Additional checks                                                                                                                                                                                         |
