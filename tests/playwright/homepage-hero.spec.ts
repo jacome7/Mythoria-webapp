@@ -75,7 +75,11 @@ test.describe('Homepage hero — default composition', () => {
 test('Christmas campaign persists on Get Inspired without exposing the public story archive', async ({
   page,
 }) => {
-  await page.goto('/pt-PT?intent=christmas', { waitUntil: 'domcontentloaded' });
+  await page.goto('/pt-PT?intent=christmas', { waitUntil: 'networkidle' });
+  const cookies = await page.context().cookies();
+  expect(cookies.find((cookie) => cookie.name === 'mythoria_intent_context')?.value).toContain(
+    'christmas',
+  );
   await expect(page.locator('html')).toHaveAttribute('data-website-theme', 'christmas');
   await expect(page.locator('.pc-person-slide img').first()).toHaveAttribute('src', /christmas/);
 

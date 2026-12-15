@@ -1,7 +1,8 @@
 import copy
+import json
 import unittest
 from unittest.mock import patch
-from release_guard import GATES, main, settings
+from release_guard import GATES, check_health, main, settings
 
 
 class GuardTests(unittest.TestCase):
@@ -20,6 +21,25 @@ class GuardTests(unittest.TestCase):
             else:
                 item["value"] = "changed"
             self.assertNotEqual(settings(self.spec), settings(changed))
+
+    @patch("release_guard.urlopen")
+    def test_candidate_health_is_pinned_to_the_zero_traffic_revision(self, request):
+        origin = "https://release-check---example.run.app"
+        tag = {"tag": "release-check", "revisionName": "new", "url": origin}
+        response = request.return_value.__enter__.return_value
+        response.geturl.return_value = origin + "/api/health"
+        response.status = 200
+        ok = {"status": "healthy", "database": "connected", "gitSha": "abcdef0"}
+        response.read.return_value = json.dumps(ok)
+        check_health([tag], "new", "abcdef0")
+        for change in ({"gitSha": "old"}, {"database": "offline"}, {"status": "error"}):
+            response.read.return_value = json.dumps({**ok, **change})
+            with self.assertRaises(SystemExit):
+                check_health([tag], "new", "abcdef0")
+        response.read.return_value = json.dumps(ok)
+        for bad in ([], [dict(tag, revisionName="old")], [dict(tag, percent=100)]):
+            with self.assertRaises(SystemExit):
+                check_health(bad, "new", "abcdef0")
 
     def test_blocks_missing_secret(self):
         self.spec["containers"][0]["env"].pop()

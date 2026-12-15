@@ -165,12 +165,12 @@ Automatic dispatch uses the existing five-minute reconciliation schedule and app
 
 ### Local verification on 15 December 2026
 
-| Service | Passing tests | Additional checks |
-| --- | ---: | --- |
-| WebApp | 2,948 | 309 suites with all opt-in databases isolated. Rehearsed the additive 0063 SQL on PostgreSQL 16. Raced approval and dispatch, verified recovery and payment protections. |
-| Admin | 650 | 636 Windows tests and 14 socket-only WSL PostgreSQL tests. Checked the ticket in Chromium at 390 and 1280 pixels, including keyboard cancellation. |
-| Story Generation Workflow | 863 | Real Chromium and Ghostscript corrected a synthetic 34-page PDF with two lines on page 10 to 33 pages. Both local Lulu profiles preserved nine illustrations and used simulated 34-page cover dimensions. |
-| Notification Engine | 290 | Isolated PostgreSQL delivery claims, lookup, retirement, legacy reservations and purchaser proof copy in five languages. |
+| Service                   | Passing tests | Additional checks                                                                                                                                                                                         |
+| ------------------------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WebApp                    |         2,948 | 309 suites with all opt-in databases isolated. Rehearsed the additive 0063 SQL on PostgreSQL 16. Raced approval and dispatch, verified recovery and payment protections.                                  |
+| Admin                     |           650 | 636 Windows tests and 14 socket-only WSL PostgreSQL tests. Checked the ticket in Chromium at 390 and 1280 pixels, including keyboard cancellation.                                                        |
+| Story Generation Workflow |           863 | Real Chromium and Ghostscript corrected a synthetic 34-page PDF with two lines on page 10 to 33 pages. Both local Lulu profiles preserved nine illustrations and used simulated 34-page cover dimensions. |
+| Notification Engine       |           290 | Isolated PostgreSQL delivery claims, lookup, retirement, legacy reservations and purchaser proof copy in five languages.                                                                                  |
 
 The tests used synthetic orders, captured email and simulated supplier responses. They do not establish the status of an existing customer order or confirm supplier acceptance. Windows used the rendererâ€™s fallback for asset inspection. Check a supplier proof with the deployed toolchain before enabling unattended dispatch.
 

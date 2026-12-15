@@ -80,7 +80,9 @@ const oppref = 'synthetic-click';
       CREATE TABLE ad_conversion_outbox (
         outbox_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), destination text, event_id text, event_type text,
         custom_event_name text, dedupe_name text, source_outbox_id uuid, author_id uuid, data jsonb, ad_context jsonb,
-        occurred_at timestamptz DEFAULT now(), available_at timestamptz DEFAULT now(), attempts integer DEFAULT 0,
+        -- Make new jobs immediately eligible even when the database clock is ahead of the worker.
+        occurred_at timestamptz DEFAULT now(), available_at timestamptz DEFAULT (now() - interval '1 minute'),
+        attempts integer DEFAULT 0,
         claim_token uuid, claimed_at timestamptz, delivered_at timestamptz, skipped_at timestamptz, last_error text,
         created_at timestamptz DEFAULT now(), UNIQUE(destination, dedupe_name, event_id)
       );
@@ -140,6 +142,8 @@ const oppref = 'synthetic-click';
     );
     await enqueueAdConversion(db, {
       conversion: conversions.storyLead(runId),
+      occurredAt: now,
+      availableAt: now,
       authorId,
       adContext,
     });
@@ -152,10 +156,10 @@ const oppref = 'synthetic-click';
     ]);
     const name = `story_generation_${status}`;
     await sql(
-      `INSERT INTO analytics_outbox (dedupe_key, event_name, author_id, attribution_id, client_id, session_id, consent)
-      SELECT $1, $2, author_id, attribution_id, client_id, session_id, consent
+      `INSERT INTO analytics_outbox (dedupe_key, event_name, author_id, attribution_id, client_id, session_id, consent, occurred_at)
+      SELECT $1, $2, author_id, attribution_id, client_id, session_id, consent, $4
       FROM story_generation_requests WHERE run_id = $3`,
-      [`${name}:${runId}`, name, runId],
+      [`${name}:${runId}`, name, runId, new Date()],
     );
   }
 

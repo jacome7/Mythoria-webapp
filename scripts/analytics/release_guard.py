@@ -4,13 +4,15 @@ import json
 import re
 import subprocess
 import sys
+from urllib.request import urlopen
 from pathlib import Path
 
 GATES = ("ANALYTICS_PRIVACY_PAUSE", "ANONYMOUS_ANALYTICS_ENABLED",
          "ANALYTICS_DELIVERY_TARGET", "ANALYTICS_PRODUCTION_START_AT",
          "OPENAI_ADS_CAPI_DELIVERY_ENABLED", "OPENAI_ADS_CAPI_START_AT",
          "DIRECT_PAYMENTS_ENABLED", "NEXT_PUBLIC_BASE_URL",
-         "ANALYTICS_SCHEDULER_SERVICE_ACCOUNT", "NEXT_PUBLIC_GA_MEASUREMENT_ID")
+         "ANALYTICS_SCHEDULER_SERVICE_ACCOUNT", "NEXT_PUBLIC_GA_MEASUREMENT_ID",
+         "GROWTH_MEASUREMENT_V2_ENABLED")
 
 
 def require(ok):
@@ -30,6 +32,19 @@ def settings(spec):
                 ("GOOGLE_ANALYTICS_API_SECRET", "OPENAI_ADS_CAPI_KEY")))
     return digest([spec.get("serviceAccountName"), spec.get("volumes", []),
                    {k: v for k, v in env.items() if k in GATES or "valueFrom" in v}])
+
+
+def check_health(traffic, ready, sha):
+    tags = [t for t in traffic if t.get("tag") == "release-check"]
+    require(len(tags) == 1 and tags[0].get("revisionName") == ready and not tags[0].get("percent"))
+    origin = tags[0].get("url", "")
+    require(re.fullmatch(r"https://[a-z0-9.-]+\.run\.app", origin))
+    url = origin + "/api/health"
+    with urlopen(url, timeout=60) as response:
+        require(response.geturl() == url and response.status == 200)
+        health = json.load(response)
+    require(health.get("status") == "healthy" and health.get("database") == "connected"
+            and health.get("gitSha") == sha)
 
 
 def main(mode, service, region, project, sha):
@@ -68,6 +83,7 @@ def main(mode, service, region, project, sha):
     require(any(e.get("name") == "APP_GIT_SHA" and e.get("value") == sha
                 for e in candidate["spec"]["containers"][0]["env"]))
     require(candidate["status"]["imageDigest"])
+    check_health(cloud("services", "describe", service)["status"]["traffic"], ready, sha)
     require(status() == (live, ready, template))
     cloud("services", "update-traffic", service, "--to-revisions", ready + "=100")
     require(status() == (ready, ready, template))

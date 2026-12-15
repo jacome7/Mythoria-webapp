@@ -98,14 +98,12 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
   }
   it('settles a credit payment exactly once without an analytics receipt', async () => {
     const authorId = randomUUID();
-    await mockDatabase
-      .insert(authors)
-      .values({
-        authorId,
-        displayName: 'Fixture',
-        email: authorId + '@example.invalid',
-        clerkUserId: authorId,
-      });
+    await mockDatabase.insert(authors).values({
+      authorId,
+      displayName: 'Fixture',
+      email: authorId + '@example.invalid',
+      clerkUserId: authorId,
+    });
     const [order] = await mockDatabase
       .insert(paymentOrders)
       .values({
@@ -264,6 +262,11 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
             .where(eq(analyticsOutbox.authorId, authorId)),
         ).toMatchObject([{ dedupeKey: 'purchase:' + orderId }]);
       }
+      // The worker compares against the application clock. PostgreSQL's clock may be ahead.
+      await mockDatabase
+        .update(analyticsOutbox)
+        .set({ availableAt: now })
+        .where(eq(analyticsOutbox.dedupeKey, 'purchase:' + orderId));
       const entries = [
         buildCheckoutAnalyticsOutboxEntry(order, now)!,
         ...(direct ? [buildPurchaseAnalyticsOutboxEntry(order)!] : []),
@@ -316,11 +319,11 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
             created: Math.floor(Date.now() / 1000),
           } as Stripe.Refund)!.analytics!;
         const partial = refund(100);
-        await mockDatabase.insert(analyticsOutbox).values(partial);
+        await mockDatabase.insert(analyticsOutbox).values({ ...partial, availableAt: now });
         expect(await deliverAnalytics()).toMatchObject({ skipped: 1 });
         expect(hits).toHaveLength(2);
         // A separate full-refund scenario uses the original reconciled purchase.
-        await mockDatabase.insert(analyticsOutbox).values(refund(500));
+        await mockDatabase.insert(analyticsOutbox).values({ ...refund(500), availableAt: now });
         expect(await deliverAnalytics()).toMatchObject({ delivered: 1 });
         expect(hits[2]).toMatchObject({
           events: [{ name: 'refund', params: { value: 4.72, tax: 0.28, transaction_id: orderId } }],
@@ -418,6 +421,10 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
       expect(await consumeSignupHandoff(signup)).toBe('linked');
       expect(await entries()).toHaveLength(2);
     }
+    await mockDatabase
+      .update(analyticsOutbox)
+      .set({ availableAt: binding.now })
+      .where(eq(analyticsOutbox.attributionId, attributionId));
     if (flow === 'direct' || flow === 'switch')
       await qualify(
         authorId,
