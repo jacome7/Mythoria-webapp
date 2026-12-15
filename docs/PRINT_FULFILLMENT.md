@@ -200,3 +200,9 @@ The optional WebApp PostgreSQL concurrency suite covers duplicate checkout and s
 See the [sandbox smoke instructions](lulu-sandbox.md) for synthetic supplier verification, including recovery of an uncertain sandbox create. Mocked checks cover dispatch control and request boundaries. Use physical proofs and the intended Lulu account to verify print output and supplier payment settings.
 
 [Official Lulu API and environment contracts](https://api.lulu.com/docs/)
+
+## Local Admin preview signing (2026-12-15)
+
+For a local WebApp connected to the shared order database, set `PRINT_DEV_REMOTE_PREVIEWS=true` in the ignored WebApp `.env.local` when local Google credentials cannot sign PDFs. This development-only option requires the same permission to obtain an ID token for `PRINT_ADMIN_SERVICE_ACCOUNT` as local Admin. It calls the deployed Mythoria print service with the linked order and ticket IDs using only the authenticated `get` operation. Only Storage preview URLs matching the ticket, order, version and proof identity are used. Disable this option for isolated test data.
+
+A failed preview returns a missing link and leaves proof QA, holds and review metadata intact. Admin can retry loading the order. The override never signs purchaser or supplier links and never forwards dispatch, revision or payment commands. Normal signing is still required for those operations.

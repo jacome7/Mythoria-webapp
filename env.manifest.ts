@@ -47,6 +47,12 @@ export const envManifest: EnvVarDescriptor[] = [
     default: 'false',
     note: 'Switch the catalogue, registration grants, customer surfaces and checkout together after the reconciled migration.',
   },
+  {
+    name: 'PRINT_DEV_REMOTE_PREVIEWS',
+    scopes: ['dev'],
+    required: false,
+    note: 'Opt in to the authenticated Mythoria print service for local Admin preview links only.',
+  },
   ...[
     'PRINT_PROOF_BUCKET',
     'PRINT_INTERNAL_AUDIENCE',

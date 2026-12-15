@@ -195,6 +195,7 @@ import {
 } from './fulfillment';
 import type { PrintQuote } from './contracts';
 import { printerEmailDefaults, printerMessage } from './printer-message';
+import { signedProofLink } from './proof';
 import { reviewedProof, type CompletedProof } from './proof-validation';
 import { getPrintProofReview, proofReviewIdentity } from './proof-review';
 
@@ -344,6 +345,29 @@ function squareOrder(overrides: FulfillmentOverrides = {}, pageCount = 32) {
   };
   return value;
 }
+
+it('keeps the order and remaining preview when one Admin link fails without logging credentials', async () => {
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    jest
+      .mocked(signedProofLink)
+      .mockRejectedValueOnce(Object.assign(new Error('sensitive URL'), { name: 'SigningError' }));
+    const view = await printOrderView(order());
+    expect(view).toMatchObject({
+      status: 'proof_ready',
+      proofVersion: 1,
+      proof: { interiorUrl: null, coverUrl: 'https://storage.test/signed', qaPassed: true },
+    });
+    expect(log).toHaveBeenCalledWith('[PrintOrder] Admin PDF preview unavailable', {
+      kind: 'interior',
+      proofVersion: 1,
+      reason: 'signing_failed',
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive URL');
+  } finally {
+    log.mockRestore();
+  }
+});
 
 describe('Local printer email drafting', () => {
   const southSpirit = { id, name: 'South Spirit', email: 'general@example.test' };

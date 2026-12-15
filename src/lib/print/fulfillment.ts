@@ -1010,15 +1010,54 @@ export async function hasPaidOrderForStory(storyId: string, requestedThrough?: D
   return Boolean(order);
 }
 
+// Admin previews are optional. Purchaser email and supplier dispatch keep strict proofLinks.
+async function adminProofPreviews(order: Order, proof: PrintProof) {
+  if (process.env.NODE_ENV === 'development' && process.env.PRINT_DEV_REMOTE_PREVIEWS === 'true') {
+    const row = order.fulfillment;
+    try {
+      if (!row.ticketId) throw new Error('Unlinked print ticket');
+      const { developmentPreviews } = await import('./development-previews');
+      return await developmentPreviews({
+        ticketId: row.ticketId,
+        printRequestId: order.request.id,
+        proofVersion: row.proofVersion,
+        proofIdentity: proofReviewIdentity(row, proof),
+      });
+    } catch {
+      console.error('[PrintOrder] Development previews unavailable', {
+        proofVersion: row.proofVersion,
+      });
+      return [null, null] as const;
+    }
+  }
+  const input = renderInput(order);
+  async function preview(kind: 'interior' | 'cover') {
+    try {
+      return await signedProofLink(proof[kind], input, kind, duration.preview);
+    } catch (error) {
+      console.error('[PrintOrder] Admin PDF preview unavailable', {
+        kind,
+        proofVersion: order.fulfillment.proofVersion,
+        reason:
+          error instanceof PrintError
+            ? error.code
+            : error instanceof Error && error.name === 'SigningError'
+              ? 'signing_failed'
+              : 'preview_failed',
+      });
+      return null;
+    }
+  }
+  return Promise.all([preview('interior'), preview('cover')]);
+}
+
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
   const proof = row.status === 'cancelled' ? null : reviewedProof(row);
   const partner = assignmentOf(order);
   const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
-  const [interiorUrl, coverUrl] = proof
-    ? await proofLinks(order, proof, duration.preview)
-    : [null, null];
+  const [interiorUrl, coverUrl] = proof ? await adminProofPreviews(order, proof) : [null, null];
   const settings = await getPrintSettings();
   const { recipient_tax_id: taxId, ...shippingAddress } = shippingSchema.parse(
     row.shippingSnapshot,
