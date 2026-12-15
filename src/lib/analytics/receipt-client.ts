@@ -1,6 +1,41 @@
 import { getStoredConsent } from '@/lib/consent';
 import { analyticsPrivacyPaused } from './destinations';
 
+// An aborted request may still commit. Keep a random retry key across reloads
+// until the HttpOnly receipt has been acknowledged, never across grants.
+const retryName = 'mythoria:receipt-retry';
+let retry: { grant: number; until: number; key: string } | undefined;
+function retryKey(grant: number): string {
+  if (retry?.grant === grant && retry.until > Date.now()) return retry.key;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(retryName) || 'null');
+    if (saved?.grant === grant && saved.until > Date.now() && typeof saved.key === 'string') {
+      retry = saved;
+      return saved.key;
+    }
+  } catch {
+    /* Storage is optional. */
+  }
+  retry = { grant, until: Date.now() + 120_000, key: crypto.randomUUID() };
+  try {
+    window.localStorage.setItem(retryName, JSON.stringify(retry));
+  } catch {
+    /* Memory only. */
+  }
+  return retry.key;
+}
+
+function forgetRetry() {
+  try {
+    if (JSON.parse(window.localStorage.getItem(retryName) || 'null')?.key === retry?.key)
+      window.localStorage.removeItem(retryName);
+  } catch {
+    /* Memory only. */
+  }
+  retry = undefined;
+}
+
+const pendingCaptures = new Map<string, Promise<boolean>>();
 let queue: Promise<void> = Promise.resolve();
 let epoch = 0;
 let readyUntil = 0;
@@ -97,6 +132,7 @@ async function revokePending(): Promise<boolean> {
 
 export function clearAnalyticsAttributionReceipt(): void {
   epoch += 1;
+  forgetRetry();
   readyUntil = 0;
 }
 
@@ -130,26 +166,59 @@ export function ensureAnalyticsAttributionReceipt(): Promise<boolean> {
 export function captureAnalyticsAttribution(payload: Record<string, unknown>): Promise<boolean> {
   if (!canCaptureReceipt()) return Promise.resolve(false);
   const requestEpoch = epoch;
-  return serialize(async () => {
+  const body = JSON.stringify(payload);
+  const signature = requestEpoch + ':' + body;
+  const pending = pendingCaptures.get(signature);
+  if (pending) return pending;
+  const operation = serialize(async () => {
     if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
     // Fail closed after a failed withdrawal; retry before creating another receipt.
     if (hasPendingAnalyticsWithdrawal() && !(await revokePending())) return false;
     if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
     try {
-      const response = await fetch('/api/analytics/attribution', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        keepalive: true,
-        signal: AbortSignal.timeout(1500),
-      });
-      const result = (await response.json()) as { captured?: boolean };
+      const key = retryKey(receiptGrant!);
+      const send = () =>
+        fetch('/api/analytics/attribution', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Receipt-Retry': key },
+          body,
+          keepalive: true,
+          signal: AbortSignal.timeout(8000),
+        });
+      let response = await send();
+      let result = (await response.json()) as { captured?: boolean; retryAfterMs?: number };
+      const delay = result.retryAfterMs;
+      if (response.status === 202 && delay && delay > 0 && delay <= 1525) {
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (!canCaptureReceipt() || requestEpoch !== epoch || hasPendingAnalyticsWithdrawal())
+          return false;
+        response = await send();
+        result = await response.json();
+      }
       if (!canCaptureReceipt() || requestEpoch !== epoch) return false;
-      if (!response.ok || !result.captured) return false;
+      if (!response.ok || !result.captured) {
+        console.info('[Analytics] receipt unavailable', {
+          reason: response.status === 202 ? 'receipt_rejected' : 'receipt_failed',
+        });
+        return false;
+      }
+      forgetRetry();
       readyUntil = Date.now() + 60_000;
       return true;
-    } catch {
+    } catch (error) {
+      console.info('[Analytics] receipt unavailable', {
+        reason:
+          error instanceof Error && error.name === 'TimeoutError'
+            ? 'receipt_timeout'
+            : 'receipt_failed',
+      });
       return false;
     }
   });
+  pendingCaptures.set(signature, operation);
+  void operation.then(
+    () => pendingCaptures.delete(signature),
+    () => pendingCaptures.delete(signature),
+  );
+  return operation;
 }

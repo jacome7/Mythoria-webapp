@@ -156,6 +156,41 @@ describe('canonical analytics event propagation', () => {
     });
   });
 
+  it('waits for delayed frame startup inside the checkout budget', async () => {
+    const pending = getGoogleAnalyticsContext({ timeoutMs: 750, forceRefresh: true });
+    window.gtag = jest.fn((...args: unknown[]) => {
+      (args[3] as (value: unknown) => void)(args[2] === 'client_id' ? '123.456' : 1712345678);
+    });
+    window.dispatchEvent(new Event('mythoria:analytics-tag-ready'));
+    await expect(pending).resolves.toMatchObject({ sessionId: 1712345678 });
+  });
+
+  it('retries a partial pair and never caches the missing session', async () => {
+    grantAnalyticsConsent();
+    let ready = false;
+    window.gtag = jest.fn((...args: unknown[]) => {
+      (args[3] as (value: unknown) => void)(
+        args[2] === 'client_id' ? '123.456' : ready ? 1712345678 : undefined,
+      );
+    });
+    await expect(getGoogleAnalyticsContext(40)).resolves.toBeUndefined();
+    ready = true;
+    await expect(getGoogleAnalyticsContext()).resolves.toMatchObject({ sessionId: 1712345678 });
+  });
+  it('allows a longer concurrent action to finish after a short lookup expires', async () => {
+    grantAnalyticsConsent();
+    let ready = false;
+    window.gtag = jest.fn((...args: unknown[]) => {
+      (args[3] as (value: unknown) => void)(
+        args[2] === 'client_id' ? '123.456' : ready ? 1712345678 : undefined,
+      );
+    });
+    const short = getGoogleAnalyticsContext(40);
+    const long = getGoogleAnalyticsContext(750);
+    await expect(short).resolves.toBeUndefined();
+    ready = true;
+    await expect(long).resolves.toMatchObject({ sessionId: 1712345678 });
+  });
   it('retries for more than one second while Google Tag initializes', async () => {
     jest.useFakeTimers();
     document.cookie = `mythoria_consent=${encodeURIComponent(

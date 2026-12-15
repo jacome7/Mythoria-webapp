@@ -159,6 +159,8 @@ export async function POST(request: NextRequest) {
     const adConversion = conversions.printOrderRequested(id, order.fulfillment.copies);
     try {
       const analytics = await resolveServerAnalyticsContext({
+        directOrderId: readDirectPrintOrderId(order.request.printingOptions),
+        occurredAt: requestedAt,
         browserContext: analyticsContext,
         attributionId: request.cookies.get('mythoria_attribution')?.value,
         authorId: author.authorId,

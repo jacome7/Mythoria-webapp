@@ -66,6 +66,7 @@ export async function POST(request: NextRequest) {
       consentVersion,
       consentGrantedAt,
     } = await resolveServerAnalyticsContext({
+      directOrderId: input.directOrderId,
       browserContext: input.analyticsContext,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
       authorId: author.authorId,
