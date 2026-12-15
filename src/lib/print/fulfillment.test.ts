@@ -190,6 +190,7 @@ import {
   submitPrintOrder,
 } from './fulfillment';
 import type { PrintQuote } from './contracts';
+import { printerEmailDefaults, printerMessage } from './printer-message';
 import { reviewedProof, type CompletedProof } from './proof-validation';
 import { getPrintProofReview, proofReviewIdentity } from './proof-review';
 
@@ -339,6 +340,78 @@ function squareOrder(overrides: FulfillmentOverrides = {}, pageCount = 32) {
   };
   return value;
 }
+
+describe('Local printer email drafting', () => {
+  const southSpirit = { id, name: 'South Spirit', email: 'general@example.test' };
+  const draft = { subject: 'Print request', bodyText: '', proofVersion: 1 };
+
+  it('defaults South Spirit to pickup and excludes the recipient details from the pickup draft', async () => {
+    const paid = order({ provider: 'manual', printerAssignment: southSpirit });
+    const view = await printOrderView(paid);
+    const defaults = view.printerEmailDefaults!;
+    expect(defaults.deliveryMethod).toBe('pickup');
+    expect(defaults.pickup).toContain(
+      'Boa tarde,\n\nVenho solicitar a impressão do livro que envio em anexo.',
+    );
+    expect(defaults.pickup).toContain('A5 vertical, com o "vinca estética"');
+    expect(defaults.pickup).toContain('Exemplares: 2 · capa mole');
+    expect(defaults.pickup).toContain('disponível para levantamento.');
+    expect(defaults.pickup).toMatch(/Obrigado,$/);
+    for (const recipientValue of [
+      shippingSnapshot.name,
+      shippingSnapshot.street1,
+      shippingSnapshot.email,
+      shippingSnapshot.phone_number,
+    ]) {
+      expect(defaults.pickup).not.toContain(recipientValue);
+      expect(defaults.ship).toContain(recipientValue);
+    }
+    expect(
+      printerEmailDefaults(paid, proof, { ...southSpirit, name: 'Other South Spirit' }, false)
+        .deliveryMethod,
+    ).toBe('ship');
+    expect(
+      printerEmailDefaults(paid, proof, { ...southSpirit, name: 'SouthSpirit' }, false)
+        .deliveryMethod,
+    ).toBe('pickup');
+  });
+
+  it('describes the actual square format and uses links for large files', () => {
+    const staff = squareOrder({ provider: 'manual' });
+    const largeProof = {
+      ...proof,
+      pageCount: 32,
+      interior: { ...proof.interior, size: 18 * 1024 * 1024 },
+    };
+    const { pickup } = printerEmailDefaults(staff, largeProof, southSpirit, true);
+    expect(pickup).toContain('através das ligações abaixo');
+    expect(pickup).toContain('quadrado (216 × 216 mm), com capa dura');
+    expect(pickup).toContain('Páginas: 32');
+    expect(pickup).not.toContain('A5 vertical');
+  });
+
+  it('uses the edited text exactly and binds that text and the selected method to the preview', () => {
+    const paid = order({ provider: 'manual', printerAssignment: southSpirit });
+    const edit = {
+      ...draft,
+      bodyText: '  Texto revisto.\n\nObrigado,\n',
+      deliveryMethod: 'pickup' as const,
+    };
+    const preview = printerMessage(paid, proof, edit, false);
+    expect(preview.bodyText).toBe(edit.bodyText);
+    expect(preview.bodyText).not.toContain(shippingSnapshot.email);
+    expect(
+      printerMessage(paid, proof, { ...edit, deliveryMethod: 'ship' }, false).previewId,
+    ).not.toBe(preview.previewId);
+    expect(
+      printerMessage(paid, proof, { ...edit, bodyText: 'Texto atualizado' }, false).previewId,
+    ).not.toBe(preview.previewId);
+    expect(printerMessage(paid, proof, draft, false).bodyText).toContain(shippingSnapshot.email);
+    expect(() => printerMessage(paid, proof, { ...edit, bodyText: ' \n ' }, false)).toThrow(
+      'Enter a message for the printer.',
+    );
+  });
+});
 
 describe('Print inbox evidence', () => {
   const purchasedAt = new Date('2026-11-21T11:00:00Z');
@@ -1811,6 +1884,16 @@ describe('Versioned purchaser proof review', () => {
   const sentAt = new Date('2026-11-21T13:00:00Z');
   const deadline = new Date('2026-11-22T13:00:00Z');
   const customer = { printRequestId: id, authorId: id, proofVersion: 1 };
+  const manualApproval = {
+    partnerId: id,
+    recipient: 'print@example.test',
+    previewId: 'a'.repeat(64),
+    proofVersion: 1,
+    checkedInbox: true,
+  };
+  const urgentReason = 'The customer has a fixed delivery deadline.';
+  const urgentApproval = { ...manualApproval, urgentReason: '  ' + urgentReason + '  ' };
+  const operator = 'staff@example.test';
 
   function paidWithReview() {
     const paid = order({ creditsSpent: 10, proofSentAt: sentAt });
@@ -1833,6 +1916,13 @@ describe('Versioned purchaser proof review', () => {
         proofIdentity: proofReviewIdentity(paid.fulfillment, proof),
       },
     };
+    return paid;
+  }
+
+  function withManualProvider(paid: ReturnType<typeof paidWithReview>) {
+    paid.fulfillment.provider = 'manual';
+    const reviews = paid.fulfillment.proofReviews as { 1: Record<string, unknown> };
+    reviews[1].proofIdentity = proofReviewIdentity(paid.fulfillment, proof);
     return paid;
   }
 
@@ -2001,38 +2091,99 @@ describe('Versioned purchaser proof review', () => {
     expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('holds a manual printer timeout reservation where the proof email bounced', async () => {
-    jest.setSystemTime(deadline);
-    const paid = mockCurrentOrder!;
-    paid.fulfillment.provider = 'manual';
-    paid.fulfillment.proofReviews = {
-      1: {
-        ...(paid.fulfillment.proofReviews as { 1: Record<string, unknown> })[1],
-        proofIdentity: proofReviewIdentity(paid.fulfillment, proof),
+  it('reserves an urgent manual send during the active review and records the operator and reason', async () => {
+    const paid = withManualProvider(mockCurrentOrder!);
+    await expect(reserveManualPrint(paid, manualApproval, operator)).rejects.toMatchObject({
+      code: 'proof_review_pending',
+    });
+    const proofReviews = paid.fulfillment.proofReviews;
+    const result = await reserveManualPrint(paid, urgentApproval, operator);
+    expect(mockWrite).toHaveBeenCalledTimes(1);
+    expect(paid.fulfillment).toMatchObject({
+      status: 'manual_dispatching',
+      approvedBy: operator,
+      approvedAt: new Date(),
+      proofReviews,
+      vendor: {
+        reservationId: result.reservationId,
+        automatic: false,
+        actor: operator,
+        proofVersion: 1,
+        urgentReason,
+        reservedAt: new Date().toISOString(),
+      },
+    });
+    expect(getPrintProofReview(paid.fulfillment).status).toBe('awaiting_response');
+    expect(mockEnsureAvailable).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['automated', { automatic: true }, 'urgent_print_unavailable'],
+    ['no inbox check', { checkedInbox: false }, 'manual_print_not_ready'],
+    ['wrong proof version', { proofVersion: 2 }, 'manual_print_not_ready'],
+    ['whitespace reason', { urgentReason: '  ' }, 'urgent_print_unavailable'],
+  ] as const)('rejects urgent local send with %s', async (_label, input, code) => {
+    const paid = withManualProvider(mockCurrentOrder!);
+    await expect(
+      reserveManualPrint(paid, { ...urgentApproval, ...input }, operator),
+    ).rejects.toMatchObject({ code });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('requires payment, a matching delivery record, no hold, and no open issue or objection', async () => {
+    const paid = withManualProvider(mockCurrentOrder!);
+    mockHasPurchaserPrintPayment.mockResolvedValueOnce(false);
+    const dispatch = () => reserveManualPrint(paid, urgentApproval, operator);
+    await expect(dispatch()).rejects.toMatchObject({ code: 'print_not_paid' });
+    paid.fulfillment.proofSentAt = new Date(sentAt.getTime() + 1);
+    await expect(dispatch()).rejects.toMatchObject({ code: 'proof_review_unavailable' });
+    paid.fulfillment.proofSentAt = sentAt;
+    paid.fulfillment.holdReason = 'Address correction';
+    await expect(dispatch()).rejects.toMatchObject({ code: 'manual_print_not_ready' });
+    paid.fulfillment.holdReason = null;
+    paid.fulfillment.proofReviewIssues = {
+      issue: {
+        proofVersion: 1,
+        reason: 'Correct the address',
+        reportedAt: sentAt.toISOString(),
+        urgency: 'hold',
       },
     };
-    mockPurchaserDelivery.mockReturnValueOnce([
-      { email: emailVariables.email, status: 'hard_bounce' },
-    ]);
-    await expect(
-      reserveManualPrint(
-        paid,
-        {
-          partnerId: id,
-          recipient: 'print@example.test',
-          previewId: 'a'.repeat(64),
-          proofVersion: 1,
-          checkedInbox: true,
-        },
-        'staff@example.test',
-      ),
-    ).rejects.toMatchObject({ code: 'print_proof_email_bounced' });
-    expect(paid.fulfillment).toMatchObject({
-      status: 'held',
-      holdReason: expect.stringContaining('recorded bounce'),
-      vendor: null,
-    });
+    await expect(dispatch()).rejects.toMatchObject({ code: 'proof_review_unavailable' });
+    paid.fulfillment.proofReviewIssues = {};
+    const reviews = paid.fulfillment.proofReviews as { 1: Record<string, unknown> };
+    reviews[1].objectedAt = sentAt.toISOString();
+    await expect(dispatch()).rejects.toMatchObject({ code: 'proof_review_pending' });
+    expect(mockWrite).not.toHaveBeenCalled();
   });
+
+  it('requires the current review window to be active for urgent local dispatch', async () => {
+    jest.setSystemTime(deadline);
+    const paid = withManualProvider(mockCurrentOrder!);
+    await expect(reserveManualPrint(paid, urgentApproval, operator)).rejects.toMatchObject({
+      code: 'urgent_print_unavailable',
+    });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'holds a manual printer reservation if the proof bounced (urgent: %s)',
+    async (urgent) => {
+      if (!urgent) jest.setSystemTime(deadline);
+      const paid = withManualProvider(mockCurrentOrder!);
+      mockPurchaserDelivery.mockReturnValueOnce([
+        { email: emailVariables.email, status: 'hard_bounce' },
+      ]);
+      await expect(
+        reserveManualPrint(paid, urgent ? urgentApproval : manualApproval, operator),
+      ).rejects.toMatchObject({ code: 'print_proof_email_bounced' });
+      expect(paid.fulfillment).toMatchObject({
+        status: 'held',
+        holdReason: expect.stringContaining('recorded bounce'),
+        vendor: null,
+      });
+    },
+  );
 
   it('accepts signed-in approval evidence without waiting on the recorded bounce', async () => {
     const paid = mockCurrentOrder!;

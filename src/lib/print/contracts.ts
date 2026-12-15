@@ -9,6 +9,7 @@ import {
 
 export const providerSchema = z.enum(['manual', 'lulu']);
 export const bindingSchema = z.enum(['paperback', 'hardcover']);
+export const urgentPrinterReason = z.string().trim().min(10).max(500);
 export const deliveryPrioritySchema = z.enum(['normal', 'faster']);
 export type PrintDeliveryPriority = z.infer<typeof deliveryPrioritySchema>;
 

@@ -197,3 +197,9 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ## Marketing analytics (December 2026)
 
 Follow [marketing measurement](docs/analytics/marketing.md) and [campaign URLs](docs/analytics/campaign-landing-templates.md). These supersede older browser conversion instructions. Never attach a later account receipt to an earlier event. Use the dedicated disposable marketing_test database for the commerce drain integration test. The [authentication and sharing endpoints](docs/analytics/marketing.md#authentication-and-shared-reading) reuse the original receipt. Credit GA4 allocations depend on issued KeyInvoice totals. Review migration `0064_story_ads_evidence` before release and use a separate empty loopback `mythoria_story_ads_test` database for the [mocked generation conversion suite](docs/openai-ads.md#verification).
+
+## Local printer emails
+
+South Spirit defaults to pickup. Other local printers default to shipping. Pickup drafts omit the customer’s address, phone, email and tax details. Changing the delivery method or message requires a fresh preview. The Gmail adapter adds the configured sender’s signature at send time.
+
+Only an authenticated Admin can request urgent local dispatch during an active purchaser review. Require the current delivered proof, an inbox check, a fresh preview and a private reason of 10–500 characters. This exception bypasses only the wait for approval or expiry. Keep objections, delivery failures, payment, holds, cancellation, QA and supplier locks enforced. Never record purchaser consent or apply this exception to automatic dispatch or Lulu.

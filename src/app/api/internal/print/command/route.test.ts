@@ -1,11 +1,17 @@
 /** @jest-environment node */
+import { printOrderView, withPrintTicket } from '@/lib/print/fulfillment';
+import { sendPrinter } from '@/lib/print/partner-dispatch';
 import { createAdminPrintOrder } from '@/lib/print/staff-proof';
 import { POST } from './route';
 
 jest.mock('@/db', () => ({ db: {} }));
 jest.mock('@/lib/premium-children-book/storage', () => ({}));
 jest.mock('@/lib/print/checkout', () => ({}));
-jest.mock('@/lib/print/fulfillment', () => ({}));
+jest.mock('@/lib/print/fulfillment', () => ({
+  printOrderView: jest.fn().mockResolvedValue({}),
+  withPrintTicket: jest.fn(),
+}));
+jest.mock('@/lib/print/partner-dispatch', () => ({ sendPrinter: jest.fn() }));
 jest.mock('@/lib/print/oidc', () => ({ verifyPrintIdentity: jest.fn() }));
 jest.mock('@/lib/print/staff-proof', () => ({ createAdminPrintOrder: jest.fn() }));
 
@@ -69,4 +75,69 @@ it('returns a conflict to the original client when it cannot show a potential ma
   const response = await createOrder('createAdminOrder');
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: { code: 'print_order_match' } });
+});
+
+describe('manual printer send', () => {
+  const order = {} as Awaited<ReturnType<typeof withPrintTicket>>;
+  const draft = { subject: 'Print order', bodyText: 'Please print.', proofVersion: 1 };
+  const previewId = 'a'.repeat(64);
+
+  function send(input: Record<string, unknown> = {}) {
+    return POST(
+      new Request('http://localhost/api/internal/print/command', {
+        method: 'POST',
+        body: JSON.stringify({
+          actor,
+          operation: 'sendPrinter',
+          input: {
+            printRequestId: '12345678-1234-4234-8234-123456789015',
+            ticketId: '12345678-1234-4234-8234-123456789014',
+            ...draft,
+            previewId,
+            checkedInbox: true,
+            ...input,
+          },
+        }),
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    jest.mocked(withPrintTicket).mockResolvedValue(order);
+    jest.mocked(sendPrinter).mockReset().mockResolvedValue(order);
+  });
+
+  it('passes the normalized urgent reason with the authenticated Admin actor', async () => {
+    expect(
+      (await send({ urgentReason: '  This has a fixed delivery deadline.  ', actor: 'forged' }))
+        .status,
+    ).toBe(200);
+    expect(sendPrinter).toHaveBeenCalledWith(order, draft, {
+      previewId,
+      checkedInbox: true,
+      actor: actor.email,
+      urgentReason: 'This has a fixed delivery deadline.',
+    });
+    expect(printOrderView).toHaveBeenCalledWith(order);
+  });
+
+  it('passes the selected delivery method and preserves the complete edited body', async () => {
+    const bodyText = '  Bom dia,\n\nObrigado,\n';
+    expect((await send({ bodyText, deliveryMethod: 'pickup' })).status).toBe(200);
+    expect(sendPrinter).toHaveBeenCalledWith(
+      order,
+      { ...draft, bodyText, deliveryMethod: 'pickup' },
+      expect.objectContaining({ previewId, checkedInbox: true }),
+    );
+  });
+
+  it.each([
+    { urgentReason: '  too short  ' },
+    { urgentReason: 'a'.repeat(501) },
+    { urgentReason: null },
+    { urgentReason: 'This has a fixed delivery deadline.', checkedInbox: false },
+  ])('rejects invalid confirmation %#', async (input) => {
+    expect((await send(input)).status).toBe(400);
+    expect(sendPrinter).not.toHaveBeenCalled();
+  });
 });

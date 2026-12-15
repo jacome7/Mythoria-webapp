@@ -695,6 +695,48 @@ import {
       const reconciled = await verifyPrinter(resent, actor, replacement);
       expect(reconciled.fulfillment.status).toBe('manual_sent');
       expect(printerEmails).toHaveLength(3);
+
+      const urgentOrder = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
+      const urgentId = urgentOrder.request.id;
+      await assignPrinter(urgentOrder, partner.id, 1);
+      const readyUrgent = await processPrintProof(urgentId);
+      const pickupDraft = {
+        ...draft,
+        deliveryMethod: 'pickup' as const,
+        bodyText: 'Boa tarde, vamos levantar o livro. Obrigado,',
+      };
+      const urgentPreview = await previewPrinter(readyUrgent, pickupDraft);
+      const urgentConsent = { ...consent, previewId: urgentPreview.previewId };
+      const urgentReason = 'The customer has a fixed delivery deadline.';
+      await expect(sendPrinter(readyUrgent, pickupDraft, urgentConsent)).rejects.toMatchObject({
+        code: 'proof_review_pending',
+      });
+      await expect(
+        sendPrinter(
+          readyUrgent,
+          { ...pickupDraft, deliveryMethod: 'ship' },
+          { ...urgentConsent, urgentReason },
+        ),
+      ).rejects.toMatchObject({ code: 'stale_preview' });
+      expect(await releaseDuePartners(urgentId)).toEqual([]);
+      const urgentAttempts = await Promise.allSettled([
+        sendPrinter(readyUrgent, pickupDraft, { ...urgentConsent, urgentReason }),
+        sendPrinter(readyUrgent, pickupDraft, { ...urgentConsent, urgentReason }),
+      ]);
+      expect(urgentAttempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(printerEmails).toHaveLength(4);
+      expect(JSON.stringify(printerEmails[3])).not.toContain(urgentReason);
+      expect(printerEmails[3]).toMatchObject({ bodyText: pickupDraft.bodyText });
+      const urgentFinal = await withPrintTicket(urgentId, urgentOrder.fulfillment.ticketId!);
+      expect(urgentFinal.fulfillment).toMatchObject({
+        status: 'manual_sent',
+        approvedBy: actor,
+        vendor: { urgentReason, actor, proofVersion: 1, automatic: false },
+      });
+      await expect(getPurchaserPrintOrder(author.authorId, urgentId)).resolves.toMatchObject({
+        reviewStatus: 'awaiting_response',
+      });
+
       await setPrintSettings(
         { defaultProvider: 'none', maxEurPerCopy: 40, automaticPartnerRelease: false },
         actor,

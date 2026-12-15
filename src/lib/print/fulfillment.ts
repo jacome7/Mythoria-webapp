@@ -1,4 +1,10 @@
-import { assignmentOf, printTitle, lockAssignedPrinter } from './printer-message';
+import {
+  assignmentOf,
+  printTitle,
+  lockAssignedPrinter,
+  printerEmailDefaults,
+  printerProofUsesLinks,
+} from './printer-message';
 import { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
@@ -44,6 +50,7 @@ import {
   readDirectPrintOrderId,
   readPrintDeliveryPriority,
   shippingSchema,
+  urgentPrinterReason,
   vendorSchema,
   validateLuluShipping,
   type PrintAsset,
@@ -999,6 +1006,7 @@ export async function hasPaidOrderForStory(storyId: string, requestedThrough?: D
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
   const proof = row.status === 'cancelled' ? null : reviewedProof(row);
+  const partner = assignmentOf(order);
   const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
   const [interiorUrl, coverUrl] = proof
@@ -1037,11 +1045,14 @@ export async function printOrderView(order: Order) {
       : null;
   return {
     title: printTitle(order),
-    partner: assignmentOf(order),
+    partner,
+    ...(partner && row.provider === 'manual' && proof?.qaPassed && !proof.qaCriticalCount
+      ? { printerEmailDefaults: printerEmailDefaults(order, proof, partner, isStaffProof(order)) }
+      : {}),
     automaticPartnerRelease:
       !!settings.automaticPartnerRelease &&
       row.provider === 'manual' &&
-      !!assignmentOf(order) &&
+      !!partner &&
       !isAdminOrder(order) &&
       !!readProofReview(row) &&
       !requiresGround(order) &&
@@ -1996,7 +2007,11 @@ function sameReviewedShipping(approved: PrintQuote, current: PrintQuote, allowDa
   );
 }
 
-export function requirePaidProofReview(order: Order, proof: CompletedProof, automatic = false) {
+export function requirePaidProofReview(
+  order: Order,
+  proof: CompletedProof,
+  release: 'standard' | 'automatic_lulu' | 'urgent_local' = 'standard',
+) {
   if (isAdminOrder(order)) return;
   const row = order.fulfillment;
   const review = readProofReview(row);
@@ -2011,7 +2026,7 @@ export function requirePaidProofReview(order: Order, proof: CompletedProof, auto
     ) ||
     review.proofIdentity !== proofReviewIdentity(row, proof) ||
     row.proofSentAt?.getTime() !== Date.parse(review.sentAt) ||
-    (automatic && (!review.automaticLuluRelease || !row.nextAutomaticReleaseAt))
+    (release === 'automatic_lulu' && (!review.automaticLuluRelease || !row.nextAutomaticReleaseAt))
   ) {
     throw new PrintError(
       'proof_review_unavailable',
@@ -2019,6 +2034,13 @@ export function requirePaidProofReview(order: Order, proof: CompletedProof, auto
     );
   }
   const status = getPrintProofReview(row).status;
+  if (release === 'urgent_local' && status !== 'objection') {
+    if (status === 'awaiting_response') return status;
+    throw new PrintError(
+      'urgent_print_unavailable',
+      'Urgent dispatch requires an active purchaser review window.',
+    );
+  }
   if (status !== 'approved' && status !== 'window_ended') {
     throw new PrintError(
       'proof_review_pending',
@@ -2038,11 +2060,11 @@ async function holdForProofEmailBounce(
   reviewStatus: ReturnType<typeof requirePaidProofReview>,
   tx: Pick<typeof db, 'select' | 'update'>,
 ) {
-  if (reviewStatus !== 'window_ended') return;
+  if (reviewStatus !== 'window_ended' && reviewStatus !== 'awaiting_response') return;
   const row = order.fulfillment;
   const recipient = emailVariablesSchema.parse(row.emailVariables).email.trim().toLowerCase();
   // Lock the purchaser's record even when it currently has no bounce, so a recorded
-  // bounce and the timeout-based reservation are ordered in the same database.
+  // bounce and any reservation without approval are ordered in the same database.
   const [purchaser] = await tx
     .select({ email: authors.email, status: authors.emailStatus })
     .from(authors)
@@ -2141,7 +2163,11 @@ export async function submitPrintOrder(
   ) {
     throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
   }
-  const reviewStatus = requirePaidProofReview(order, proof, automatic);
+  const reviewStatus = requirePaidProofReview(
+    order,
+    proof,
+    automatic ? 'automatic_lulu' : 'standard',
+  );
   requireCurrentLuluProduct(order, quote, edition);
   if (!edition && !isReadyLuluProof(proof, null, quote)) {
     throw new PrintError(
@@ -2666,6 +2692,7 @@ export async function reserveManualPrint(
     automatic?: boolean;
     recipient: string;
     previewId: string;
+    urgentReason?: string;
   },
   actor: string,
 ) {
@@ -2674,6 +2701,14 @@ export async function reserveManualPrint(
   const proofOnly = isStaffProof(order);
   const adminOrder = isAdminOrder(order);
   const proof = reviewedProof(row);
+  const urgent = input.urgentReason !== undefined;
+  const urgentReason = urgentPrinterReason.optional().safeParse(input.urgentReason);
+  if (!urgentReason.success || (urgent && (input.automatic || adminOrder))) {
+    throw new PrintError(
+      'urgent_print_unavailable',
+      'Urgent dispatch requires a paid customer order, a manual send, and a reason of 10–500 characters.',
+    );
+  }
   if (
     order.request.status !== 'requested' ||
     row.provider !== 'manual' ||
@@ -2701,7 +2736,7 @@ export async function reserveManualPrint(
   if (!adminOrder && !(await hasPurchaserPrintPayment(row.authorId, order.request.id))) {
     throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
   }
-  const reviewStatus = requirePaidProofReview(order, proof);
+  const reviewStatus = requirePaidProofReview(order, proof, urgent ? 'urgent_local' : 'standard');
   const [provider] = await db
     .select({ id: printProviders.id })
     .from(printProviders)
@@ -2725,15 +2760,15 @@ export async function reserveManualPrint(
       }
     : undefined;
   // Use scoped links for a large printer delivery before reserving the dispatch.
-  const downloads =
-    proof.interior.size + proof.cover.size > 17 * 1024 * 1024
-      ? await proofLinks(order, proof, duration.customer)
-      : null;
+  const downloads = printerProofUsesLinks(proof)
+    ? await proofLinks(order, proof, duration.customer)
+    : null;
   const reserved = await db.transaction(async (tx) => {
     await assertDispatchPayment(tx, order);
     await lockAssignedPrinter(tx, order, input.partnerId, input.recipient, !!input.automatic);
     const deliveryHold = await holdForProofEmailBounce(order, reviewStatus, tx);
     if (deliveryHold) return deliveryHold;
+    const reservedAt = new Date();
     return editableUpdate(
       order,
       {
@@ -2743,11 +2778,12 @@ export async function reserveManualPrint(
           partnerId: input.partnerId,
           recipient: input.recipient,
           previewId: input.previewId,
-          reservedAt: new Date().toISOString(),
+          reservedAt: reservedAt.toISOString(),
           automatic: !!input.automatic,
+          ...(urgent && { urgentReason: urgentReason.data, actor, proofVersion: row.proofVersion }),
         },
         approvedBy: actor,
-        approvedAt: new Date(),
+        approvedAt: reservedAt,
       },
       tx,
     );

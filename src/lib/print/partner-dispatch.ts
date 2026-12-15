@@ -10,6 +10,7 @@ import {
   activePrinter,
   assignmentOf,
   printTitle,
+  printerEmailDefaults,
   printerMessage,
   printerDraft,
   type PrinterDraft,
@@ -58,7 +59,7 @@ export async function assignPrinter(order: Order, id: string, version: number) {
     row.leaseId ?? undefined,
   );
 }
-async function compose(order: Order, draft: PrinterDraft) {
+async function compose(order: Order, draft: PrinterDraft, automatic = false) {
   assertLocal(order);
   const proof = reviewedProof(order.fulfillment);
   const selected = assignmentOf(order);
@@ -67,7 +68,16 @@ async function compose(order: Order, draft: PrinterDraft) {
   const partner = await activePrinter(selected.id);
   if (partner.email !== selected.email || partner.name !== selected.name)
     throw new PrintError('printer_changed', 'Save the updated printer and review the new preview.');
-  return { proof, partner, message: printerMessage(order, proof, draft, isStaffProof(order)) };
+  const staff = isStaffProof(order);
+  if (automatic) {
+    const defaults = printerEmailDefaults(order, proof, partner, staff);
+    draft = {
+      ...draft,
+      deliveryMethod: defaults.deliveryMethod,
+      bodyText: defaults[defaults.deliveryMethod],
+    };
+  }
+  return { proof, partner, message: printerMessage(order, proof, draft, staff) };
 }
 export async function previewPrinter(order: Order, draft: PrinterDraft) {
   const { proof, message } = await compose(order, draft);
@@ -127,9 +137,9 @@ async function notify(payload: object, eventId?: string, retire = false) {
     .enum(['sent', 'failed', 'missing', 'uncertain', 'pending', 'sending'])
     .parse(eventId ? result?.data?.deliveryStatus : result?.deliveryStatus);
 }
-type Approval = { previewId: string; checkedInbox: true; actor: string };
+type Approval = { previewId: string; checkedInbox: true; actor: string; urgentReason?: string };
 export async function sendPrinter(order: Order, draft: PrinterDraft, approval?: Approval) {
-  const { partner, message } = await compose(order, draft);
+  const { partner, message } = await compose(order, draft, !approval);
   if (approval) {
     if (!approval.checkedInbox || message.previewId !== approval.previewId)
       throw new PrintError('stale_preview', 'Review a fresh printer email preview.');
@@ -147,6 +157,7 @@ export async function sendPrinter(order: Order, draft: PrinterDraft, approval?: 
       automatic: !approval,
       recipient: partner.email,
       previewId: message.previewId,
+      urgentReason: approval?.urgentReason,
     },
     approval?.actor ?? 'system:partner-dispatch',
   );

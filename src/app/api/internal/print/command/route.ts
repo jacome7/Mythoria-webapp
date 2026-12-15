@@ -17,7 +17,13 @@ import {
 } from '@/lib/premium-children-book/storage';
 import { getPrintSettings, setPrintSettings } from '@/lib/print/checkout';
 import { cancelPrintBeforeDispatch } from '@/lib/print/cancellation';
-import { bindingSchema, PrintError, providerSchema, shippingSchema } from '@/lib/print/contracts';
+import {
+  bindingSchema,
+  PrintError,
+  providerSchema,
+  shippingSchema,
+  urgentPrinterReason,
+} from '@/lib/print/contracts';
 import {
   cancelSubmittedLuluOrder,
   reviewLayout,
@@ -372,14 +378,19 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     case 'previewPrinter':
       return previewPrinter(order, printerDraft.parse(input));
     case 'sendPrinter': {
-      const data = printerDraft
-        .extend({ previewId: z.string().regex(/^[a-f0-9]{64}$/), checkedInbox: z.literal(true) })
+      const { previewId, checkedInbox, urgentReason, ...draft } = printerDraft
+        .extend({
+          previewId: z.string().regex(/^[a-f0-9]{64}$/),
+          checkedInbox: z.literal(true),
+          urgentReason: urgentPrinterReason.optional(),
+        })
         .parse(input);
       return printOrderView(
-        await sendPrinter(order, data, {
-          previewId: data.previewId,
-          checkedInbox: data.checkedInbox,
+        await sendPrinter(order, draft, {
+          previewId,
+          checkedInbox,
           actor: actor.email,
+          urgentReason,
         }),
       );
     }
