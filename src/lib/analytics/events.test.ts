@@ -11,9 +11,48 @@ describe('GA4 runtime event contract', () => {
         transaction_id: '00000000-0000-4000-8000-000000000001',
         currency: 'EUR',
         value: 10,
+        tax: 0,
         items: [{ item_id: 'credit_package_starter' }],
       }),
     ).not.toBeNull();
+  });
+
+  it('accepts approved direct products and an unpriced checkout selection', () => {
+    expect(
+      sanitizeAnalyticsEventParams('begin_checkout', {
+        currency: 'EUR',
+        items: [{ item_id: 'direct_print', quantity: 1, item_name: 'Overridden name' }],
+      }),
+    ).toEqual({
+      currency: 'EUR',
+      items: [
+        {
+          item_id: 'direct_print',
+          item_name: 'Printed book',
+          item_category: 'Services',
+          quantity: 1,
+        },
+      ],
+    });
+    expect(
+      sanitizeAnalyticsEventParams('begin_checkout', {
+        currency: 'EUR',
+        items: [{ item_id: 'direct_arbitrary_product', quantity: 1 }],
+      }),
+    ).toBeNull();
+  });
+
+  it('strips auth path and return parameters from a signup event', () => {
+    expect(
+      sanitizeAnalyticsEventParams('sign_up', {
+        method: 'email',
+        landing_path: '/en-US/sign-up',
+        return_url: '/en-US/buy-credits?package=2',
+        campaign_source: 'chatgpt',
+        campaign_medium: 'paid',
+        campaign_name: 'private unapproved input',
+      }),
+    ).toEqual({ method: 'email', campaign_source: 'chatgpt', campaign_medium: 'paid' });
   });
 
   it('blocks PII, content, raw click identifiers, and non-snake-case parameters', () => {

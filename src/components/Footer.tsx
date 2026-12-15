@@ -1,5 +1,6 @@
 'use client';
 
+import ManageCookiesButton from '@/components/ManageCookiesButton';
 import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
 import Link from 'next/link';
@@ -127,6 +128,10 @@ const Footer = () => {
           <Link href={`/${locale}/termsAndConditions`} className={styles.legalLink}>
             {tCommonFooter('termsConditions')}
           </Link>
+          <span className={styles.legalSeparator} aria-hidden="true">
+            |
+          </span>
+          <ManageCookiesButton className={styles.legalLink} />
         </div>
       </div>
     </footer>

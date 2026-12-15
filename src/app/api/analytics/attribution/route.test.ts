@@ -14,6 +14,8 @@ jest.mock('@/db', () => ({
   },
 }));
 
+jest.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: null }) }));
+
 import { POST } from './route';
 
 const attributionId = '00000000-0000-4000-8000-000000000001';
@@ -98,7 +100,12 @@ describe('POST /api/analytics/attribution', () => {
       request({
         analyticsContext,
         primaryIntent: 'romance',
-        campaign: { utm_source: 'google', utm_campaign: 'summer', gclid: 'click-1' },
+        campaign: {
+          utm_source: 'google',
+          utm_medium: 'cpc',
+          utm_campaign: 'summer',
+          gclid: 'click-1',
+        },
       }),
     );
 
@@ -137,7 +144,7 @@ describe('POST /api/analytics/attribution', () => {
         body: JSON.stringify({
           analyticsContext,
           oppref: '  opp-1  ',
-          campaign: { utm_source: 'chatgpt', oppref: 'campaign-opp' },
+          campaign: { utm_source: 'chatgpt', utm_medium: 'cpc', oppref: 'campaign-opp' },
         }),
       }),
     );
@@ -216,7 +223,12 @@ describe('POST /api/analytics/attribution', () => {
             pageLocation: 'https://mythoria.pt/en-US/tell-your-story?utm_source=google',
           },
           primaryIntent: 'romance',
-          campaign: { utm_source: 'google', utm_campaign: 'retarget', gbraid: 'new-click' },
+          campaign: {
+            utm_source: 'google',
+            utm_medium: 'cpc',
+            utm_campaign: 'retarget',
+            gbraid: 'new-click',
+          },
         },
         true,
         true,
@@ -364,7 +376,12 @@ describe('POST /api/analytics/attribution', () => {
 
   it.each([
     ['OAuth refresh', {}, {}, ['session_id', 'consent']],
-    ['campaign change', { campaign: { utm_source: 'newsletter' } }, {}, ['utm_source']],
+    [
+      'campaign change',
+      { campaign: { utm_source: 'newsletter', utm_medium: 'email' } },
+      {},
+      ['utm_source'],
+    ],
     ['session change', {}, { sessionId: 1712345999 }, ['session_id']],
     [
       'ad consent change',

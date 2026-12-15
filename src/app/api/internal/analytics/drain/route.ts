@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { drainDurableOutboxes } from '@/lib/analytics/outbox';
 import { analyticsPrivacyPaused } from '@/lib/analytics/destinations';
-import { refreshAnonymousProductActions } from '@/db/services/anonymous-analytics';
+import { purgeSignupHandoffs } from '@/lib/analytics/signup-handoff';
+import {
+  recordAnonymousRequestCoverage,
+  refreshAnonymousProductActions,
+} from '@/db/services/anonymous-analytics';
 import {
   purgeRevokedGrowthMeasurement,
   reconcileShareFirstPayments,
@@ -17,6 +21,12 @@ export async function POST(request: Request) {
   }
 
   try {
+    await recordAnonymousRequestCoverage().catch(() => {
+      console.warn('[AnonymousAnalytics] Request counter coverage unavailable');
+    });
+    await purgeSignupHandoffs().catch(() => {
+      console.warn('[AnalyticsDrain] Signup handoff cleanup unavailable');
+    });
     const result = await drainDurableOutboxes();
     await refreshAnonymousProductActions().catch(() => {
       console.warn('[AnonymousAnalytics] Product action totals unavailable');

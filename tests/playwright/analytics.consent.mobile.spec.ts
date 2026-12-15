@@ -34,7 +34,10 @@ test('records no optional destination request through signup, encoded return, an
     `/pt-PT?gclid=${sentinel}&utm_content=${encodeURIComponent(`/pt-PT/s/${sentinel}`)}`,
   );
   expect(response?.headers()['referrer-policy']).toBe('no-referrer');
-  await expect(page.getByRole('button', { name: /só análise|analytics only/i })).toBeVisible();
+  const customize = page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^(personalizar|customize)$/i });
+  await expect(customize).toBeVisible();
   expect(
     (await context.cookies()).find(({ name }) => name === 'mythoria_attribution'),
   ).toBeUndefined();
@@ -42,7 +45,12 @@ test('records no optional destination request through signup, encoded return, an
   const capture = page.waitForResponse(
     (value) => value.url().endsWith('/api/analytics/attribution') && value.ok(),
   );
-  await page.getByRole('button', { name: /só análise|analytics only/i }).click();
+  await customize.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^(Análise|Analytics)\b/i })
+    .check();
+  await page.getByRole('button', { name: /guardar preferências|save preferences/i }).click();
   expect((await capture).request().postData() || '').not.toContain(sentinel);
   expect(
     (await context.cookies()).find(({ name }) => name === 'mythoria_attribution'),

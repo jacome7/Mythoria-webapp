@@ -1,4 +1,5 @@
-import { readAnalyticsConsentCookie } from './consent-server';
+import { safeAcquisition } from './acquisition';
+import { readConsentEvidence, readAnalyticsConsentCookie } from './consent-server';
 import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { analyticsAttributions } from '@/db/schema';
@@ -20,6 +21,10 @@ interface ResolveServerAnalyticsContextInput {
 }
 
 export interface ResolvedServerAnalyticsContext {
+  consentVersion?: number;
+  consentGrantedAt?: Date;
+  firstCampaign?: ReturnType<typeof safeAcquisition>;
+  latestCampaign?: ReturnType<typeof safeAcquisition>;
   context?: ClientAnalyticsContext;
   consent?: AnalyticsConsent;
   attributionId?: string;
@@ -63,31 +68,52 @@ export async function resolveServerAnalyticsContext({
   if (!consent) return {};
   let attribution: AttributionRow | undefined;
 
+  const evidence = readConsentEvidence(storedConsentValue);
   if (attributionId) {
-    [attribution] = await db
-      .select()
-      .from(analyticsAttributions)
-      .where(
-        and(
-          eq(analyticsAttributions.attributionId, attributionId),
-          lte(analyticsAttributions.createdAt, occurredAt),
-          gt(analyticsAttributions.expiresAt, occurredAt),
-          isNull(analyticsAttributions.revokedAt),
-          or(
-            isNull(analyticsAttributions.latestAttributionAt),
-            lte(analyticsAttributions.latestAttributionAt, occurredAt),
+    try {
+      [attribution] = await db
+        .select()
+        .from(analyticsAttributions)
+        .where(
+          and(
+            eq(analyticsAttributions.attributionId, attributionId),
+            lte(analyticsAttributions.createdAt, occurredAt),
+            gt(analyticsAttributions.expiresAt, occurredAt),
+            isNull(analyticsAttributions.revokedAt),
+            or(
+              isNull(analyticsAttributions.latestAttributionAt),
+              lte(analyticsAttributions.latestAttributionAt, occurredAt),
+            ),
+            or(
+              isNull(analyticsAttributions.authorId),
+              eq(analyticsAttributions.authorId, authorId),
+            ),
           ),
-          or(isNull(analyticsAttributions.authorId), eq(analyticsAttributions.authorId, authorId)),
-        ),
-      )
-      .limit(1);
+        )
+        .limit(1);
+    } catch {
+      return { consent };
+    }
   }
 
+  if (
+    attribution &&
+    (attribution.advertisingRevokedAt || attribution.consent?.adUserData !== 'granted')
+  ) {
+    consent.adUserData = 'denied';
+    consent.adPersonalization = 'denied';
+  }
   const storedContext = attribution ? contextFromAttribution(attribution) : undefined;
   if (
     requireMatchingSession &&
     (!incoming?.sessionId ||
       !attribution ||
+      !evidence ||
+      evidence.consentChoiceAt > occurredAt ||
+      attribution.consentVersion !== evidence.consentVersion ||
+      attribution.consentChoiceAt?.getTime() !== evidence.consentChoiceAt.getTime() ||
+      attribution.authorId !== authorId ||
+      incoming.sessionId * 1000 > occurredAt.getTime() ||
       incoming.clientId !== attribution.clientId ||
       incoming.sessionId !== attribution.sessionId)
   ) {
@@ -125,6 +151,22 @@ export async function resolveServerAnalyticsContext({
   const landingPath = attribution?.firstLandingPath || undefined;
   return {
     consent,
+    ...(evidence && attribution
+      ? {
+          consentVersion: evidence.consentVersion,
+          consentGrantedAt: evidence.consentChoiceAt,
+          firstCampaign: safeAcquisition({
+            utm_source: attribution.firstUtmSource ?? undefined,
+            utm_medium: attribution.firstUtmMedium ?? undefined,
+            utm_campaign: attribution.firstUtmCampaign ?? undefined,
+          }),
+          latestCampaign: safeAcquisition({
+            utm_source: attribution.utmSource ?? undefined,
+            utm_medium: attribution.utmMedium ?? undefined,
+            utm_campaign: attribution.utmCampaign ?? undefined,
+          }),
+        }
+      : {}),
     ...(context ? { context: { ...context, ...(primaryIntent ? { primaryIntent } : {}) } } : {}),
     ...(attribution ? { attributionId: attribution.attributionId } : {}),
     ...(primaryIntent ? { primaryIntent } : {}),

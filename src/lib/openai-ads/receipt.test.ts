@@ -28,11 +28,12 @@ it('fails closed without an exact live receipt', async () => {
   mockQuery.mockResolvedValue({ rows: [] });
   expect((await sendWithReceipts([item])).blocked.has('x')).toBe(true);
   const q = new PgDialect().sqlToQuery(mockQuery.mock.calls[0][0]);
-  expect(q.params).toContain('purchase:secret');
+  expect(q.params).toContain('secret');
   for (const clause of [
     'r.revoked_at IS NULL',
     'r.expires_at>clock_timestamp()',
-    'r.session_id::text=s.sid',
+    'r.consent_version::text=s.version',
+    'r.advertising_revoked_at IS NULL',
     'FOR SHARE OF r',
     "r.consent->>'adUserData'='granted'",
   ])
@@ -66,4 +67,22 @@ it('only maps registered events and checkout', () => {
   expect(key(conversions.registrationCompleted('user'))).toMatch(/^sign_up:sha256:[a-f0-9]{64}$/);
   expect(key(conversions.storyShared('share'))).toBeUndefined();
   expect(sourceKey({ ...item.event, type: 'checkout_started', id: 'checkout_abc' })).toBe('abc');
+});
+
+it('requires a consumed handoff with the original session and grant for registration', async () => {
+  mockQuery.mockResolvedValue({ rows: [] });
+  const event = { ...item.event, type: 'registration_completed' as const, id: 'signup_test' };
+  await sendWithReceipts([{ ...item, event }]);
+  const { sql } = new PgDialect().sqlToQuery(mockQuery.mock.calls[0][0]);
+  for (const clause of [
+    'analytics_signup_handoffs h',
+    'h.consumed_at IS NOT NULL',
+    'h.client_id=s.cid',
+    'h.session_id::text=s.sid',
+    'h.consent_choice_at=r.consent_choice_at',
+    'h.consent_version=r.consent_version',
+    "h.consent->>'adUserData'='granted'",
+  ])
+    expect(sql).toContain(clause);
+  expect(sendOpenAiEvents).not.toHaveBeenCalled();
 });

@@ -44,8 +44,8 @@ jest.mock('@/lib/openai-ads/hashing', () => {
 
 const PIXEL_ID = 'test-pixel-id';
 
-function setConsent(advertising: boolean) {
-  const preferences = { analytics: false, advertising };
+function setConsent(advertising: boolean, analytics = true) {
+  const preferences = { analytics, advertising };
   const state = consentStateFromPreferences(preferences);
   saveConsent(state, preferences);
   act(() => updateGoogleConsent(state));
@@ -67,6 +67,7 @@ describe('OpenAIAdsPixel', () => {
     __resetOpenAiPixelForTests();
     __resetOpenAIAdsPixelForTests();
     clearConsent();
+    window.localStorage.clear();
     delete window.oaiq;
     delete window.__mythoriaOaiqLoaded;
     window.gtag = jest.fn();
@@ -89,12 +90,16 @@ describe('OpenAIAdsPixel', () => {
     expect(scriptTag()).toBeNull();
   });
 
-  it('does not load the SDK before advertising consent, then loads it on grant', () => {
+  it('loads the SDK only after both analytics and advertising consent', () => {
     render(<OpenAIAdsPixel />);
     expect(window.oaiq).toBeUndefined();
     expect(scriptTag()).toBeNull();
 
     setConsent(false);
+    expect(window.oaiq).toBeUndefined();
+    expect(scriptTag()).toBeNull();
+
+    setConsent(true, false);
     expect(window.oaiq).toBeUndefined();
     expect(scriptTag()).toBeNull();
 
@@ -113,7 +118,7 @@ describe('OpenAIAdsPixel', () => {
   });
 
   it('withdraws consent when advertising is revoked after load', () => {
-    const preferences = { analytics: false, advertising: true };
+    const preferences = { analytics: true, advertising: true };
     saveConsent(consentStateFromPreferences(preferences), preferences);
     render(<OpenAIAdsPixel />);
     expect(scriptTag()).not.toBeNull();
@@ -123,7 +128,7 @@ describe('OpenAIAdsPixel', () => {
   });
 
   it('sends one redacted page view per pathname', () => {
-    const preferences = { analytics: false, advertising: true };
+    const preferences = { analytics: true, advertising: true };
     saveConsent(consentStateFromPreferences(preferences), preferences);
     const { rerender } = render(<OpenAIAdsPixel />);
 
@@ -139,7 +144,7 @@ describe('OpenAIAdsPixel', () => {
   });
 
   it('re-runs init with hashed user identifiers once per signed-in user', async () => {
-    const preferences = { analytics: false, advertising: true };
+    const preferences = { analytics: true, advertising: true };
     saveConsent(consentStateFromPreferences(preferences), preferences);
     mockUseUserValue = {
       isLoaded: true,

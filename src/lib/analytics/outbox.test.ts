@@ -163,6 +163,26 @@ describe('durable outbox drains', () => {
     }
   });
 
+  it.each([false, true])('withholds orphan refunds (purchase skipped %s)', async (terminal) => {
+    const entry = {
+      outboxId: 'refund',
+      dedupeKey: 'refund:fixture',
+      eventName: 'refund',
+      params: { transaction_id: 'order' },
+      authorId: 'a',
+      occurredAt: new Date(),
+      consent: { analyticsStorage: 'granted' },
+    };
+    selectMock
+      .mockReturnValueOnce(selectionFor([entry]))
+      .mockReturnValueOnce(selectionFor(terminal ? [{ skippedAt: new Date() }] : []));
+    mockUpdate([entry]);
+    await expect(deliverAnalytics()).resolves.toMatchObject({
+      skipped: terminal ? 1 : 0,
+      deferred: terminal ? 0 : 1,
+    });
+    expect(sendEventMock).not.toHaveBeenCalled();
+  });
   it('validates analytics before delivery and retries a rejected payload', async () => {
     const entry = {
       outboxId: 'outbox-1',
@@ -255,7 +275,7 @@ describe('durable outbox drains', () => {
     expect(sendEventMock).not.toHaveBeenCalled();
   });
 
-  it('enriches a consented event from the linked author attribution before delivery', async () => {
+  it('never fills missing purchase evidence from a later receipt', async () => {
     const pending = {
       outboxId: 'outbox-1',
       dedupeKey: 'purchase:order-1',
@@ -274,42 +294,11 @@ describe('durable outbox drains', () => {
       occurredAt: new Date(),
       attempts: 0,
     };
-    const enriched = {
-      ...pending,
-      attributionId: 'receipt-1',
-      clientId: '123.456',
-      sessionId: 1712345678,
-      engagementTimeMsec: 100,
-      params: { ...pending.params, primary_intent: 'romance' },
-    };
-    selectMock.mockReturnValueOnce(selectionFor([pending])).mockReturnValueOnce(
-      selectionFor([
-        {
-          attributionId: 'receipt-1',
-          clientId: '123.456',
-          sessionId: 1712345678,
-          engagementTimeMsec: 100,
-          primaryIntent: 'romance',
-        },
-      ]),
-    );
-    mockUpdateSequence([[pending], [enriched]]);
-    validateEventMock.mockResolvedValue({ ok: true, errors: [] });
-    sendEventMock.mockResolvedValue({ ok: true, errors: [] });
-
-    await expect(deliverAnalytics()).resolves.toEqual({
-      delivered: 1,
-      failed: 0,
-      skipped: 0,
-      deferred: 0,
-    });
-    expect(sendEventMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clientId: '123.456',
-        sessionId: 1712345678,
-        params: expect.objectContaining({ primary_intent: 'romance' }),
-      }),
-    );
+    mockPendingRows([pending]);
+    mockUpdate([pending]);
+    await expect(deliverAnalytics()).resolves.toMatchObject({ skipped: 1, delivered: 0 });
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(sendEventMock).not.toHaveBeenCalled();
   });
 
   it('does not infer an attribution from another session for an unlinked event', async () => {
@@ -328,7 +317,7 @@ describe('durable outbox drains', () => {
     };
     mockPendingRows([pending]);
     mockUpdate([pending]);
-    await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, deferred: 1 });
+    await expect(deliverAnalytics()).resolves.toMatchObject({ delivered: 0, skipped: 1 });
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(sendEventMock).not.toHaveBeenCalled();
   });
@@ -341,8 +330,8 @@ describe('durable outbox drains', () => {
     async (_, clientId, sessionId) => {
       const pending = {
         outboxId: 'mismatch',
-        dedupeKey: 'purchase:mismatch',
-        eventName: 'purchase',
+        dedupeKey: 'share:mismatch',
+        eventName: 'share',
         authorId: 'author-1',
         attributionId: 'receipt-1',
         clientId: '123.456',

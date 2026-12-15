@@ -150,7 +150,7 @@ See the [cross-service contract](../docs/SURVEYS.md). Survey definitions are cod
 
 ## OpenAI ChatGPT Ads tracking (2026-11-16)
 
-See [docs/openai-ads.md](docs/openai-ads.md) for the event map, consent model, outbox lifecycle, env vars and rollout. New conversion points must use the shared `conversions.*` constructors with `enqueueAdConversion` (server, inside the business transaction where one exists) and `trackOpenAiAdsEvent` with the server-returned `adEventId` (browser). Never send PII, IP, user agent, `oppref` or `obref` without Advertising consent, and never put private ids or tokens in event ids. Migration `0049_openai_ads_conversions` (additive) was applied on 2026-11-17 and the feature is live in production; the Ads Manager setup checklist is in the doc. `OPENAI_ADS_CAPI_KEY` is read from the Secret Manager secret `OPENAI_CONVERSIONS_API_KEY` (bound in Cloud Run); the existing production binding is retained during release.
+See [docs/openai-ads.md](docs/openai-ads.md) for the approved event map, original consent evidence and release controls. Use the shared `conversions.*` constructors and `enqueueAdConversion` inside the server business transaction. Advertising delivery requires both grants and the matching original receipt. Keep browser collection and vendor delivery separate. Preserve the existing `OPENAI_ADS_CAPI_KEY` Secret Manager binding and delivery cutoff during release.
 
 ## Biographer migration recovery (2026-11-17)
 
@@ -191,3 +191,7 @@ The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENA
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Marketing analytics (December 2026)
+
+Follow [marketing measurement](docs/analytics/marketing.md) and [campaign URLs](docs/analytics/campaign-landing-templates.md). These supersede older browser conversion instructions. Never attach a later account receipt to an earlier event. Use the dedicated disposable marketing_test database for the commerce drain integration test.

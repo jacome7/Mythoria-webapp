@@ -32,11 +32,12 @@ import {
 import {
   buildCheckoutPayload,
   buildPurchasePayload,
+  directEcommerceItem,
   type CreditOrderTotals,
   type GA4CheckoutPayload,
   type GA4PurchasePayload,
-  type StoredAnalyticsContext,
 } from '../../lib/analytics/ecommerce';
+import type { ResolvedServerAnalyticsContext } from '@/lib/analytics/server-context';
 import { notificationClient } from '../../lib/notifications/client';
 import { conversions, type CreditPackageConversionInput } from '../../lib/openai-ads/events';
 import { enqueueAdConversion } from '../../lib/openai-ads/outbox';
@@ -78,9 +79,8 @@ export interface CreateStripeCheckoutRequest extends CreateOrderRequest {
   locale?: string;
   successUrl: string;
   cancelUrl: string;
-  analyticsContext?: StoredAnalyticsContext;
-  analyticsConsent?: AnalyticsConsent;
-  attributionId?: string;
+  analyticsSnapshot?: OrderAnalyticsSnapshot;
+  analyticsSuppression?: 'consent_missing' | 'session_unavailable';
   emailCampaignRecipientId?: string;
   /** OpenAI Ads request context, stored as `metadata.ads` for the webhook-time `order_created`. */
   adContext?: AdContext | null;
@@ -102,6 +102,7 @@ interface StripeCheckoutMetadata {
     paymentStatus?: string | null;
     amountSubtotal?: number | null;
     amountTotal?: number | null;
+    currency?: string | null;
     totalDetails?: {
       amount_tax?: number | null;
       amount_discount?: number | null;
@@ -110,22 +111,65 @@ interface StripeCheckoutMetadata {
     customerDetails?: unknown;
   };
   orderTotals?: CalculatedOrderTotals;
+  direct?: { delivery?: 'mail' | 'ground' };
   creditPackages?: CreateOrderRequest['creditPackages'];
-  analytics?: {
-    client_id?: string;
-    session_id?: number | string;
-    user_id?: string;
-    analytics_storage?: 'granted' | 'denied';
-    ad_user_data?: 'granted' | 'denied';
-    ad_personalization?: 'granted' | 'denied';
-    primary_intent?: string;
-    attribution_id?: string;
-    page_location?: string;
-    page_referrer?: string;
-    engagement_time_msec?: number;
-  };
+  analytics?: Partial<OrderAnalyticsSnapshot>;
   ads?: AdContext;
   [key: string]: unknown;
+}
+
+type ApprovedCampaign = NonNullable<ResolvedServerAnalyticsContext['latestCampaign']>;
+
+interface OrderAnalyticsSnapshot {
+  client_id: string;
+  session_id: number;
+  analytics_storage: 'granted';
+  ad_user_data: AnalyticsConsent['adUserData'];
+  ad_personalization: AnalyticsConsent['adPersonalization'];
+  primary_intent?: string;
+  attribution_id: string;
+  page_location?: string;
+  page_referrer?: string;
+  engagement_time_msec: number;
+  consent_version: number;
+  consent_granted_at: string;
+  captured_at: string;
+  first_campaign?: ApprovedCampaign;
+  latest_campaign?: ApprovedCampaign;
+}
+
+export function snapshotOrderAnalytics(
+  evidence: ResolvedServerAnalyticsContext,
+  capturedAt = new Date(),
+): OrderAnalyticsSnapshot | undefined {
+  const { context, attributionId, consentVersion, consentGrantedAt } = evidence;
+  if (
+    !context?.sessionId ||
+    !context.engagementTimeMsec ||
+    !attributionId ||
+    !consentVersion ||
+    !consentGrantedAt ||
+    consentGrantedAt > capturedAt
+  ) {
+    return undefined;
+  }
+  return {
+    client_id: context.clientId,
+    session_id: context.sessionId,
+    analytics_storage: 'granted',
+    ad_user_data: context.consent.adUserData,
+    ad_personalization: context.consent.adPersonalization,
+    primary_intent: context.primaryIntent,
+    attribution_id: attributionId,
+    page_location: context.pageLocation,
+    page_referrer: context.pageReferrer,
+    engagement_time_msec: context.engagementTimeMsec,
+    consent_version: consentVersion,
+    consent_granted_at: consentGrantedAt.toISOString(),
+    captured_at: capturedAt.toISOString(),
+    first_campaign: evidence.firstCampaign,
+    latest_campaign: evidence.latestCampaign,
+  };
 }
 
 let stripeClient: Stripe | null = null;
@@ -224,61 +268,90 @@ export function buildCreditOrderConversionInput(order: PaymentOrder): CreditPack
   };
 }
 
+export function buildDirectOrderConversionInput(
+  order: PaymentOrder,
+): CreditPackageConversionInput | undefined {
+  const product = (order.creditBundle as { directProduct?: string })?.directProduct;
+  const item = product && directEcommerceItem(product);
+  if (!item) return undefined;
+  return {
+    orderId: order.orderId,
+    amountCents: order.amount,
+    currency: order.currency.toUpperCase(),
+    packageKey: item.item_id,
+    packageName: item.item_name,
+    credits: 0,
+  };
+}
+
 /** Build the authoritative GA4 purchase from the stored order and Stripe's final totals. */
 export function buildPaymentOrderPurchasePayload(
   order: PaymentOrder,
   customerType?: 'new' | 'returning',
-): GA4PurchasePayload {
+): GA4PurchasePayload | undefined {
   const metadata = order.metadata as StripeCheckoutMetadata | null;
   const creditBundle = order.creditBundle as { credits: number; price: number };
-  const grossAmountCents = metadata?.stripe?.amountTotal ?? order.amount;
+  const grossAmountCents = metadata?.stripe?.amountTotal;
+  const tax = metadata?.stripe?.totalDetails?.amount_tax;
+  const shipping = metadata?.stripe?.totalDetails?.amount_shipping;
+  if (
+    !isKnownCents(grossAmountCents) ||
+    grossAmountCents === 0 ||
+    !isKnownCents(tax) ||
+    !isKnownCents(shipping) ||
+    tax + shipping > grossAmountCents ||
+    (metadata?.stripe?.currency &&
+      metadata.stripe.currency.toUpperCase() !== order.currency.toUpperCase())
+  ) {
+    return undefined;
+  }
   const direct = (order.creditBundle as { directProduct?: string })?.directProduct;
   if (direct) {
-    const tax =
-      metadata?.stripe?.totalDetails?.amount_tax ?? Math.round((grossAmountCents * 6) / 106);
-    const value = (grossAmountCents - tax) / 100;
+    const item = directEcommerceItem(direct);
+    if (!item || order.currency.toUpperCase() !== 'EUR' || grossAmountCents !== order.amount) {
+      return undefined;
+    }
+    // Stripe currently charges Ground in the taxable product line without a cash shipping split.
+    if (direct === 'print' && metadata?.direct?.delivery === 'ground' && shipping === 0) {
+      return undefined;
+    }
+    const value = (grossAmountCents - tax - shipping) / 100;
     return {
       transaction_id: order.orderId,
       currency: 'EUR',
       value,
       tax: tax / 100,
+      ...(shipping > 0 && { shipping: shipping / 100 }),
       credits_purchased: 0,
       customer_type: customerType,
-      items: [
-        {
-          item_id: 'direct_' + direct,
-          item_name: direct,
-          item_brand: 'Mythoria',
-          item_category: 'Services',
-          price: value,
-          quantity: 1,
-        },
-      ],
+      items: [{ ...item, price: value }],
     };
   }
-  const orderTotals: CalculatedOrderTotals = metadata?.orderTotals?.itemsBreakdown?.length
-    ? metadata.orderTotals
-    : {
-        totalCredits: creditBundle.credits,
-        totalAmount: grossAmountCents / 100,
-        itemsBreakdown: [
-          {
-            packageId: 0,
-            packageKey: `legacy_${creditBundle.credits}`,
-            quantity: 1,
-            credits: creditBundle.credits,
-            unitPrice: grossAmountCents / 100,
-            totalPrice: grossAmountCents / 100,
-          },
-        ],
-      };
+  const orderTotals: CalculatedOrderTotals =
+    Array.isArray(metadata?.orderTotals?.itemsBreakdown) &&
+    metadata.orderTotals.itemsBreakdown.length
+      ? metadata.orderTotals
+      : {
+          totalCredits: creditBundle.credits,
+          totalAmount: grossAmountCents / 100,
+          itemsBreakdown: [
+            {
+              packageId: 0,
+              packageKey: `legacy_${creditBundle.credits}`,
+              quantity: 1,
+              credits: creditBundle.credits,
+              unitPrice: grossAmountCents / 100,
+              totalPrice: grossAmountCents / 100,
+            },
+          ],
+        };
 
   const payload = buildPurchasePayload({
     transactionId: order.orderId,
-    currency: order.currency || 'EUR',
+    currency: order.currency,
     grossAmountCents,
-    taxAmountCents: metadata?.stripe?.totalDetails?.amount_tax ?? 0,
-    shippingAmountCents: metadata?.stripe?.totalDetails?.amount_shipping ?? 0,
+    taxAmountCents: tax,
+    shippingAmountCents: shipping,
     customerType,
     orderTotals,
   });
@@ -292,23 +365,38 @@ export function buildPaymentOrderPurchasePayload(
   };
 }
 
-export function buildPurchaseAnalyticsOutboxEntry(
-  order: PaymentOrder,
-  customerType: 'new' | 'returning',
-): NewAnalyticsOutboxEntry | undefined {
-  const metadata = order.metadata as StripeCheckoutMetadata | null;
-  const analytics = metadata?.analytics;
-  if (analytics?.analytics_storage !== 'granted') return undefined;
+function isKnownCents(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
 
-  const sessionId = Number(analytics.session_id);
+function buildOrderAnalyticsEvent(
+  order: PaymentOrder,
+  eventName: 'begin_checkout' | 'purchase' | 'refund',
+  eventId: string,
+  occurredAt: Date,
+  params: Record<string, unknown>,
+): NewAnalyticsOutboxEntry | undefined {
+  const analytics = (order.metadata as StripeCheckoutMetadata | null)?.analytics;
+  if (
+    analytics?.analytics_storage !== 'granted' ||
+    !analytics.attribution_id ||
+    !analytics.client_id ||
+    !analytics.session_id ||
+    !analytics.engagement_time_msec ||
+    !analytics.consent_version ||
+    !analytics.consent_granted_at ||
+    !analytics.captured_at
+  ) {
+    return undefined;
+  }
   return {
-    dedupeKey: `purchase:${order.orderId}`,
-    eventName: 'purchase',
+    dedupeKey: `${eventName}:${eventId}`,
+    eventName,
+    occurredAt,
     authorId: order.authorId,
     attributionId: analytics.attribution_id,
     clientId: analytics.client_id,
-    userId: analytics.user_id,
-    sessionId: Number.isSafeInteger(sessionId) && sessionId > 0 ? sessionId : undefined,
+    sessionId: analytics.session_id,
     consent: {
       analyticsStorage: 'granted',
       adUserData: analytics.ad_user_data === 'granted' ? 'granted' : 'denied',
@@ -318,21 +406,167 @@ export function buildPurchaseAnalyticsOutboxEntry(
     pageReferrer: analytics.page_referrer,
     engagementTimeMsec: analytics.engagement_time_msec,
     params: {
-      ...buildPaymentOrderPurchasePayload(order, customerType),
+      ...params,
+      ...(analytics.latest_campaign ?? analytics.first_campaign),
       ...(analytics.primary_intent ? { primary_intent: analytics.primary_intent } : {}),
     },
   };
 }
 
-export function getStripeRefundAmountCents(event: Stripe.Event, charge: Stripe.Charge): number {
-  const previous = event.data.previous_attributes as { amount_refunded?: number } | undefined;
-  if (typeof previous?.amount_refunded === 'number') {
-    return Math.max(0, charge.amount_refunded - previous.amount_refunded);
+export function buildPurchaseAnalyticsOutboxEntry(
+  order: PaymentOrder,
+  customerType?: 'new' | 'returning',
+): NewAnalyticsOutboxEntry | undefined {
+  const payload = buildPaymentOrderPurchasePayload(order, customerType);
+  if (!payload || !order.completedAt) return undefined;
+  return buildOrderAnalyticsEvent(order, 'purchase', order.orderId, order.completedAt, {
+    ...payload,
+  });
+}
+
+export function buildCheckoutAnalyticsOutboxEntry(order: PaymentOrder, occurredAt: Date) {
+  const metadata = order.metadata as StripeCheckoutMetadata | null;
+  const product = (order.creditBundle as { directProduct?: string })?.directProduct;
+  const direct = product && directEcommerceItem(product);
+  const orderTotals = metadata?.orderTotals;
+  const items = direct
+    ? [direct]
+    : orderTotals && buildCheckoutPayload(orderTotals, order.currency).items;
+  if (!items?.length || order.amount <= 0) return undefined;
+  return buildOrderAnalyticsEvent(order, 'begin_checkout', order.orderId, occurredAt, {
+    transaction_id: order.orderId,
+    currency: order.currency.toUpperCase(),
+    credits_purchased: orderTotals?.totalCredits ?? 0,
+    // Tax depends on the later Stripe Checkout session. Only send the selection at this stage.
+    items: items.map(({ item_id, item_brand, quantity }) => ({ item_id, item_brand, quantity })),
+  });
+}
+
+type AnalyticsTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function enqueuePaymentAnalytics(
+  tx: AnalyticsTransaction,
+  entry: NewAnalyticsOutboxEntry | undefined,
+) {
+  if (!entry) return;
+  try {
+    await tx.transaction(async (analyticsTx) => {
+      await analyticsTx.insert(analyticsOutbox).values(entry).onConflictDoNothing();
+    });
+  } catch (error) {
+    console.warn('[Analytics] Payment event enqueue failed', {
+      eventName: entry.eventName,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
   }
-  const latestRefund = [...(charge.refunds?.data || [])].sort(
-    (left, right) => right.created - left.created,
-  )[0];
-  return latestRefund?.amount ?? charge.amount_refunded;
+}
+
+export async function enqueueCheckoutAnalytics(
+  tx: AnalyticsTransaction,
+  order: PaymentOrder,
+  occurredAt: Date,
+) {
+  const entry = buildCheckoutAnalyticsOutboxEntry(order, occurredAt);
+  await enqueuePaymentAnalytics(tx, entry);
+  const adContext = sanitizeAdContext((order.metadata as StripeCheckoutMetadata | null)?.ads);
+  if (entry?.consent?.adUserData !== 'granted' || adContext?.adConsent !== 'granted') return;
+  const input = buildDirectOrderConversionInput(order) ?? buildCreditOrderConversionInput(order);
+  try {
+    await enqueueAdConversion(tx, {
+      conversion: conversions.checkoutStarted(input),
+      authorId: order.authorId,
+      adContext,
+      occurredAt,
+    });
+  } catch (error) {
+    console.warn('[Analytics] Checkout ad conversion enqueue failed', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+  }
+}
+
+export async function recordStripeCheckoutAttached(
+  tx: AnalyticsTransaction,
+  order: PaymentOrder,
+  session: Stripe.Checkout.Session,
+  attachedAt: Date,
+) {
+  await tx.insert(paymentEvents).values({
+    orderId: order.orderId,
+    eventType: 'payment_initiated',
+    createdAt: attachedAt,
+    data: {
+      provider: 'stripe',
+      checkoutSessionId: session.id,
+      paymentStatus: session.payment_status,
+    },
+  });
+  await enqueueCheckoutAnalytics(tx, order, attachedAt);
+}
+
+export function settledStripeRefundEvidence(
+  order: PaymentOrder,
+  charge: Stripe.Charge,
+  refund: Stripe.Refund,
+  settledAt?: Date,
+) {
+  const currency = order.currency.toUpperCase();
+  if (
+    refund.status !== 'succeeded' ||
+    !/^re_[a-zA-Z0-9]+$/.test(refund.id) ||
+    getStripeId(refund.charge) !== charge.id ||
+    (refund.payment_intent &&
+      getStripeId(refund.payment_intent) !== getStripeId(charge.payment_intent)) ||
+    refund.currency.toUpperCase() !== currency ||
+    charge.currency.toUpperCase() !== currency ||
+    !isKnownCents(refund.amount) ||
+    refund.amount === 0 ||
+    refund.amount > charge.amount
+  ) {
+    return undefined;
+  }
+  const occurredAt = settledAt ?? new Date(refund.created * 1000);
+  if (!Number.isFinite(occurredAt.getTime())) return undefined;
+  const purchase = buildPaymentOrderPurchasePayload(order);
+  const full = refund.amount === charge.amount;
+  const stripe = (order.metadata as StripeCheckoutMetadata | null)?.stripe;
+  const known = purchase && stripe?.amountTotal === charge.amount;
+  const netCents =
+    known && full
+      ? Math.round(purchase.value * 100)
+      : known && purchase.tax === 0 && !purchase.shipping
+        ? refund.amount
+        : undefined;
+  const allocation =
+    netCents === undefined || !purchase
+      ? undefined
+      : {
+          netCents,
+          taxCents: full ? Math.round(purchase.tax * 100) : 0,
+          shippingCents: full ? Math.round((purchase.shipping ?? 0) * 100) : 0,
+        };
+  return {
+    data: {
+      provider: 'stripe',
+      recordType: 'settled_refund',
+      refundId: refund.id,
+      chargeId: charge.id,
+      amountCents: refund.amount,
+      currency,
+      occurredAt: occurredAt.toISOString(),
+      ...allocation,
+    },
+    analytics:
+      allocation &&
+      buildOrderAnalyticsEvent(order, 'refund', refund.id, occurredAt, {
+        transaction_id: order.orderId,
+        currency,
+        value: allocation.netCents / 100,
+        tax: allocation.taxCents / 100,
+        shipping: allocation.shippingCents / 100,
+        ...(full && { items: purchase?.items }),
+      }),
+  };
 }
 
 export function buildStripeCheckoutLineItems(
@@ -529,7 +763,10 @@ export const paymentService = {
         }),
       )
       .digest('hex');
-    const adContext = sanitizeAdContext(checkoutData.adContext);
+    const adContext =
+      checkoutData.analyticsSnapshot?.ad_user_data === 'granted'
+        ? sanitizeAdContext(checkoutData.adContext)
+        : undefined;
     const order = await db.transaction(async (tx) => {
       await referralLock(tx, `checkout:${checkoutData.userId}:${attemptId}`);
       const [existing] = await tx
@@ -564,29 +801,9 @@ export const paymentService = {
           metadata: {
             orderTotals,
             creditPackages: checkoutData.creditPackages,
-            ...(checkoutData.analyticsContext || checkoutData.analyticsConsent
-              ? {
-                  analytics: {
-                    client_id: checkoutData.analyticsContext?.clientId,
-                    session_id: checkoutData.analyticsContext?.sessionId,
-                    user_id: checkoutData.analyticsContext?.userId,
-                    analytics_storage: (
-                      checkoutData.analyticsContext?.consent || checkoutData.analyticsConsent
-                    )?.analyticsStorage,
-                    ad_user_data: (
-                      checkoutData.analyticsContext?.consent || checkoutData.analyticsConsent
-                    )?.adUserData,
-                    ad_personalization: (
-                      checkoutData.analyticsContext?.consent || checkoutData.analyticsConsent
-                    )?.adPersonalization,
-                    primary_intent: checkoutData.analyticsContext?.primaryIntent,
-                    attribution_id: checkoutData.attributionId,
-                    page_location: checkoutData.analyticsContext?.pageLocation,
-                    page_referrer: checkoutData.analyticsContext?.pageReferrer,
-                    engagement_time_msec: checkoutData.analyticsContext?.engagementTimeMsec,
-                  },
-                }
-              : {}),
+            ...(checkoutData.analyticsSnapshot
+              ? { analytics: checkoutData.analyticsSnapshot }
+              : { analytics_suppression: checkoutData.analyticsSuppression ?? 'consent_missing' }),
             ...(adContext ? { ads: adContext } : {}),
             stripe: {
               customerId,
@@ -667,40 +884,39 @@ export const paymentService = {
         },
       );
 
-      const metadata = mergeMetadata(order.metadata, {
-        stripe: {
-          checkoutSessionId: checkoutSession.id,
-          checkoutUrl: checkoutSession.url,
-          customerId,
-          paymentStatus: checkoutSession.payment_status,
-        },
+      const persistedOrder = await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(paymentOrders)
+          .where(eq(paymentOrders.orderId, order.orderId))
+          .for('update');
+        if (!current) throw new Error('Stripe Checkout order is missing');
+        if (current.providerOrderId) return current;
+        const attachedAt = new Date();
+        const metadata = mergeMetadata(current.metadata, {
+          stripe: {
+            checkoutSessionId: checkoutSession.id,
+            checkoutUrl: checkoutSession.url,
+            customerId,
+            paymentStatus: checkoutSession.payment_status,
+          },
+        });
+        const [updatedOrder] = await tx
+          .update(paymentOrders)
+          .set({
+            providerOrderId: checkoutSession.id,
+            providerPublicId: current.providerPublicId ?? checkoutSession.id,
+            metadata,
+            updatedAt: attachedAt,
+            expiresAt: checkoutSession.expires_at
+              ? new Date(checkoutSession.expires_at * 1000)
+              : current.expiresAt,
+          })
+          .where(eq(paymentOrders.orderId, order.orderId))
+          .returning();
+        await recordStripeCheckoutAttached(tx, updatedOrder, checkoutSession, attachedAt);
+        return updatedOrder;
       });
-
-      const [updatedOrder] = await db
-        .update(paymentOrders)
-        .set({
-          providerOrderId: checkoutSession.id,
-          providerPublicId: checkoutSession.id,
-          metadata,
-          updatedAt: new Date(),
-          expiresAt: checkoutSession.expires_at
-            ? new Date(checkoutSession.expires_at * 1000)
-            : order.expiresAt,
-        })
-        .where(eq(paymentOrders.orderId, order.orderId))
-        .returning();
-
-      await db.insert(paymentEvents).values({
-        orderId: order.orderId,
-        eventType: 'payment_initiated',
-        data: {
-          provider: 'stripe',
-          checkoutSessionId: checkoutSession.id,
-          paymentStatus: checkoutSession.payment_status,
-        },
-      });
-
-      const persistedOrder = updatedOrder || order;
       return {
         order: persistedOrder,
         checkoutSession,
@@ -844,15 +1060,30 @@ export const paymentService = {
           );
           return { success: true, message: 'Stripe payment intent failed' };
 
-        case 'charge.refunded':
-          await this.recordStripeChargeEvent(
-            event.data.object as Stripe.Charge,
-            'refund_completed',
-            event.id,
-            getStripeRefundAmountCents(event, event.data.object as Stripe.Charge),
-          );
-          await this.reconcileReferralCharge((event.data.object as Stripe.Charge).id, event.id);
+        case 'charge.refunded': {
+          const charge = event.data.object;
+          await this.recordStripeChargeEvent(charge, 'refund_completed', event.id);
+          await this.reconcileReferralCharge(charge.id, event.id);
+          const refunds =
+            charge.refunds && !charge.refunds.has_more
+              ? charge.refunds.data
+              : await getStripeClient()
+                  .refunds.list({ charge: charge.id, limit: 100 })
+                  .autoPagingToArray({ limit: 10_000 });
+          await this.recordStripeSettledRefunds(charge, refunds);
           return { success: true, message: 'Stripe charge refund recorded' };
+        }
+
+        case 'refund.created':
+        case 'refund.updated': {
+          const refund = event.data.object;
+          const chargeId = getStripeId(refund.charge);
+          if (refund.status === 'succeeded' && chargeId) {
+            const charge = await getStripeClient().charges.retrieve(chargeId);
+            await this.recordStripeSettledRefunds(charge, [refund], new Date(event.created * 1000));
+          }
+          return { success: true, message: 'Stripe refund event recorded' };
+        }
 
         case 'charge.dispute.created':
           await this.reconcileReferralCharge(
@@ -945,6 +1176,7 @@ export const paymentService = {
           livemode: session.livemode,
           amountSubtotal: session.amount_subtotal,
           amountTotal: session.amount_total,
+          currency: session.currency,
           totalDetails: session.total_details,
           customerDetails: session.customer_details,
         },
@@ -1007,6 +1239,7 @@ export const paymentService = {
         livemode: session.livemode,
         amountSubtotal: session.amount_subtotal,
         amountTotal: session.amount_total,
+        currency: session.currency,
         totalDetails: session.total_details,
         customerDetails: session.customer_details,
       },
@@ -1045,6 +1278,7 @@ export const paymentService = {
         paymentStatus: session.payment_status,
         amountSubtotal: session.amount_subtotal,
         amountTotal: session.amount_total,
+        currency: session.currency,
         totalDetails: session.total_details,
         customerDetails: session.customer_details,
       },
@@ -1130,6 +1364,7 @@ export const paymentService = {
         paymentStatus: paymentIntent.status,
         livemode: paymentIntent.livemode,
         amountTotal: paymentIntent.amount_received,
+        currency: paymentIntent.currency,
         paymentMethodType: paymentIntent.payment_method_types?.[0] || null,
       },
     });
@@ -1198,7 +1433,6 @@ export const paymentService = {
     charge: Stripe.Charge,
     eventType: 'refund_completed' | 'refund_initiated',
     stripeEventId?: string,
-    refundAmountCents?: number,
   ) {
     const paymentIntentId = getStripeId(charge.payment_intent);
     if (!paymentIntentId) return;
@@ -1237,46 +1471,46 @@ export const paymentService = {
           charge,
         },
       });
+    });
+  },
 
-      const metadata = order.metadata as StripeCheckoutMetadata | null;
-      const analytics = metadata?.analytics;
-      if (
-        eventType === 'refund_completed' &&
-        analytics?.analytics_storage === 'granted' &&
-        analytics.client_id
-      ) {
-        const purchase = buildPaymentOrderPurchasePayload(order);
-        const authoritativeRefundAmount = refundAmountCents ?? charge.amount_refunded;
-        const fullRefund = authoritativeRefundAmount >= order.amount;
-        await tx
-          .insert(analyticsOutbox)
-          .values({
-            dedupeKey: `refund:${stripeEventId || `${charge.id}:${charge.amount_refunded}`}`,
-            eventName: 'refund',
-            authorId: order.authorId,
-            attributionId: analytics.attribution_id,
-            clientId: analytics.client_id,
-            userId: analytics.user_id,
-            sessionId: Number.isSafeInteger(Number(analytics.session_id))
-              ? Number(analytics.session_id)
-              : undefined,
-            consent: {
-              analyticsStorage: 'granted',
-              adUserData: analytics.ad_user_data === 'granted' ? 'granted' : 'denied',
-              adPersonalization: analytics.ad_personalization === 'granted' ? 'granted' : 'denied',
-            },
-            pageLocation: analytics.page_location,
-            pageReferrer: analytics.page_referrer,
-            engagementTimeMsec: analytics.engagement_time_msec,
-            params: {
-              transaction_id: order.orderId,
-              currency: order.currency.toUpperCase(),
-              value: authoritativeRefundAmount / 100,
-              ...(analytics.primary_intent ? { primary_intent: analytics.primary_intent } : {}),
-              ...(fullRefund ? { items: purchase.items } : {}),
-            },
-          })
-          .onConflictDoNothing({ target: analyticsOutbox.dedupeKey });
+  async recordStripeSettledRefunds(
+    charge: Stripe.Charge,
+    refunds: Stripe.Refund[],
+    settledAt?: Date,
+  ) {
+    const intentId = getStripeId(charge.payment_intent);
+    if (!intentId || refunds.length === 0) return;
+    const order = await this.getOrderByStripePaymentIntentId(intentId);
+    if (!order) {
+      // A Mythoria refund can precede the capture callback that associates the intent.
+      if (charge.metadata?.mythoriaOrderId) throw new Error('Stripe refund awaiting capture');
+      return;
+    }
+    if (order.status !== 'completed') throw new Error('Stripe refund awaiting capture');
+    await db.transaction(async (tx) => {
+      await referralLock(tx, `settled-refund:${order.orderId}`);
+      for (const refund of refunds) {
+        const evidence = settledStripeRefundEvidence(order, charge, refund, settledAt);
+        if (!evidence) continue;
+        const [recorded] = await tx
+          .select({ eventId: paymentEvents.eventId })
+          .from(paymentEvents)
+          .where(
+            and(
+              eq(paymentEvents.orderId, order.orderId),
+              eq(paymentEvents.eventType, 'refund_completed'),
+              sql`${paymentEvents.data}->>'refundId' = ${evidence.data.refundId}`,
+            ),
+          )
+          .limit(1);
+        if (recorded) continue;
+        await tx.insert(paymentEvents).values({
+          orderId: order.orderId,
+          eventType: 'refund_completed',
+          data: evidence.data,
+        });
+        await enqueuePaymentAnalytics(tx, evidence.analytics);
       }
     });
   },
@@ -1436,7 +1670,8 @@ export const paymentService = {
       }
       const metadata = updatedOrder.metadata as StripeCheckoutMetadata | null;
       const analytics = metadata?.analytics;
-      if (analytics?.analytics_storage === 'granted') {
+      const eligiblePurchase = buildPurchaseAnalyticsOutboxEntry(updatedOrder);
+      if (eligiblePurchase) {
         const [completedCount] = await tx
           .select({ value: count() })
           .from(paymentOrders)
@@ -1444,30 +1679,32 @@ export const paymentService = {
             and(
               eq(paymentOrders.authorId, updatedOrder.authorId),
               eq(paymentOrders.status, 'completed'),
+              sql`${paymentOrders.amount} > 0`,
+              sql`${paymentOrders.metadata}->'stripe'->>'livemode' IS DISTINCT FROM 'false'`,
             ),
           );
-        const outboxEntry = buildPurchaseAnalyticsOutboxEntry(
-          updatedOrder,
-          Number(completedCount?.value || 0) <= 1 ? 'new' : 'returning',
-        );
-        if (outboxEntry) {
-          await tx
-            .insert(analyticsOutbox)
-            .values(outboxEntry)
-            .onConflictDoNothing({ target: analyticsOutbox.dedupeKey });
-        }
+        eligiblePurchase.params = {
+          ...eligiblePurchase.params,
+          customer_type: Number(completedCount?.value || 0) <= 1 ? 'new' : 'returning',
+        };
+        await enqueuePaymentAnalytics(tx, eligiblePurchase);
       }
 
-      // OpenAI Ads `order_created` is sent regardless of analytics consent; identifiers in the
-      // stored ad context are only present when advertising consent was granted at checkout.
-      // Building the conversion from stored metadata must never roll the payment back.
+      // Ads delivery checks this exact checkout grant again before sending.
       try {
+        const adContext = sanitizeAdContext(metadata?.ads);
         const adConversionInput = buildCreditOrderConversionInput(updatedOrder);
-        if (adConversionInput.amountCents > 0) {
+        if (
+          analytics?.ad_user_data === 'granted' &&
+          analytics.analytics_storage === 'granted' &&
+          analytics.consent_version &&
+          adContext?.adConsent === 'granted' &&
+          adConversionInput.amountCents > 0
+        ) {
           await enqueueAdConversion(tx, {
             conversion: conversions.orderCreated(adConversionInput),
             authorId: updatedOrder.authorId,
-            adContext: sanitizeAdContext(metadata?.ads) ?? null,
+            adContext,
             occurredAt: completedAt,
           });
         }

@@ -2,19 +2,18 @@
   "referralsTitle": "Empfehlungspartner",
   "referralsDescription": "Einen Empfehlungslink 90 Tage speichern, damit berechtigte Käufe den Partner unterstützen, der dir Mythoria empfohlen hat. Unabhängig von Analyse und Werbung.",
   "title": "Deine Datenschutzauswahl",
-  "message": "Wir verwenden Cookies, um dein Erlebnis zu verbessern. Einige helfen der Seite zu funktionieren, andere helfen uns zu verstehen, wie du sie nutzt.",
+  "message": "Notwendige Cookies sorgen dafür, dass Mythoria funktioniert. Du kannst entscheiden, ob du Analyse-, Werbe- oder Empfehlungscookies erlaubst.",
   "privacyLink": "Mehr erfahren",
   "acceptAll": "Alle akzeptieren",
-  "analyticsOnly": "Nur Analyse",
-  "noAdvertising": "Keine Werbung",
   "rejectAll": "Optionale ablehnen",
   "customize": "Anpassen",
   "analyticsTitle": "Analyse",
   "analyticsDescription": "Hilft uns zu verstehen, wie die Website genutzt wird, und sie zu verbessern.",
   "advertisingTitle": "Werbung",
-  "advertisingDescription": "Hilft uns, Kampagnen zu messen und relevantere Werbung anzuzeigen.",
+  "advertisingDescription": "Misst den Erfolg von Kampagnen, wenn du Analyse und Werbung erlaubst.",
   "back": "Zurück",
   "savePreferences": "Einstellungen speichern",
   "manageCookies": "Cookie-Einstellungen verwalten",
-  "manageCookiesDescription": "Du kannst deine Cookie-Präferenzen jederzeit ändern, indem du auf den Button unten klickst."
+  "manageCookiesDescription": "Du kannst deine Cookie-Präferenzen jederzeit ändern, indem du auf den Button unten klickst.",
+  "closePreferences": "Schließen"
 }

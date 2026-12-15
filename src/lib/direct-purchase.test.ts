@@ -15,21 +15,39 @@ it.each([undefined, 456, 123])(
       adUserData: 'denied',
       adPersonalization: 'denied',
     };
+    const choiceAt = new Date(Date.now() - 10);
     const cookie = encodeURIComponent(
-      JSON.stringify({ state: { analytics_storage: 'granted' }, timestamp: Date.now() }),
+      JSON.stringify({
+        state: { analytics_storage: 'granted' },
+        timestamp: choiceAt.getTime(),
+        version: 3,
+      }),
     );
     const request = {
       cookies: {
         get: (name: string) => ({ value: name === 'mythoria_consent' ? cookie : 'receipt' }),
       },
     } as unknown as NextRequest;
-    const rows = [{ attributionId: 'receipt', clientId: '123.456', sessionId: 123, consent }];
+    const rows = [
+      {
+        attributionId: 'receipt',
+        authorId: 'author',
+        clientId: '123.456',
+        sessionId: 123,
+        engagementTimeMsec: 500,
+        consent,
+        consentVersion: 3,
+        consentChoiceAt: choiceAt,
+      },
+    ];
     selectMock.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => rows }) }) });
     const metadata = await prepareDirectCheckout(
       request,
       'author',
       sessionId ? { clientId: '123.456', sessionId, consent } : undefined,
     );
-    expect(metadata.analytics?.session_id).toBe(sessionId === 123 ? 123 : undefined);
+    expect('analytics' in metadata ? metadata.analytics?.session_id : undefined).toBe(
+      sessionId === 123 ? 123 : undefined,
+    );
   },
 );

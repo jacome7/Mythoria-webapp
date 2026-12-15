@@ -1,11 +1,11 @@
 import {
-  CONSENT_CHOICE_REQUIRED_EVENT,
+  CONSENT_UPDATED_EVENT,
   clearConsent,
   consentStateFromPreferences,
-  ensureConsentChoice,
   getDefaultConsent,
   getStoredConsent,
   saveConsent,
+  observeConsentChanges,
 } from './consent';
 
 describe('versioned consent', () => {
@@ -33,19 +33,20 @@ describe('versioned consent', () => {
     });
   });
 
-  it('resumes a gated action after an explicit rejection', async () => {
-    jest.useFakeTimers();
-    const denied = getDefaultConsent();
-    const listener = (event: Event) => {
-      (event as CustomEvent<{ resolve: (state: typeof denied) => void }>).detail.resolve(denied);
-    };
-    window.addEventListener(CONSENT_CHOICE_REQUIRED_EVENT, listener);
-
-    const choice = ensureConsentChoice();
-    jest.runAllTimers();
-    await expect(choice).resolves.toEqual(denied);
-
-    window.removeEventListener(CONSENT_CHOICE_REQUIRED_EVENT, listener);
-    jest.useRealTimers();
+  it('reads the authoritative cookie when a different tab signals a choice', () => {
+    const listener = jest.fn();
+    const stop = observeConsentChanges();
+    window.addEventListener(CONSENT_UPDATED_EVENT, listener);
+    try {
+      const preferences = { analytics: true, advertising: false };
+      const state = consentStateFromPreferences(preferences);
+      saveConsent(state, preferences);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'mythoria:consent-change' }));
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].detail).toMatchObject({ state, preferences });
+    } finally {
+      stop();
+      window.removeEventListener(CONSENT_UPDATED_EVENT, listener);
+    }
   });
 });

@@ -7,6 +7,7 @@ let mockSearch = new URLSearchParams('utm_source=google&gclid=test&ref=partner&p
 jest.mock('@clerk/nextjs', () => ({ useAuth: () => mockAuth }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
+  useRouter: () => ({ push: jest.fn() }),
   useSearchParams: () => mockSearch,
 }));
 

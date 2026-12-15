@@ -4,6 +4,7 @@ import {
   redactedPageParams,
   sanitizeAnalyticsPageUrl,
   sanitizeAnalyticsPathname,
+  sanitizeVendorPublicPath,
 } from './page-context';
 
 describe('analytics page context privacy boundary', () => {
@@ -42,6 +43,22 @@ describe('analytics page context privacy boundary', () => {
     expect(sanitizeAnalyticsPageUrl('https://external.example/private')).toBeUndefined();
     expect(sanitizeAnalyticsPageUrl('not-a-url')).toBeUndefined();
     expect(sanitizeAnalyticsPathname(`/${'x'.repeat(200)}`)).toBeUndefined();
+  });
+
+  it('limits signup landing context to real public routes without callback data', () => {
+    expect(sanitizeVendorPublicPath('/de-DE/campaign/sports-teams')).toBe(
+      '/de-DE/campaign/sports-teams',
+    );
+    for (const pathname of [
+      '/pt-PT/sign-up',
+      '/pt-PT/sign-up/oauth-callback',
+      '/pt-PT/pricing?return=my-private-route',
+      '/pt-PT/lp/:landing',
+      '/de-DE/campaign/private-key',
+      '/pt-PT/buy-credits',
+      '/pt-PT/p/private-story',
+    ])
+      expect(sanitizeVendorPublicPath(pathname)).toBeUndefined();
   });
 
   it('redacts survey bearer tokens but keeps the reward route readable', () => {

@@ -1,7 +1,7 @@
 /**
  * Server-only request-time advertising context for OpenAI Conversions API events.
  *
- * Advertising consent is read straight from the `mythoria_consent` cookie and is independent of
+ * Advertising consent is read straight from the `mythoria_consent` cookie and is also requires
  * analytics consent. Identifiers (`oppref`, `obref`, IP, user agent) are only captured when it is
  * granted; a denied context carries nothing but the consent flag, source URL and capture time.
  */
@@ -65,11 +65,11 @@ export function readAdvertisingConsent(consentCookieValue?: string): Advertising
   if (!decoded) return 'denied';
   try {
     const parsed = JSON.parse(decoded) as {
-      state?: { ad_user_data?: unknown };
+      state?: { analytics_storage?: unknown; ad_user_data?: unknown };
       preferences?: { advertising?: unknown };
     } | null;
     if (!parsed || typeof parsed !== 'object') return 'denied';
-    return parsed.preferences?.advertising === true || parsed.state?.ad_user_data === 'granted'
+    return parsed.state?.analytics_storage === 'granted' && parsed.state?.ad_user_data === 'granted'
       ? 'granted'
       : 'denied';
   } catch {
@@ -117,6 +117,7 @@ function cookieValue(cookies: CookieReader, name: string, maxLength: number): st
 
 async function storedOpenAiReferences(
   authorId: string,
+  receiptId: string,
   now: Date,
 ): Promise<{ oppref?: string; obref?: string }> {
   const [row] = await db
@@ -125,6 +126,7 @@ async function storedOpenAiReferences(
     .where(
       and(
         eq(analyticsAttributions.authorId, authorId),
+        eq(analyticsAttributions.attributionId, receiptId),
         isNotNull(analyticsAttributions.oppref),
         gt(analyticsAttributions.opprefCapturedAt, new Date(now.getTime() - OPPREF_MAX_AGE_MS)),
       ),
@@ -167,9 +169,10 @@ export async function resolveAdContext({
 
   let oppref = cookieValue(cookies, OPPREF_COOKIE_NAME, AD_CONTEXT_LIMITS.oppref);
   let obref = cookieValue(cookies, OBREF_COOKIE_NAME, AD_CONTEXT_LIMITS.obref);
-  if (!oppref && authorId) {
+  const receiptId = cookies.get('mythoria_attribution')?.value;
+  if (!oppref && authorId && receiptId) {
     try {
-      const stored = await storedOpenAiReferences(authorId, now);
+      const stored = await storedOpenAiReferences(authorId, receiptId, now);
       oppref = stored.oppref;
       obref = obref ?? stored.obref;
     } catch (error) {

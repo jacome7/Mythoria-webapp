@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { clearConsent, getStoredConsent } from '@/lib/consent';
+import { clearConsent, getStoredConsent, CONSENT_PREFERENCES_REQUESTED_EVENT } from '@/lib/consent';
 import CookieConsentBanner from './CookieConsentBanner';
 
 jest.mock('next-intl', () => ({
@@ -50,20 +50,16 @@ describe('CookieConsentBanner', () => {
     expect(window.gtag).not.toHaveBeenCalled();
   });
 
-  it('accepts analytics without advertising from the first layer', async () => {
+  it('offers exactly the three choices and opens management in place with current preferences', async () => {
     await showBanner();
-    fireEvent.click(screen.getByRole('button', { name: /^analyticsOnly\s*noAdvertising$/ }));
-
-    expect(getStoredConsent()).toMatchObject({
-      preferences: { analytics: true, advertising: false },
-      state: {
-        analytics_storage: 'granted',
-        ad_storage: 'denied',
-        ad_user_data: 'denied',
-        ad_personalization: 'denied',
-      },
-    });
-    expect(window.gtag).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'acceptAll' }));
+    act(() => window.dispatchEvent(new Event(CONSENT_PREFERENCES_REQUESTED_EVENT)));
+    expect(screen.getByRole('checkbox', { name: /analyticsTitle/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /advertisingTitle/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'closePreferences' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getStoredConsent()?.preferences?.analytics).toBe(true);
   });
 
   it('supports independent analytics and advertising choices', async () => {

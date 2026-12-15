@@ -3,7 +3,8 @@
 import { useUser } from '@clerk/nextjs';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { CONSENT_UPDATED_EVENT, type ConsentUpdatedDetail } from '@/lib/consent';
+import { CONSENT_UPDATED_EVENT } from '@/lib/consent';
+import { ANALYTICS_WITHDRAWAL_CHANGED_EVENT } from '@/lib/analytics/receipt-client';
 import { conversions } from '@/lib/openai-ads/events';
 import { hashForOpenAiBrowser } from '@/lib/openai-ads/hashing';
 import {
@@ -49,12 +50,13 @@ function OpenAIAdsPixelTracker() {
   // Consent: read the stored choice after mount, then follow every update.
   useEffect(() => {
     setAdvertisingGranted(hasAdvertisingConsent());
-    const handleConsentUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<ConsentUpdatedDetail>).detail;
-      setAdvertisingGranted(detail?.preferences?.advertising === true);
-    };
+    const handleConsentUpdated = () => setAdvertisingGranted(hasAdvertisingConsent());
     window.addEventListener(CONSENT_UPDATED_EVENT, handleConsentUpdated);
-    return () => window.removeEventListener(CONSENT_UPDATED_EVENT, handleConsentUpdated);
+    window.addEventListener(ANALYTICS_WITHDRAWAL_CHANGED_EVENT, handleConsentUpdated);
+    return () => {
+      window.removeEventListener(CONSENT_UPDATED_EVENT, handleConsentUpdated);
+      window.removeEventListener(ANALYTICS_WITHDRAWAL_CHANGED_EVENT, handleConsentUpdated);
+    };
   }, []);
 
   useEffect(() => {

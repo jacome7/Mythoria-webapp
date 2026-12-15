@@ -45,27 +45,40 @@ export async function sendWithReceipts(items: Candidate[]) {
         entry.occurredAt > new Date()
       )
         continue;
-      const source =
-        event.type === 'checkout_started'
-          ? sql`
+      const commerce = event.type === 'checkout_started' || event.type === 'order_created';
+      const source = commerce
+        ? sql`
         SELECT metadata->'analytics'->>'attribution_id' AS rid,
-          metadata->'analytics'->>'client_id' AS cid,metadata->'analytics'->>'session_id' AS sid,created_at AS ts
-        FROM payment_orders WHERE order_id::text=${key} AND author_id=${entry.authorId}
+          metadata->'analytics'->>'client_id' AS cid,metadata->'analytics'->>'session_id' AS sid,created_at AS ts,metadata#>>'{analytics,consent_version}' AS version,metadata#>>'{analytics,consent_granted_at}' AS granted_at
+        FROM payment_orders WHERE order_id::text=${event.type === 'order_created' ? key.slice(9) : key} AND author_id=${entry.authorId}
           AND metadata->'analytics'->>'ad_user_data'='granted'
           AND metadata->'analytics'->>'analytics_storage'='granted'`
-          : sql`
+        : sql`
         SELECT attribution_id::text AS rid,client_id AS cid,session_id::text AS sid,occurred_at AS ts
         FROM analytics_outbox WHERE dedupe_key=${key} AND author_id=${entry.authorId}
           AND consent->>'analyticsStorage'='granted' AND consent->>'adUserData'='granted'`;
       const result = await tx.execute(sql`
         SELECT r.oppref FROM analytics_attributions r JOIN (${source}) s
-        ON r.attribution_id::text=s.rid AND r.client_id=s.cid AND r.session_id::text=s.sid
+        ON r.attribution_id::text=s.rid AND s.cid ~ '^[0-9]+[.][0-9]+$' AND s.sid ~ '^[1-9][0-9]*$'
+        AND ${
+          commerce
+            ? sql`r.consent_version::text=s.version AND r.consent_choice_at=s.granted_at::timestamptz`
+            : event.type === 'registration_completed'
+              ? sql`EXISTS (
+ SELECT 1 FROM analytics_signup_handoffs h
+ WHERE h.author_id=r.author_id AND h.attribution_id=r.attribution_id
+ AND h.consumed_at IS NOT NULL AND h.client_id=s.cid AND h.session_id::text=s.sid
+ AND h.consent_version=r.consent_version AND h.consent_choice_at=r.consent_choice_at
+ AND h.occurred_at<=s.ts AND h.consent->>'adUserData'='granted'
+ )`
+              : sql`r.client_id=s.cid AND r.session_id::text=s.sid`
+        }
         JOIN authors a ON a.author_id=r.author_id
         WHERE r.author_id=${entry.authorId} AND a.account_closed_at IS NULL
           AND s.ts>=${start.toISOString()}::timestamptz AND r.created_at<=s.ts
           AND r.created_at<=${entry.occurredAt.toISOString()}::timestamptz
           AND r.revoked_at IS NULL AND r.expires_at>clock_timestamp()
-          AND (r.latest_attribution_at IS NULL OR r.latest_attribution_at<=s.ts)
+          AND r.advertising_revoked_at IS NULL
           AND r.consent->>'adUserData'='granted' AND r.consent->>'analyticsStorage'='granted'
         FOR SHARE OF r`);
       const receipt = result.rows[0];

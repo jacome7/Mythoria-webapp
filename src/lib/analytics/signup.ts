@@ -48,6 +48,7 @@ export function signUpOutboxEntry(clerkUserId: string, occurredAt: Date): NewAna
     dedupeKey: `sign_up:sha256:${digest}`,
     eventName: 'sign_up',
     params: { method: 'unknown' },
+    suppressionReason: 'signup_handoff_missing',
     occurredAt,
     availableAt: new Date(occurredAt.getTime() + 5 * 60 * 1000),
   };

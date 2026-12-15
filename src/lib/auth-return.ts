@@ -6,6 +6,11 @@ import {
 
 export const AUTH_RETURN_PARAM = 'redirect';
 export const LEGACY_AUTH_RETURN_PARAM = 'redirectUrl';
+export const SIGNUP_HANDOFF_PARAM = 'signup_ref';
+
+export function getSignupHandoffParam(value: string | null | undefined): string | undefined {
+  return value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value) ? value : undefined;
+}
 
 type SearchParamsReader = { get(name: string): string | null };
 

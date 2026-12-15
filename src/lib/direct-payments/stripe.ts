@@ -10,7 +10,12 @@ import {
   type DirectRefundStatus,
 } from '@/db/schema';
 import { recordSettledFiscalRefund } from '@/db/services/fiscal-refunds';
-import { getStripeClient, mapToStripeCheckoutLocale } from '@/db/services/payment';
+import {
+  getStripeClient,
+  mapToStripeCheckoutLocale,
+  paymentService,
+  recordStripeCheckoutAttached,
+} from '@/db/services/payment';
 import { recordDirectPurchase } from '@/lib/direct-purchase';
 import { isDirectPackProduct, openDirectRefundStatuses, type DirectProduct } from './catalog';
 import { DirectPaymentError } from './flags';
@@ -136,12 +141,18 @@ async function createSession(
     },
     { idempotencyKey: `direct-order:${order.id}` },
   );
-  await db
-    .update(paymentOrders)
-    .set({ providerOrderId: session.id, updatedAt: new Date() })
-    .where(
-      and(eq(paymentOrders.orderId, paymentOrder.orderId), isNull(paymentOrders.providerOrderId)),
-    );
+  await db.transaction(async (tx) => {
+    const attachedAt = new Date();
+    const [attached] = await tx
+      .update(paymentOrders)
+      .set({ providerOrderId: session.id, updatedAt: attachedAt })
+      .where(
+        and(eq(paymentOrders.orderId, paymentOrder.orderId), isNull(paymentOrders.providerOrderId)),
+      )
+      .returning();
+    if (!attached) return;
+    await recordStripeCheckoutAttached(tx, attached, session, attachedAt);
+  });
   return session;
 }
 
@@ -164,10 +175,14 @@ async function expireReservedOrder(order: DirectOrder, session?: Stripe.Checkout
         throw new DirectPaymentError('direct_session_conflict');
       }
       if (session) validateSession(current, legacy.providerOrderId, session);
+      const expiredAt = new Date();
       await tx
         .update(paymentOrders)
-        .set({ status: 'expired', providerOrderId: session?.id ?? null, updatedAt: new Date() })
+        .set({ status: 'expired', providerOrderId: session?.id ?? null, updatedAt: expiredAt })
         .where(eq(paymentOrders.orderId, current.paymentOrderId));
+      if (session && !legacy.providerOrderId) {
+        await recordStripeCheckoutAttached(tx, legacy, session, expiredAt);
+      }
     }
     await releaseDirectOrder(tx, current);
     const [updated] = await tx
@@ -232,6 +247,9 @@ async function syncPaidSession(order: DirectOrder, session: Stripe.Checkout.Sess
     if (current.status !== 'pending_payment')
       throw new DirectPaymentError('unexpected_direct_capture');
     const now = new Date();
+    if (!paymentOrder.providerOrderId) {
+      await recordStripeCheckoutAttached(tx, paymentOrder, session, now);
+    }
     const pack = isDirectPackProduct(current.product);
     const method =
       expandedIntent && typeof expandedIntent.payment_method === 'object'
@@ -255,6 +273,7 @@ async function syncPaidSession(order: DirectOrder, session: Stripe.Checkout.Sess
             paymentStatus: session.payment_status,
             livemode: session.livemode,
             amountTotal: session.amount_total,
+            currency: session.currency,
             ...(latestCharge?.balance_transaction &&
               typeof latestCharge.balance_transaction === 'object' && {
                 feeCents: latestCharge.balance_transaction.fee,
@@ -508,7 +527,7 @@ function providerRefundStatus(refund: Stripe.Refund): DirectRefundStatus {
   }
 }
 
-async function syncDirectRefund(provider: Stripe.Refund, refund: RefundRow) {
+async function syncDirectRefund(provider: Stripe.Refund, refund: RefundRow, settledAt?: Date) {
   const status = providerRefundStatus(provider);
   if (
     provider.metadata?.mythoriaDirectRefundId !== refund.id ||
@@ -521,7 +540,9 @@ async function syncDirectRefund(provider: Stripe.Refund, refund: RefundRow) {
   if (status === 'succeeded') {
     const chargeId = stripeId(provider.charge);
     if (!chargeId) throw new DirectPaymentError('direct_refund_charge_missing');
-    await recordDirectRefund(await getStripeClient().charges.retrieve(chargeId), refund.orderId);
+    const charge = await getStripeClient().charges.retrieve(chargeId);
+    await recordDirectRefund(charge, refund.orderId);
+    await paymentService.recordStripeSettledRefunds(charge, [provider], settledAt);
   }
   const [updated] = await db
     .update(directOrderRefunds)
@@ -745,7 +766,11 @@ export async function handleDirectStripeEvent(event: Stripe.Event) {
         .from(directOrderRefunds)
         .where(eq(directOrderRefunds.id, refundId));
       if (!refund) throw new DirectPaymentError('direct_refund_not_found', 404);
-      await syncDirectRefund(await getStripeClient().refunds.retrieve(provider.id), refund);
+      await syncDirectRefund(
+        await getStripeClient().refunds.retrieve(provider.id),
+        refund,
+        provider.status === 'succeeded' ? new Date(event.created * 1000) : undefined,
+      );
       return true;
     }
     case 'charge.refunded': {

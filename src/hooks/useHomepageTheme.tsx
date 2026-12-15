@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { SUPPORTED_LOCALES } from '@/config/locales';
+import { marketingCampaignPath } from '@/lib/analytics/marketing-campaigns';
 import {
   getValidatedIntent,
   parseIntentContext,
@@ -89,10 +90,13 @@ export function HomepageThemeProvider({
   );
   const parts = pathname?.split('/').filter(Boolean) ?? [];
   const isHomepage = SUPPORTED_LOCALES.includes(parts[0]) && parts.length === 1;
+  const campaign = marketingCampaignPath(pathname ?? '');
+  const isMarketingCampaign = Boolean(campaign);
   const isCampaignEntry =
     SUPPORTED_LOCALES.includes(parts[0]) &&
-    (parts.length === 1 || (parts.length === 3 && parts[1] === 'lp'));
-  const queryIntent = isCampaignEntry ? getValidatedIntent(searchParams?.get('intent')) : null;
+    (parts.length === 1 || (parts.length === 3 && parts[1] === 'lp') || isMarketingCampaign);
+  const queryIntent =
+    campaign?.intent ?? (isCampaignEntry ? getValidatedIntent(searchParams?.get('intent')) : null);
   const context = useMemo(() => {
     const cookieContext = parseIntentContext(rawCookie);
     return queryIntent ? { ...cookieContext, intent: queryIntent } : cookieContext;
@@ -100,10 +104,10 @@ export function HomepageThemeProvider({
   const theme = resolveWebsiteTheme(context?.intent);
 
   useLayoutEffect(() => {
-    if (!isHomepage || !queryIntent) return;
+    if ((!isHomepage && !isMarketingCampaign) || !queryIntent) return;
     const existing = parseIntentContext(readIntentCookie());
     persistIntentContext({ ...existing, intent: queryIntent }, existing);
-  }, [isHomepage, pathname, queryIntent]);
+  }, [isHomepage, isMarketingCampaign, pathname, queryIntent]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.websiteTheme = theme;

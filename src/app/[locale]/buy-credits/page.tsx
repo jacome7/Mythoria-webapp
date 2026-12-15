@@ -18,14 +18,8 @@ import ScrollFadeIn from '@/components/ScrollFadeIn';
 import { useCart } from '@/hooks/useCart';
 import { trackCommerce } from '@/lib/analytics';
 import { getCheckoutAnalytics } from '@/lib/analytics/checkout-client';
-import { ensureConsentChoice } from '@/lib/consent';
-import {
-  conversions,
-  type CreditPackageConversionInput,
-  type OpenAiContentItem,
-} from '@/lib/openai-ads/events';
-import { isOpenAiPixelEnabled, trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
-import type { GA4CheckoutPayload, GA4EcommerceItem } from '@/lib/analytics/ecommerce';
+import { ANALYTICS_URL_CLEANED_EVENT } from '@/lib/analytics/destinations';
+import type { GA4EcommerceItem } from '@/lib/analytics/ecommerce';
 import type { CreditPackage } from '@/types/cart';
 
 const getIconComponent = (iconName: string) => {
@@ -46,83 +40,6 @@ const toAnalyticsItem = (pkg: CreditPackage, quantity: number): GA4EcommerceItem
   quantity,
 });
 
-const toOpenAiContentItem = (pkg: CreditPackage): OpenAiContentItem => ({
-  id: pkg.key || String(pkg.id),
-  name: `${pkg.credits} Mythoria Credits`,
-  content_type: 'product',
-  quantity: 1,
-  amount: Math.round(pkg.price * 100),
-  currency: 'EUR',
-});
-
-interface CreditOrderResponse {
-  orderId?: unknown;
-  amount?: unknown;
-  currency?: unknown;
-  credits?: unknown;
-  ecommerce?: { items?: GA4EcommerceItem[] } | null;
-  /** Session API only: the exact `order_created` input the server enqueued for this order. */
-  adConversion?: unknown;
-}
-
-/** Builds the OpenAI Ads order input from a checkout/session API response (amount in cents). */
-const toCreditPackageConversion = (
-  data: CreditOrderResponse,
-): CreditPackageConversionInput | null => {
-  if (typeof data.orderId !== 'string' || !data.orderId) return null;
-  if (typeof data.amount !== 'number' || !Number.isFinite(data.amount)) return null;
-  const credits = typeof data.credits === 'number' ? data.credits : 0;
-  const items = Array.isArray(data.ecommerce?.items) ? data.ecommerce.items : [];
-  const single = items.length === 1 ? items[0] : undefined;
-  return {
-    orderId: data.orderId,
-    amountCents: Math.max(0, Math.round(data.amount)),
-    currency: typeof data.currency === 'string' && data.currency ? data.currency : 'EUR',
-    packageKey: single?.item_variant || single?.item_id || 'credit_bundle',
-    packageName: single?.item_name || `${credits} Mythoria Credits`,
-    credits,
-  };
-};
-
-const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0;
-
-/** The server-built `order_created` input, when the session API returned a well-formed one. */
-const serverOrderConversion = (data: CreditOrderResponse): CreditPackageConversionInput | null => {
-  const input = data.adConversion as Partial<CreditPackageConversionInput> | null | undefined;
-  if (!input || typeof input !== 'object') return null;
-  if (!isNonEmptyString(input.orderId) || input.orderId !== data.orderId) return null;
-  if (typeof input.amountCents !== 'number' || !Number.isFinite(input.amountCents)) return null;
-  if (!isNonEmptyString(input.currency) || !isNonEmptyString(input.packageKey)) return null;
-  if (!isNonEmptyString(input.packageName)) return null;
-  return {
-    orderId: input.orderId,
-    amountCents: input.amountCents,
-    currency: input.currency,
-    packageKey: input.packageKey,
-    packageName: input.packageName,
-    credits: typeof input.credits === 'number' ? input.credits : 0,
-  };
-};
-
-/**
- * Fires `order_created` once per order and browser session (the server deduplicates too). The
- * guard is only set while the Pixel can send, so consent granted later still gets the event.
- */
-const trackOpenAiOrderCreated = (data: CreditOrderResponse) => {
-  // Prefer the server's input so the Pixel and Conversions API report the same value.
-  const input = serverOrderConversion(data) ?? toCreditPackageConversion(data);
-  if (!input || !isOpenAiPixelEnabled()) return;
-  const guardKey = `mythoria_oaiq_order_${input.orderId}`;
-  try {
-    if (window.sessionStorage.getItem(guardKey)) return;
-    window.sessionStorage.setItem(guardKey, '1');
-  } catch {
-    // Storage unavailable: fall through, OpenAI deduplicates on the deterministic event id.
-  }
-  trackOpenAiAdsEvent(conversions.orderCreated(input));
-};
-
 function BuyCreditsContent() {
   const searchParams = useSearchParams();
   const tBuyCreditsPage = useTranslations('BuyCreditsPage');
@@ -139,10 +56,11 @@ function BuyCreditsContent() {
   const [creditPackages, setCreditPackages] = useState<CreditPackage[]>([]);
   const [packagesLoading, setPackagesLoading] = useState(true);
   const [packagesError, setPackagesError] = useState<string | null>(null);
-  const selectedPackageId = getSelectedCreditPackageId(
-    searchParams?.get('package') ?? null,
-    creditPackages,
-  );
+  const [packageSelection] = useState(() => {
+    const values = searchParams?.getAll('package') ?? [];
+    return values.length === 1 ? values[0] : null;
+  });
+  const selectedPackageId = getSelectedCreditPackageId(packageSelection, creditPackages);
   const { cart, addToCart, updateQuantity, removeFromCart, clearCart } = useCart(
     packagesLoading || packagesError ? undefined : selectedPackageId,
   );
@@ -150,6 +68,18 @@ function BuyCreditsContent() {
   const cartItemsRef = useRef<HTMLDivElement>(null);
   const hasProcessedPayment = useRef(false);
   const checkoutAttempt = useRef<{ key: string; id: string } | null>(null);
+
+  useEffect(() => {
+    if (packagesLoading || packagesError) return;
+    if (selectedPackageId !== null && !cart.some((item) => item.packageId === selectedPackageId)) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('package')) return;
+    url.searchParams.delete('package');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+  }, [cart, packagesError, packagesLoading, selectedPackageId]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -205,7 +135,6 @@ function BuyCreditsContent() {
           }
 
           if (data.status === 'completed') {
-            trackOpenAiOrderCreated(data);
             setPaymentStatus('success');
             setPaymentMessage(tBuyCreditsPage('payment.success'));
             clearCart();
@@ -213,7 +142,8 @@ function BuyCreditsContent() {
             const newUrl = new URL(window.location.href);
             newUrl.searchParams.delete('payment');
             newUrl.searchParams.delete('session_id');
-            window.history.replaceState({}, '', newUrl.toString());
+            window.history.replaceState(window.history.state, '', newUrl.toString());
+            window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
 
             setTimeout(() => {
               hasProcessedPayment.current = false;
@@ -248,7 +178,8 @@ function BuyCreditsContent() {
 
       const newUrl = new URL(window.location.href);
       newUrl.searchParams.delete('payment');
-      window.history.replaceState({}, '', newUrl.toString());
+      window.history.replaceState(window.history.state, '', newUrl.toString());
+      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMounted, searchParams, tBuyCreditsPage, locale]);
@@ -271,9 +202,6 @@ function BuyCreditsContent() {
         item_list_name: 'Mythoria credit packages',
         items: sortedPackages.map((pkg: CreditPackage) => toAnalyticsItem(pkg, 1)),
       });
-      if (sortedPackages.length > 0) {
-        trackOpenAiAdsEvent(conversions.contentsViewed(sortedPackages.map(toOpenAiContentItem)));
-      }
     } catch (error) {
       console.error('Error fetching credit packages:', error);
       setPackagesError(tPricingPage('errors.loadingFailed'));
@@ -310,7 +238,6 @@ function BuyCreditsContent() {
         items: [item],
       });
       trackCommerce.addToCart({ currency: 'EUR', value: pkg.price, items: [item] });
-      trackOpenAiAdsEvent(conversions.itemsAdded([toOpenAiContentItem(pkg)]));
     }
     addToCart(packageId);
     setTimeout(scrollToCartItems, 100);
@@ -356,12 +283,11 @@ function BuyCreditsContent() {
     setPaymentMessage(tBuyCreditsPage('payment.stripeRedirecting'));
 
     try {
-      await ensureConsentChoice();
       const creditPackages = cart.map((item) => ({
         packageId: item.packageId,
         quantity: item.quantity,
       }));
-      const { analyticsContext, currentGrant } = await getCheckoutAnalytics();
+      const { analyticsContext } = await getCheckoutAnalytics();
       const attemptKey = JSON.stringify({ creditPackages, locale });
       if (checkoutAttempt.current?.key !== attemptKey)
         checkoutAttempt.current = { key: attemptKey, id: crypto.randomUUID() };
@@ -388,20 +314,6 @@ function BuyCreditsContent() {
 
       if (!data.checkoutUrl) {
         throw new Error(tBuyCreditsPage('errors.orderCreationFailed'));
-      }
-
-      if (data.ecommerce && analyticsContext && currentGrant()) {
-        trackCommerce.checkoutStarted(data.ecommerce as GA4CheckoutPayload);
-      } else if (!data.ecommerce) {
-        console.error('Stripe checkout did not include its ecommerce payload');
-      }
-
-      const checkoutConversion = toCreditPackageConversion(data);
-      if (checkoutConversion && typeof data.adEventId === 'string' && data.adEventId) {
-        trackOpenAiAdsEvent({
-          ...conversions.checkoutStarted(checkoutConversion),
-          eventId: data.adEventId,
-        });
       }
 
       window.location.href = data.checkoutUrl;

@@ -350,7 +350,11 @@ async function main() {
 
   for (const pathname of requiredPublicStoryPaths) {
     const slug = pathname.split('/').at(-1);
-    await assertRedirect(`/en-US/p/${slug}`, pathname);
+    // The reader keeps their UI locale. The canonical URL follows the story language.
+    await assertRedirect(`/p/${slug}`, pathname);
+    const localized = await fetchNoRedirect(absolute(`/en-US/p/${slug}`));
+    assert.equal(localized.status, 200, 'reader locale must be preserved');
+    assert.equal(extractCanonical(await localized.text()), `https://mythoria.pt${pathname}`);
   }
 
   for (const duplicatePath of [

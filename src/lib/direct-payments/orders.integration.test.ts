@@ -8,6 +8,7 @@ import {
   authors,
   authorCreditBalances,
   analyticsOutbox,
+  analyticsAttributions,
   creditLedger,
   directEditJobs,
   directEntitlementLedger,
@@ -409,10 +410,36 @@ const checkout = {
       changedByActorType: 'system',
       changedByActorId: 'test',
     });
+    const choiceAt = new Date(Date.now() - 10_000);
+    const sessionId = Math.floor(choiceAt.getTime() / 1000);
+    const [receipt] = await mockDatabase
+      .insert(analyticsAttributions)
+      .values({
+        authorId,
+        clientId: '100.200',
+        sessionId,
+        engagementTimeMsec: 500,
+        consent: { analyticsStorage: 'granted', adUserData: 'denied', adPersonalization: 'denied' },
+        consentVersion: 3,
+        consentChoiceAt: choiceAt,
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+      .returning();
     const checkoutWithConsent = {
       ...checkout,
       metadata: {
-        analytics: { client_id: '100.200', session_id: 123, analytics_storage: 'granted' },
+        analytics: {
+          client_id: receipt.clientId,
+          session_id: sessionId,
+          attribution_id: receipt.attributionId,
+          analytics_storage: 'granted',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          engagement_time_msec: 500,
+          consent_version: 3,
+          consent_granted_at: choiceAt.toISOString(),
+          captured_at: new Date().toISOString(),
+        },
       },
     };
     const cash = await reserveDirectOrder(
@@ -464,7 +491,21 @@ const checkout = {
         .where(eq(analyticsOutbox.dedupeKey, `purchase:${cash.id}`)),
     ).toMatchObject([
       {
+        attributionId: receipt.attributionId,
+        sessionId,
         params: { value: 1.03, tax: 0.24, items: [{ item_id: 'direct_text_edits', price: 1.03 }] },
+      },
+    ]);
+    expect(
+      await mockDatabase
+        .select()
+        .from(analyticsOutbox)
+        .where(eq(analyticsOutbox.dedupeKey, `begin_checkout:${cash.id}`)),
+    ).toMatchObject([
+      {
+        attributionId: receipt.attributionId,
+        sessionId,
+        params: { transaction_id: cash.id, items: [{ item_id: 'direct_text_edits' }] },
       },
     ]);
     const fiscal = buildKeyInvoiceDocumentPayload({
@@ -644,6 +685,7 @@ const checkout = {
       authorId: order.authorId,
       status: 'credit_note_issued',
       docType: '34',
+      docSeries: `fixture-${order.id}`,
       docNum: '123',
       customerMode: 'final_consumer',
     });

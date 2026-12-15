@@ -1,5 +1,5 @@
 // AUTO-GENERATED FILE. Run: npm run i18n:keys
-// Total keys: 3801
+// Total keys: 3800
 export type TranslationKey =
   | 'AIImageEditor.buttons.applyPhoto'
   | 'AIImageEditor.cancelButton'
@@ -3200,7 +3200,6 @@ export type TranslationKey =
   | 'alreadyUnsubscribed.title'
   | 'amount'
   | 'analyticsDescription'
-  | 'analyticsOnly'
   | 'analyticsTitle'
   | 'answerQuestions'
   | 'answeredQuestions'
@@ -3234,6 +3233,7 @@ export type TranslationKey =
   | 'choose'
   | 'clear'
   | 'close'
+  | 'closePreferences'
   | 'closing.subtitle'
   | 'closing.title'
   | 'code'
@@ -3462,7 +3462,6 @@ export type TranslationKey =
   | 'needMore'
   | 'newStory'
   | 'next'
-  | 'noAdvertising'
   | 'noCard'
   | 'noStories.action'
   | 'noStories.subtitle'

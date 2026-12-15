@@ -1,5 +1,6 @@
 import { isValidIntent, type StoryIntent } from '@/constants/intents';
 import { sanitizeAnalyticsPageUrl } from './page-context';
+import type { DirectProduct } from '@/lib/direct-payments/catalog';
 
 export type AnalyticsConsentStatus = 'granted' | 'denied';
 
@@ -89,6 +90,34 @@ export interface GA4EcommerceItem {
   quantity: number;
   item_variant?: string;
   discount?: number;
+}
+
+export const DIRECT_ECOMMERCE_ITEMS = {
+  direct_ebook: 'Illustrated eBook',
+  direct_premium_ebook: 'Premium Children eBook',
+  direct_audiobook: 'Audiobook',
+  direct_self_print: 'Print-ready PDF',
+  direct_image_edits: 'Image edit pack',
+  direct_text_edits: 'Text edit pack',
+  direct_print: 'Printed book',
+} as const satisfies Record<`direct_${DirectProduct}`, string>;
+
+type DirectItemId = keyof typeof DIRECT_ECOMMERCE_ITEMS;
+
+export function isDirectEcommerceItemId(value: unknown): value is DirectItemId {
+  return typeof value === 'string' && Object.hasOwn(DIRECT_ECOMMERCE_ITEMS, value);
+}
+
+export function directEcommerceItem(product: string) {
+  const itemId = `direct_${product}`;
+  if (!isDirectEcommerceItemId(itemId)) return undefined;
+  return {
+    item_id: itemId,
+    item_name: DIRECT_ECOMMERCE_ITEMS[itemId],
+    item_brand: 'Mythoria',
+    item_category: 'Services',
+    quantity: 1,
+  } as const;
 }
 
 export interface GA4CheckoutPayload {

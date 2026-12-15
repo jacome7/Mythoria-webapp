@@ -45,18 +45,18 @@ function cookieJar(values: Record<string, string>) {
 }
 
 describe('readAdvertisingConsent', () => {
-  it('is granted from preferences.advertising or state.ad_user_data', () => {
+  it('requires both permissions', () => {
     expect(readAdvertisingConsent(consentCookie(true))).toBe('granted');
     expect(readAdvertisingConsent(consentCookie(true, false))).toBe('granted');
     expect(readAdvertisingConsent(JSON.stringify({ state: { ad_user_data: 'granted' } }))).toBe(
-      'granted',
+      'denied',
     );
     expect(readAdvertisingConsent(JSON.stringify({ preferences: { advertising: true } }))).toBe(
-      'granted',
+      'denied',
     );
   });
 
-  it('is denied when missing, malformed or not granted (independent of analytics)', () => {
+  it('is denied when missing, malformed or not granted', () => {
     expect(readAdvertisingConsent(undefined)).toBe('denied');
     expect(readAdvertisingConsent('')).toBe('denied');
     expect(readAdvertisingConsent('not-json')).toBe('denied');
@@ -113,11 +113,14 @@ describe('resolveAdContext', () => {
     expect(mockLimit).not.toHaveBeenCalled();
   });
 
-  it('falls back to the stored 30-day oppref for the author when the cookie is missing', async () => {
+  it('falls back to the stored 30-day oppref for the same receipt when the cookie is missing', async () => {
     mockLimit.mockResolvedValue([{ oppref: 'stored-opp', obref: 'stored-ob' }]);
     const context = await resolveAdContext({
       headers: new Headers(),
-      cookies: cookieJar({ mythoria_consent: consentCookie(true) }),
+      cookies: cookieJar({
+        mythoria_attribution: 'receipt',
+        mythoria_consent: consentCookie(true),
+      }),
       authorId: 'author-1',
       now,
     });

@@ -16,3 +16,21 @@ export function readAnalyticsConsentCookie(value?: string): AnalyticsConsent | u
     return undefined;
   }
 }
+
+export function readConsentEvidence(value?: string) {
+  if (!value || !readAnalyticsConsentCookie(value)) return;
+  try {
+    const { timestamp, version } = JSON.parse(decodeURIComponent(value));
+    if (
+      version !== 3 ||
+      !Number.isSafeInteger(timestamp) ||
+      timestamp <= 0 ||
+      timestamp > Date.now() ||
+      Date.now() - timestamp > 365 * 86400000
+    )
+      return;
+    return { consentVersion: 3, consentChoiceAt: new Date(timestamp) };
+  } catch {
+    return;
+  }
+}

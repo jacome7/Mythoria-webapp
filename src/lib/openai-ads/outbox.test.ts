@@ -516,7 +516,7 @@ describe('deliverAdConversions', () => {
 
   it('defers a recent event without context until an attribution can be found', async () => {
     const row = outboxRow({ adContext: null, occurredAt: new Date(Date.now() - 10 * MINUTE) });
-    queueSelects([row], []);
+    queueSelects([row]);
     const sets = mockUpdates([row]);
     const before = Date.now();
 
@@ -538,7 +538,7 @@ describe('deliverAdConversions', () => {
 
   it('suppresses a conversion without historical consent after the context grace period', async () => {
     const row = outboxRow({ adContext: null, occurredAt: new Date(Date.now() - 3 * HOUR) });
-    queueSelects([row], []);
+    queueSelects([row]);
     mockUpdates([row]);
     await expect(deliverAdConversions()).resolves.toMatchObject({
       delivered: 0,
@@ -548,61 +548,19 @@ describe('deliverAdConversions', () => {
     expect(sendOpenAiEventsMock).not.toHaveBeenCalled();
   });
 
-  it('enriches a context-less event from the author attribution', async () => {
-    const occurredAt = new Date(Date.now() - 10 * MINUTE);
-    const row = outboxRow({ adContext: null, occurredAt });
-    const attribution = {
-      consent: { analyticsStorage: 'granted', adUserData: 'granted', adPersonalization: 'denied' },
-      latestPath: '/en-US/stories/0f8fad5b-d9cb-469f-a165-70867728950e',
-      oppref: 'oppref-attr',
-      opprefCapturedAt: new Date(occurredAt.getTime() - 2 * DAY),
-      obref: 'obref-attr',
-    };
-    queueSelects([row], [attribution], [author]);
+  it('never borrows another session for context-less orders or leads', async () => {
+    const row = outboxRow({ adContext: null });
+    queueSelects([row]);
     mockUpdates([row]);
-
-    await expect(deliverAdConversions()).resolves.toMatchObject({ delivered: 1 });
-
-    const [event] = sentEvents();
-    expect(event.source_url).toBe('https://mythoria.pt/en-US/stories/:id');
-    expect(event.oppref).toBe('oppref-attr');
-    expect(event.user).toMatchObject({
-      obref: 'obref-attr',
-      external_ids_sha256: [sha256HexNode('user_abc')],
-    });
-    expect(event.user).not.toHaveProperty('ip_address');
+    await expect(deliverAdConversions()).resolves.toMatchObject({ delivered: 0, deferred: 1 });
+    expect(sendOpenAiEventsMock).not.toHaveBeenCalled();
   });
-
-  it('does not use an oppref captured more than 30 days before the event', async () => {
-    const occurredAt = new Date(Date.now() - 10 * MINUTE);
-    const row = outboxRow({ adContext: null, occurredAt });
-    queueSelects(
-      [row],
-      [
-        {
-          consent: {
-            analyticsStorage: 'granted',
-            adUserData: 'granted',
-            adPersonalization: 'granted',
-          },
-          latestPath: null,
-          oppref: 'stale',
-          opprefCapturedAt: new Date(occurredAt.getTime() - 31 * DAY),
-          obref: null,
-        },
-      ],
-      [author],
-    );
-    mockUpdates([row]);
-
-    await deliverAdConversions();
-
-    const [event] = sentEvents();
-    expect(event).not.toHaveProperty('oppref');
-    expect(event.source_url).toBe('https://mythoria.pt');
-    expect(event.user?.emails_sha256).toEqual([sha256HexNode('reader@example.com')]);
+  it('does not queue unsupported advertising conversions', async () => {
+    expect(
+      await enqueueAdConversion(dbMock, { conversion: conversions.storyShared('share') }),
+    ).toBe(false);
+    expect(insertMock).not.toHaveBeenCalled();
   });
-
   it('releases unsent claims without consuming attempts when isolation runs out of time', async () => {
     const rows = ['ad-1', 'ad-2', 'ad-3'].map((outboxId, index) =>
       outboxRow({

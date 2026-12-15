@@ -3,6 +3,21 @@ import { db } from '@/db';
 import { anonymousAnalyticsDaily } from '@/db/schema';
 import { anonymousAnalyticsEnabled, type AnonymousRequestSurface } from '@/lib/analytics/anonymous';
 
+/** A scheduler observation that the request counter was enabled at least once on this UTC day. */
+export async function recordAnonymousRequestCoverage(): Promise<void> {
+  if (!anonymousAnalyticsEnabled()) return;
+  await db
+    .insert(anonymousAnalyticsDaily)
+    .values({
+      day: new Date().toISOString().slice(0, 10),
+      category: 'coverage',
+      surface: 'document_requests',
+      outcome: 'enabled',
+      count: 1,
+    })
+    .onConflictDoNothing();
+}
+
 export async function recordAnonymousDocumentRequest(
   surface: AnonymousRequestSurface,
 ): Promise<void> {

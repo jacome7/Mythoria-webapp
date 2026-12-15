@@ -1,5 +1,10 @@
 import { getBrowserMeasurementId } from './analytics/destinations';
-import { revokeAnalyticsAttributionReceipt } from './analytics/receipt-client';
+import {
+  ANALYTICS_WITHDRAWAL_CHANGED_EVENT,
+  isAnalyticsWithdrawalStorageKey,
+  retryAnalyticsWithdrawal,
+  revokeAnalyticsAttributionReceipt,
+} from './analytics/receipt-client';
 
 /**
  * Google Consent Mode v2 utilities
@@ -45,7 +50,7 @@ export interface ConsentUpdatedDetail {
 export const CONSENT_COOKIE_NAME = 'mythoria_consent';
 export const CONSENT_EXPIRY_DAYS = 365; // 12 months
 export const CONSENT_UPDATED_EVENT = 'mythoria:consent-updated';
-export const CONSENT_CHOICE_REQUIRED_EVENT = 'mythoria:consent-choice-required';
+export const CONSENT_PREFERENCES_REQUESTED_EVENT = 'mythoria:consent-preferences-requested';
 export const CONSENT_COOKIE_VERSION = 3;
 
 /**
@@ -160,9 +165,20 @@ export function saveConsent(
   }
 
   const previous = getStoredConsent();
+  if (
+    previous?.version === CONSENT_COOKIE_VERSION &&
+    previous.preferences?.analytics === preferences.analytics &&
+    previous.preferences.advertising === preferences.advertising &&
+    (previous.preferences.referrals === true) === (preferences.referrals === true)
+  )
+    return;
   const revokeReferral =
     previous?.preferences?.referrals === true && preferences.referrals !== true;
   const revokeAnalytics = previous?.state.analytics_storage === 'granted' && !preferences.analytics;
+  const revokeAdvertising =
+    previous?.preferences?.analytics === true &&
+    previous.preferences.advertising &&
+    !preferences.advertising;
   const stored: VersionedStoredConsent = {
     version: CONSENT_COOKIE_VERSION,
     state,
@@ -178,10 +194,14 @@ export function saveConsent(
   // Set cookie with SameSite=Lax for security, Secure for HTTPS
   document.cookie = `${CONSENT_COOKIE_NAME}=${cookieValue}; expires=${expires.toUTCString()}; path=/; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
   lastChoice = stored.timestamp;
+  if (previous && (revokeAnalytics || revokeAdvertising) && typeof fetch === 'function')
+    void revokeAnalyticsAttributionReceipt(
+      revokeAnalytics ? 'analytics' : 'advertising',
+      stored.timestamp,
+    );
   notifyOtherTabs();
   if (revokeReferral && typeof fetch === 'function')
     void fetch('/api/referrals/clear', { method: 'POST' }).catch(() => undefined);
-  if (revokeAnalytics && typeof fetch === 'function') void revokeAnalyticsAttributionReceipt();
 }
 
 /**
@@ -216,6 +236,7 @@ export function observeConsentChanges() {
     observed = getStoredConsent()?.timestamp;
   };
   const reconcile = () => {
+    retryAnalyticsWithdrawal();
     const stored = getStoredConsent();
     if (stored?.timestamp === observed) return;
     observed = stored?.timestamp;
@@ -223,17 +244,24 @@ export function observeConsentChanges() {
   };
   const onStorage = (event: StorageEvent) => {
     if (event.key === signal) reconcile();
+    if (isAnalyticsWithdrawalStorageKey(event.key)) {
+      window.dispatchEvent(new Event(ANALYTICS_WITHDRAWAL_CHANGED_EVENT));
+      retryAnalyticsWithdrawal();
+    }
   };
+  retryAnalyticsWithdrawal();
   window.addEventListener(CONSENT_UPDATED_EVENT, remember);
   window.addEventListener('storage', onStorage);
   window.addEventListener('focus', reconcile);
   window.addEventListener('pageshow', reconcile);
+  window.addEventListener('online', reconcile);
   document.addEventListener('visibilitychange', reconcile);
   return () => {
     window.removeEventListener(CONSENT_UPDATED_EVENT, remember);
     window.removeEventListener('storage', onStorage);
     window.removeEventListener('focus', reconcile);
     window.removeEventListener('pageshow', reconcile);
+    window.removeEventListener('online', reconcile);
     document.removeEventListener('visibilitychange', reconcile);
   };
 }
@@ -262,20 +290,4 @@ export function updateGoogleConsent(state: ConsentState): void {
   }
   // The isolated frame is torn down on withdrawal. No consent ping is sent.
   dispatchUpdate();
-}
-
-/** Require a consent choice without requiring the user to grant optional consent. */
-export function ensureConsentChoice(): Promise<ConsentState> {
-  const existing = getStoredConsent()?.state;
-  if (existing) return Promise.resolve(existing);
-
-  return new Promise((resolve) => {
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent(CONSENT_CHOICE_REQUIRED_EVENT, {
-          detail: { resolve },
-        }),
-      );
-    }, 0);
-  });
 }

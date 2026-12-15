@@ -15,12 +15,8 @@ import {
   clearAnalyticsAttributionReceipt,
 } from '@/lib/analytics/receipt-client';
 import { CAMPAIGN_QUERY_KEYS, collectCampaignParams } from '@/lib/campaign-context';
-import {
-  CONSENT_UPDATED_EVENT,
-  ensureConsentChoice,
-  getStoredConsent,
-  type ConsentUpdatedDetail,
-} from '@/lib/consent';
+import { getSignupHandoffParam, SIGNUP_HANDOFF_PARAM } from '@/lib/auth-return';
+import { CONSENT_UPDATED_EVENT, getStoredConsent, type ConsentUpdatedDetail } from '@/lib/consent';
 
 const LINK_RETRY_DELAYS_MS = [0, 250, 500, 1_000, 2_000] as const;
 // GA signup may already be claimed while account linkage succeeds.
@@ -97,6 +93,48 @@ export default function AnalyticsAttributionCoordinator() {
   const lastCapture = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    if (!author || /\/sign-up(?:\/|$)/.test(pathname)) return;
+    const url = new URL(window.location.href);
+    const reference = getSignupHandoffParam(url.searchParams.get(SIGNUP_HANDOFF_PARAM));
+    if (!reference) return;
+    let active = true;
+    const finish = async () => {
+      for (const delay of LINK_RETRY_DELAYS_MS) {
+        if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (!active || currentAuthor.current !== author) return;
+        if (getStoredConsent()?.state.analytics_storage !== 'granted') break;
+        try {
+          const response = await fetch('/api/analytics/attribution/link', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ signupReference: reference }),
+            keepalive: true,
+          });
+          if (response.status === 401 || response.status >= 500) continue;
+          const result = (await response.json()) as { signUpPending?: boolean };
+          if (!result.signUpPending) break;
+        } catch {
+          // Clerk hydration and the author transaction can briefly race the return.
+        }
+      }
+      if (!active || currentAuthor.current !== author) return;
+      const current = new URL(window.location.href);
+      if (current.searchParams.get(SIGNUP_HANDOFF_PARAM) !== reference) return;
+      current.searchParams.delete(SIGNUP_HANDOFF_PARAM);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        current.pathname + current.search + current.hash,
+      );
+      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+    };
+    void finish();
+    return () => {
+      active = false;
+    };
+  }, [author, pathname]);
+
+  useEffect(() => {
     if (!author) {
       linkedEmailAuthor.current = undefined;
       linkedAuthor.current = undefined;
@@ -153,16 +191,17 @@ export default function AnalyticsAttributionCoordinator() {
         campaign,
       });
       if (!active()) return;
+      if (url.href === window.location.href) {
+        if (campaign && safePath === url.pathname)
+          stageAcquisition(grant.timestamp, safePath, campaign);
+        clearCampaignFromCurrentUrl();
+        window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
+      }
       if (!captured) {
         lastCapture.current = undefined;
         return;
       }
       if (analyticsContext?.sessionId) enriched = true;
-      if (url.href !== window.location.href) return;
-      if (campaign && safePath === url.pathname)
-        stageAcquisition(grant.timestamp, safePath, campaign);
-      clearCampaignFromCurrentUrl();
-      window.dispatchEvent(new Event(ANALYTICS_URL_CLEANED_EVENT));
       if (
         signedInAuthor &&
         linkedAuthor.current !== signedInAuthor &&
@@ -223,7 +262,6 @@ export default function AnalyticsAttributionCoordinator() {
       void capture(true);
       scheduleEnrichment();
     } else if (consent) clearCampaignFromCurrentUrl();
-    else if (/\/sign-up(?:\/|$)/.test(pathname)) void ensureConsentChoice();
 
     window.addEventListener(CONSENT_UPDATED_EVENT, onConsent);
     window.addEventListener(ANALYTICS_TAG_READY_EVENT, onTagReady);

@@ -26,6 +26,7 @@ export async function readPurchaseAuditSnapshot(toExclusive: Date): Promise<Audi
             'amountTotal', metadata->'stripe'->'amountTotal',
             'totalDetails', metadata->'stripe'->'totalDetails',
             'livemode', metadata->'stripe'->'livemode'),
+          'direct', jsonb_build_object('delivery', metadata#>'{direct,delivery}'),
           'analytics', jsonb_build_object('analytics_storage', metadata->'analytics'->'analytics_storage')
         ) as metadata
       from payment_orders where created_at < ${toExclusive}
@@ -33,8 +34,12 @@ export async function readPurchaseAuditSnapshot(toExclusive: Date): Promise<Audi
       const events = await tx.execute<AuditPaymentEvent>(sql`
       select e.event_id as "eventId", e.order_id as "orderId", e.event_type as "eventType", e.created_at as "createdAt",
         jsonb_build_object('stripeEventId', e.data->'stripeEventId', 'livemode', e.data->'livemode',
+          'recordType', e.data->'recordType', 'refundId', e.data->'refundId',
+          'amountCents', e.data->'amountCents', 'netCents', e.data->'netCents',
+          'currency', e.data->'currency', 'occurredAt', e.data->'occurredAt', 'chargeId', e.data->'chargeId',
           'session', jsonb_build_object('livemode', e.data->'session'->'livemode'),
-          'charge', jsonb_build_object('livemode', e.data->'charge'->'livemode', 'refunds', e.data->'charge'->'refunds')) as data
+          'charge', jsonb_build_object('id', e.data->'charge'->'id', 'amount_refunded', e.data->'charge'->'amount_refunded',
+            'livemode', e.data->'charge'->'livemode', 'refunds', e.data->'charge'->'refunds')) as data
       from payment_events e join payment_orders o on o.order_id = e.order_id
       where o.created_at < ${toExclusive}
         and e.event_type in ('payment_completed', 'refund_completed', 'webhook_received')

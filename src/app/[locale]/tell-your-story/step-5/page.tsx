@@ -18,7 +18,6 @@ import StepNavigation from '@/components/StepNavigation';
 import ProgressIndicator from '@/components/ProgressIndicator';
 import StoryGenerationProgress from '@/components/StoryGenerationProgress';
 import { getGoogleAnalyticsContext, trackStoryCreation } from '@/lib/analytics';
-import { ensureConsentChoice } from '@/lib/consent';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
 import { forgetWhispererDraft } from '@/lib/story-whisperer/draft-pointer';
@@ -243,7 +242,6 @@ function Step5Page({
 
   const handleCompleteStory = async () => {
     if (directPayments && currentStoryId && storyData && !needsFormatCorrection) {
-      await ensureConsentChoice();
       trackStoryCreation.generateClicked({
         step: 5,
         story_id: currentStoryId,
@@ -302,7 +300,6 @@ function Step5Page({
     setEditStoryDetails(false);
 
     try {
-      await ensureConsentChoice();
       const analyticsContext = await getGoogleAnalyticsContext();
       if (!analyticsContext) {
         console.warn('[Analytics] Story generation is continuing without GA4 context');

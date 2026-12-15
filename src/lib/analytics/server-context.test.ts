@@ -8,8 +8,9 @@ jest.mock('@/db', () => ({
 
 import { resolveServerAnalyticsContext } from './server-context';
 
+const grantTime = Date.now();
 const grantedCookie = encodeURIComponent(
-  JSON.stringify({ state: { analytics_storage: 'granted' }, timestamp: Date.now() }),
+  JSON.stringify({ state: { analytics_storage: 'granted' }, version: 3, timestamp: grantTime }),
 );
 
 function mockAttributions(rows: unknown[]) {
@@ -103,7 +104,17 @@ describe('resolveServerAnalyticsContext', () => {
       adUserData: 'denied',
       adPersonalization: 'denied',
     };
-    mockAttributions([{ attributionId: 'receipt', clientId: '123.456', sessionId: 123, consent }]);
+    mockAttributions([
+      {
+        authorId: 'author-1',
+        consentVersion: 3,
+        consentChoiceAt: new Date(grantTime),
+        attributionId: 'receipt',
+        clientId: '123.456',
+        sessionId: 123,
+        consent,
+      },
+    ]);
     const result = await resolveServerAnalyticsContext({
       authorId: 'author-1',
       storedConsentValue: grantedCookie,

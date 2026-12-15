@@ -8,6 +8,7 @@ import { SUPPORTED_LOCALES } from '@/config/locales';
 import { canLoadAuditBrowserTag } from '@/lib/analytics/page-context';
 import { getAuditBrowserMeasurementId } from '@/lib/analytics/destinations';
 import { getStoredConsent } from '@/lib/consent';
+import { hasPendingAnalyticsWithdrawal } from '@/lib/analytics/receipt-client';
 import {
   OPENAI_CUSTOM_EVENT_TYPE,
   validateConversion,
@@ -69,7 +70,12 @@ export function isOpenAiPixelDebug(): boolean {
 
 /** Advertising consent as stored in the `mythoria_consent` cookie. */
 export function hasAdvertisingConsent(): boolean {
-  return getStoredConsent()?.preferences?.advertising === true;
+  const preferences = getStoredConsent()?.preferences;
+  return (
+    preferences?.analytics === true &&
+    preferences.advertising === true &&
+    !hasPendingAnalyticsWithdrawal()
+  );
 }
 
 export function isOpenAiPixelEnabled(): boolean {

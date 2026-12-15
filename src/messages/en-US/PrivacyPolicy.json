@@ -193,7 +193,7 @@
           }
         }
       },
-      "note": "Our consent banner follows EDPB Consent Guidelines 05/2020: no pre-ticked boxes, and the Reject button is just as easy to click as Accept.",
+      "note": "We count page requests anonymously. To assess service use and reconcile sales, we use account, creation and payment records internally under our legitimate interest in running and improving Mythoria. Reports show totals. Only authorised staff can access the underlying records, subject to the retention periods below. Google Analytics requires your permission. Advertising measurement requires both analytics and advertising consent. You can change your choices in the footer.",
       "changePreferences": "You can change your cookie preferences at any time through our Terms & Conditions page.",
       "referrals": "Referral attribution is optional and has its own cookie preference, separate from analytics and advertising. The mythoria_referral_visitor and mythoria_referral_attribution cookies contain opaque identifiers and expire after 90 days. With your consent, the latest valid referral link can be associated with your account. You may explicitly change that association for future activity in your profile. Clearing referral cookies stops anonymous attribution and does not rewrite past orders or your saved account association. Partners see aggregate activity and anonymous customer references; they cannot see your name, email, story titles, or story content. Payment and commission records remain in the financial archive under our retention policy after account deletion."
     },

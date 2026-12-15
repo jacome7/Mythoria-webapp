@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { analyticsAttributions, shareLinks, stories } from '@/db/schema';
+import { analyticsAttributions, authors, shareLinks, stories } from '@/db/schema';
 import { STORY_INTENTS } from '@/constants/intents';
 import {
   type ClientAnalyticsContext,
   sanitizeClientAnalyticsContext,
 } from '@/lib/analytics/ecommerce';
 import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
-import { readAnalyticsConsentCookie } from '@/lib/analytics/consent-server';
+import { readAnalyticsConsentCookie, readConsentEvidence } from '@/lib/analytics/consent-server';
 import { analyticsPrivacyPaused, isGaClientId } from '@/lib/analytics/destinations';
 import { getLandingPageBySlug } from '@/content/landing-pages';
 import { analyticsReference } from '@/lib/analytics/reference';
@@ -177,17 +178,12 @@ function sanitizeCampaignAttribution(campaign: CampaignParams): CampaignParams {
       utm_id: share.itemId,
       utm_content: share.scope,
     };
-  const source = campaign.utm_source;
-  const medium = campaign.utm_medium;
-  const name = safeAcquisition(campaign)?.campaign_name;
+  const acquisition = safeAcquisition(campaign);
+  if (!acquisition) return {};
   return {
-    ...(name ? { utm_campaign: name } : {}),
-    ...(['google', 'bing', 'chatgpt', 'newsletter', 'facebook', 'instagram'].includes(source || '')
-      ? { utm_source: source }
-      : {}),
-    ...(['cpc', 'organic', 'paid', 'email', 'social', 'referral'].includes(medium || '')
-      ? { utm_medium: medium }
-      : {}),
+    utm_source: acquisition.campaign_source,
+    utm_medium: acquisition.campaign_medium,
+    utm_campaign: acquisition.campaign_name,
   };
 }
 
@@ -197,6 +193,8 @@ export async function POST(request: NextRequest) {
     const cookie = request.cookies.get(CONSENT_COOKIE_NAME)?.value;
     const consent = readAnalyticsConsentCookie(cookie);
     if (!consent) return NextResponse.json({ captured: false }, { status: 202 });
+    const consentEvidence = readConsentEvidence(cookie);
+    const advertisingGranted = readAdvertisingConsent(cookie) === 'granted';
 
     const body = attributionSchema.parse(await request.json());
     const incoming = sanitizeClientAnalyticsContext(body.analyticsContext);
@@ -205,18 +203,39 @@ export async function POST(request: NextRequest) {
       .string()
       .uuid()
       .safeParse(request.cookies.get('mythoria_attribution')?.value);
-    const [existingRow] = validExistingId.success
+    const [priorRow] = validExistingId.success
       ? await db
           .select()
           .from(analyticsAttributions)
-          .where(
-            and(
-              eq(analyticsAttributions.attributionId, validExistingId.data),
-              isNull(analyticsAttributions.revokedAt),
-            ),
-          )
+          .where(and(eq(analyticsAttributions.attributionId, validExistingId.data)))
           .limit(1)
       : [];
+    if (
+      priorRow?.revokedAt &&
+      (!consentEvidence || consentEvidence.consentChoiceAt <= priorRow.revokedAt)
+    )
+      return NextResponse.json({ captured: false }, { status: 202 });
+    const currentRow =
+      priorRow?.revokedAt || (priorRow?.expiresAt && priorRow.expiresAt <= now)
+        ? undefined
+        : priorRow;
+    if (
+      currentRow?.consentChoiceAt &&
+      (!consentEvidence || currentRow.consentChoiceAt > consentEvidence.consentChoiceAt)
+    )
+      return NextResponse.json({ captured: false }, { status: 202 });
+    if (
+      advertisingGranted &&
+      currentRow?.advertisingRevokedAt &&
+      (!consentEvidence || consentEvidence.consentChoiceAt <= currentRow.advertisingRevokedAt)
+    )
+      return NextResponse.json({ captured: false }, { status: 202 });
+    const changedGrant =
+      currentRow &&
+      consentEvidence &&
+      (currentRow.consentChoiceAt?.getTime() !== consentEvidence.consentChoiceAt.getTime() ||
+        currentRow.consentVersion !== consentEvidence.consentVersion);
+    const existingRow = changedGrant ? undefined : currentRow;
     const analytics: ClientAnalyticsContext = {
       ...(incoming && isGaClientId(incoming.clientId) ? incoming : {}),
       clientId:
@@ -225,6 +244,11 @@ export async function POST(request: NextRequest) {
           : existingRow?.clientId || `fp.${randomUUID()}`,
       consent,
     };
+    const sessionId =
+      analytics.sessionId ??
+      (existingRow?.clientId === analytics.clientId
+        ? (existingRow.sessionId ?? undefined)
+        : undefined);
 
     const {
       oppref: campaignOppref,
@@ -233,7 +257,6 @@ export async function POST(request: NextRequest) {
       wbraid,
       ...campaignParams
     } = body.campaign || {};
-    const advertisingGranted = readAdvertisingConsent(cookie) === 'granted';
     const campaign: CampaignParams = {
       ...sanitizeCampaignAttribution(campaignParams),
       ...(advertisingGranted
@@ -283,9 +306,10 @@ export async function POST(request: NextRequest) {
     const shareFields = storyShareFields(incomingStoryShare, now);
     const insertValues = {
       clientId: analytics.clientId,
-      sessionId: analytics.sessionId,
+      sessionId,
       engagementTimeMsec: analytics.engagementTimeMsec,
       consent: analytics.consent,
+      ...consentEvidence,
       landingSlug,
       primaryIntent: body.primaryIntent,
       utmSource: campaign.utm_source,
@@ -318,7 +342,7 @@ export async function POST(request: NextRequest) {
     // captures must not retain an old boundary after a real acquisition change.
     const temporalContext = {
       clientId: analytics.clientId,
-      sessionId: analytics.sessionId,
+      sessionId: sessionId ?? null,
       consent: analytics.consent,
       landingSlug,
       primaryIntent: body.primaryIntent,
@@ -354,9 +378,10 @@ export async function POST(request: NextRequest) {
           .update(analyticsAttributions)
           .set({
             clientId: analytics.clientId,
-            sessionId: analytics.sessionId,
+            sessionId: sessionId ?? null,
             engagementTimeMsec: analytics.engagementTimeMsec,
             consent: analytics.consent,
+            ...(existingRow.consentChoiceAt ? {} : consentEvidence),
             landingSlug,
             primaryIntent: body.primaryIntent,
             utmSource: campaign.utm_source,
@@ -412,17 +437,36 @@ export async function POST(request: NextRequest) {
             and(
               eq(analyticsAttributions.attributionId, existingRow.attributionId),
               isNull(analyticsAttributions.revokedAt),
+              advertisingGranted ? isNull(analyticsAttributions.advertisingRevokedAt) : undefined,
+              consentEvidence
+                ? sql`(${analyticsAttributions.consentChoiceAt} is null or ${analyticsAttributions.consentChoiceAt} <= ${consentEvidence.consentChoiceAt.toISOString()}::timestamptz)`
+                : undefined,
             ),
           )
           .returning({ attributionId: analyticsAttributions.attributionId })
       : [];
     // In-flight capture must never replace a receipt revoked while it was being refreshed.
     if (existingRow && !existing) return NextResponse.json({ captured: false }, { status: 202 });
+    const userId = existing
+      ? undefined
+      : await auth()
+          .then((session) => session.userId)
+          .catch(() => undefined);
+    const [author] = userId
+      ? await db
+          .select({ authorId: authors.authorId })
+          .from(authors)
+          .where(eq(authors.clerkUserId, userId))
+          .limit(1)
+      : [];
     const [inserted] = existing
       ? []
       : await db
           .insert(analyticsAttributions)
-          .values(insertValues)
+          .values({
+            ...insertValues,
+            authorId: author?.authorId,
+          })
           .returning({ attributionId: analyticsAttributions.attributionId });
     const attribution = existing || inserted;
     if (!attribution) return NextResponse.json({ captured: false }, { status: 202 });

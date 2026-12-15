@@ -2,11 +2,7 @@
 
 import { getStoredConsent } from './consent';
 import { takeAcquisition } from './analytics/acquisition';
-import type {
-  ClientAnalyticsContext,
-  GA4CheckoutPayload,
-  GA4EcommerceItem,
-} from './analytics/ecommerce';
+import type { ClientAnalyticsContext, GA4EcommerceItem } from './analytics/ecommerce';
 import { readIntentContextFromDocumentCookie } from './campaign-context';
 import { INTENT_CONTEXT_COOKIE } from '@/types/intent-context';
 import { canMeasureGaPage, currentBrowserPageContext } from './analytics/page-context';
@@ -77,6 +73,8 @@ export function trackEvent(
   eventName: AnalyticsEvent,
   parameters?: Record<string, unknown>,
 ): boolean {
+  if (eventName === 'begin_checkout' || eventName === 'purchase' || eventName === 'refund')
+    return false;
   const measurementId = browserDestination();
   if (!measurementId) return false;
   const globals = window as unknown as Record<string, unknown>;
@@ -136,7 +134,6 @@ export const trackCommerce = {
     trackEvent('add_to_cart', params),
   removeFromCart: (params: { currency: string; value: number; items: GA4EcommerceItem[] }) =>
     trackEvent('remove_from_cart', params),
-  checkoutStarted: (params: GA4CheckoutPayload) => trackEvent('begin_checkout', { ...params }),
 };
 
 const normalizedStepParams = (params: StoryEventParams): StoryEventParams => {

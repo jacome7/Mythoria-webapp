@@ -68,6 +68,9 @@ export const analyticsAttributions = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     linkedAt: timestamp('linked_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consentVersion: integer('consent_version'),
+    consentChoiceAt: timestamp('consent_choice_at', { withTimezone: true }),
+    advertisingRevokedAt: timestamp('advertising_revoked_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
   (table) => ({
@@ -302,4 +305,31 @@ export const anonymousAnalyticsDaily = pgTable(
   (table) => ({
     key: primaryKey({ columns: [table.day, table.category, table.surface, table.outcome] }),
   }),
+);
+
+export const analyticsSignupHandoffs = pgTable(
+  'analytics_signup_handoffs',
+  {
+    handoffId: uuid('handoff_id').primaryKey().defaultRandom(),
+    bindingHash: varchar('binding_hash', { length: 64 }).notNull(),
+    attributionId: uuid('attribution_id')
+      .notNull()
+      .references(() => analyticsAttributions.attributionId, { onDelete: 'cascade' }),
+    consentVersion: integer('consent_version').notNull(),
+    consentChoiceAt: timestamp('consent_choice_at', { withTimezone: true }).notNull(),
+    clientId: varchar('client_id', { length: 100 }).notNull(),
+    sessionId: bigint('session_id', { mode: 'number' }).notNull(),
+    consent: jsonb('consent').$type<AnalyticsConsent>().notNull(),
+    campaign: jsonb('campaign').$type<{
+      campaign_source: string;
+      campaign_medium: string;
+      campaign_name?: string;
+    }>(),
+    landingPath: varchar('landing_path', { length: 160 }),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    authorId: uuid('author_id').references(() => authors.authorId, { onDelete: 'cascade' }),
+  },
+  (t) => [index('signup_handoff_expiry_idx').on(t.expiresAt)],
 );

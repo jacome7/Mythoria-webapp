@@ -4,11 +4,15 @@ import { SignUp } from '@clerk/nextjs';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import ThemedArtwork from '@/components/ThemedArtwork';
-import { useCallback, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import type { LeadSessionData } from '@/types/lead';
 import { formatPhoneNumberForClerk } from '@/utils/phone-number';
-import { trackAuth } from '@/lib/analytics';
-import { buildAuthEntryPath, buildAuthReturnPath } from '@/lib/auth-return';
+import {
+  buildAuthEntryPath,
+  buildAuthReturnPath,
+  getSignupHandoffParam,
+  SIGNUP_HANDOFF_PARAM,
+} from '@/lib/auth-return';
 
 interface SignUpClientProps {
   locale: string;
@@ -58,16 +62,12 @@ function FeatureRow({ icon, text }: { icon: string; text: string }) {
 
 export default function SignUpClient({ locale, translations, leadSession }: SignUpClientProps) {
   const search = useSearchParams();
-  const hasTrackedSignUpStartRef = useRef(false);
-  const trackSignUpInteraction = useCallback(() => {
-    if (hasTrackedSignUpStartRef.current) return;
-    hasTrackedSignUpStartRef.current = true;
-    trackAuth.signUpStarted({
-      method: leadSession?.email ? 'lead_session' : 'unknown',
-    });
-  }, [leadSession?.email]);
   const defaultRedirect = `/${locale}/profile/onboarding`;
   const safeRedirect = search ? buildAuthReturnPath(search, defaultRedirect) : defaultRedirect;
+  const signupRedirect = new URL(safeRedirect, 'https://mythoria.pt');
+  const handoff = getSignupHandoffParam(search?.get(SIGNUP_HANDOFF_PARAM));
+  if (handoff) signupRedirect.searchParams.set(SIGNUP_HANDOFF_PARAM, handoff);
+  const completedSignUp = signupRedirect.pathname + signupRedirect.search + signupRedirect.hash;
 
   // Prepare initial values for Clerk form (using the proper Clerk API)
   const initialValues = useMemo(() => {
@@ -138,8 +138,6 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
               )
                 target.setCustomValidity('');
             }}
-            onPointerDownCapture={trackSignUpInteraction}
-            onKeyDownCapture={trackSignUpInteraction}
           >
             {/* Mobile logo */}
             <div className="lg:hidden flex justify-center mb-6">
@@ -160,7 +158,7 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
               routing="hash"
               signInUrl={`${buildAuthEntryPath(locale, 'sign-in', safeRedirect)}&auth_mode=sign-in`}
               signInForceRedirectUrl={safeRedirect}
-              forceRedirectUrl={safeRedirect}
+              forceRedirectUrl={completedSignUp}
               fallbackRedirectUrl={defaultRedirect}
               initialValues={initialValues}
               appearance={{

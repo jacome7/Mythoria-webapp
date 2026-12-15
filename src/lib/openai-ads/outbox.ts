@@ -73,7 +73,7 @@ const CONTEXT_RETRY_MS = 15 * MINUTE_MS;
 /** Retry delay for credential errors (401/403); they do not consume delivery attempts. */
 const AUTH_RETRY_MS = 15 * MINUTE_MS;
 const OPPREF_WINDOW_MS = 30 * DAY_MS;
-const ATTRIBUTION_LOOKAHEAD_MS = HOUR_MS;
+
 const LAST_ERROR_MAX_LENGTH = 2000;
 /**
  * Wall-clock budget for one-by-one batch isolation, measured from the start of the drain. Rows
@@ -176,6 +176,8 @@ export async function enqueueAdConversion(
     return false;
   }
 
+  if (conversion.eventType === 'custom' && conversion.customEventName !== 'story_generated')
+    return false;
   const dedupeName = conversionDedupeName(conversion);
   const values: typeof adConversionOutbox.$inferInsert = {
     destination: AD_CONVERSION_DESTINATION,
@@ -310,25 +312,39 @@ async function resolveDeliveryContext(
   if (!entry.authorId) return { kind: 'ready', context: deniedContext(now) };
 
   const occurredMs = entry.occurredAt.getTime();
-  const [attribution] = await db
-    .select()
-    .from(analyticsAttributions)
-    .where(
-      and(
-        eq(analyticsAttributions.authorId, entry.authorId),
-        isNull(analyticsAttributions.revokedAt),
-        lte(analyticsAttributions.createdAt, entry.occurredAt),
-        or(
-          gt(analyticsAttributions.expiresAt, entry.occurredAt),
+  // Signup can be enqueued by Clerk before the browser consumes its handoff.
+  const key =
+    entry.eventType === 'registration_completed' && entry.eventId.startsWith('signup_')
+      ? 'sign_up:sha256:' +
+        createHash('sha256')
+          .update('sign_up:' + entry.eventId.slice(7))
+          .digest('hex')
+      : undefined;
+  const [attribution] = key
+    ? await db
+        .select()
+        .from(analyticsAttributions)
+        .where(
           and(
-            isNotNull(analyticsAttributions.opprefCapturedAt),
-            gte(analyticsAttributions.opprefCapturedAt, new Date(occurredMs - OPPREF_WINDOW_MS)),
+            eq(analyticsAttributions.authorId, entry.authorId),
+            sql`exists(select 1 from analytics_outbox a where a.dedupe_key=${key} and a.attribution_id=${analyticsAttributions.attributionId} and a.author_id=${entry.authorId} and a.consent->>'adUserData'='granted')`,
+            isNull(analyticsAttributions.revokedAt),
+            lte(analyticsAttributions.createdAt, entry.occurredAt),
+            or(
+              gt(analyticsAttributions.expiresAt, entry.occurredAt),
+              and(
+                isNotNull(analyticsAttributions.opprefCapturedAt),
+                gte(
+                  analyticsAttributions.opprefCapturedAt,
+                  new Date(occurredMs - OPPREF_WINDOW_MS),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
-    )
-    .orderBy(desc(analyticsAttributions.createdAt))
-    .limit(1);
+        )
+        .orderBy(desc(analyticsAttributions.createdAt))
+        .limit(1)
+    : [];
 
   if (!attribution) {
     if (now.getTime() < occurredMs + CONTEXT_GRACE_MS) return { kind: 'defer' };
@@ -344,7 +360,7 @@ async function resolveDeliveryContext(
   const opprefFresh =
     opprefCapturedMs !== undefined &&
     opprefCapturedMs >= occurredMs - OPPREF_WINDOW_MS &&
-    opprefCapturedMs <= occurredMs + ATTRIBUTION_LOOKAHEAD_MS;
+    opprefCapturedMs <= occurredMs;
   const context = sanitizeAdContext({
     adConsent: granted ? 'granted' : 'denied',
     sourceUrl,

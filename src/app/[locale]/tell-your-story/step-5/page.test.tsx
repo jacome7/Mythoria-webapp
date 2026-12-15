@@ -52,7 +52,6 @@ jest.mock('@/lib/analytics', () => ({
   getGoogleAnalyticsContext: jest.fn().mockResolvedValue(undefined),
   trackStoryCreation: { stepViewed: jest.fn(), generateClicked: jest.fn() },
 }));
-jest.mock('@/lib/consent', () => ({ ensureConsentChoice: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/lib/story', () => ({
   fetchStoryData: jest.fn().mockResolvedValue({
     title: 'Dragon Days',

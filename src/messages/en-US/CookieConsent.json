@@ -2,19 +2,18 @@
   "referralsTitle": "Referral partners",
   "referralsDescription": "Remember a referral link for 90 days so eligible purchases can support the partner who referred you. Independent from analytics and advertising.",
   "title": "Your privacy choices",
-  "message": "We use cookies to make your experience better. Some help run the site, others help us understand how you use it.",
+  "message": "Essential cookies keep Mythoria working. You can choose whether to allow analytics, advertising, or referral cookies.",
   "privacyLink": "Learn more",
   "acceptAll": "Accept all",
-  "analyticsOnly": "Analytics only",
-  "noAdvertising": "No advertising",
   "rejectAll": "Reject optional",
   "customize": "Customize",
   "analyticsTitle": "Analytics",
   "analyticsDescription": "Helps us understand how the site is used and improve it.",
   "advertisingTitle": "Advertising",
-  "advertisingDescription": "Helps us measure campaigns and show more relevant advertising.",
+  "advertisingDescription": "Measures campaigns when you allow both analytics and advertising.",
   "back": "Back",
   "savePreferences": "Save preferences",
   "manageCookies": "Manage Cookie Settings",
-  "manageCookiesDescription": "You can change your cookie preferences at any time by clicking the button below."
+  "manageCookiesDescription": "You can change your cookie preferences at any time by clicking the button below.",
+  "closePreferences": "Close"
 }

@@ -178,7 +178,12 @@ test('inspects actual Google requests on the isolated audit stream', async ({
     },
   );
   expect(collected).toHaveLength(0);
-  await page.getByRole('button', { name: /analytics only/i }).click();
+  await page.getByRole('button', { name: /customize/i }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^Analytics\b/i })
+    .check();
+  await page.getByRole('button', { name: /save preferences/i }).click();
   expect(collected).toHaveLength(0);
   await page.goto(
     '/en-US?utm_source=google&utm_medium=cpc&utm_campaign=romance&utm_term=' + sentinels.query,
@@ -241,8 +246,15 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   await page.goBack();
   await page.goto(`/en-US/s/${sentinels.route}/edit?token=${sentinels.query}`);
   await page.goto('/en-US/termsAndConditions');
-  await page.getByRole('button', { name: /manage cookie settings/i }).click();
-  await page.getByRole('button', { name: /reject optional/i }).click();
+  await page
+    .getByRole('button', { name: /manage cookie settings/i })
+    .first()
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^Analytics\b/i })
+    .uncheck();
+  await page.getByRole('button', { name: /save preferences/i }).click();
   await page.waitForTimeout(1_500);
   const afterWithdrawal = collected.length;
   await page.goto(`/en-US/pricing?token=${sentinels.query}`);
@@ -251,9 +263,16 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   expect(collected).toHaveLength(afterWithdrawal);
 
   await page.goto('/en-US/termsAndConditions');
-  await page.getByRole('button', { name: /manage cookie settings/i }).click();
+  await page
+    .getByRole('button', { name: /manage cookie settings/i })
+    .first()
+    .click();
   const beforeRegrant = collectCount();
-  await page.getByRole('button', { name: /analytics only/i }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^Analytics\b/i })
+    .check();
+  await page.getByRole('button', { name: /save preferences/i }).click();
   await expect
     .poll(collectCount, { timeout: 15000 })
     .toBeGreaterThan(beforeRegrant)
@@ -292,13 +311,29 @@ test('inspects actual Google requests on the isolated audit stream', async ({
   // Keep the original pricing tab open during a complete reset in a second tab.
   const other = await context.newPage();
   await other.goto('/en-US/termsAndConditions');
-  await other.getByRole('button', { name: /manage cookie settings/i }).click();
+  await other
+    .getByRole('button', { name: /manage cookie settings/i })
+    .first()
+    .click();
+  await other
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^Analytics\b/i })
+    .uncheck();
+  await other.getByRole('button', { name: /save preferences/i }).click();
   await expect(page.locator('#mythoria-audit-google-tag')).toHaveCount(0);
   expect(await page.evaluate(() => typeof window.gtag)).toBe('undefined');
   const before = views.length;
   const pricingHits = () => acceptedViews.filter((path) => path === '/en-US/pricing').length;
   const beforeRotation = pricingHits();
-  await other.getByRole('button', { name: /analytics only/i }).click();
+  await other
+    .getByRole('button', { name: /manage cookie settings/i })
+    .first()
+    .click();
+  await other
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /^Analytics\b/i })
+    .check();
+  await other.getByRole('button', { name: /save preferences/i }).click();
   await expect
     .poll(() => views.slice(before).includes('/en-US/pricing'), { timeout: 15000 })
     .toBe(true);
@@ -311,11 +346,16 @@ test('inspects actual Google requests on the isolated audit stream', async ({
     await page.goto('about:blank');
     await context.clearCookies();
     await page.goto('/en-US?token=' + sentinels.query);
-    await page.getByRole('button', { name: /analytics only/i }).click();
+    await page.getByRole('button', { name: /customize/i }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('checkbox', { name: /^Analytics\b/i })
+      .check();
+    await page.getByRole('button', { name: /save preferences/i }).click();
     const start = views.length;
     const beforeCampaign = pricingHits();
     await page.goto(
-      '/en-US/pricing?utm_source=google&utm_medium=cpc&utm_campaign=kids_adventures&gclid=' +
+      '/en-US/pricing?utm_source=google&utm_medium=cpc&utm_campaign=SEA_PT_LivrosPersonalizados_Search_NonBrand_202607&gclid=' +
         sentinels.query,
     );
     await expect
@@ -338,7 +378,7 @@ test('inspects actual Google requests on the isolated audit stream', async ({
             );
             if (!receipt) return false;
             const result = await db.query(
-              "SELECT 1 FROM analytics_attributions WHERE attribution_id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND utm_source='google' AND utm_medium='cpc' AND utm_campaign='kids_adventures' AND gclid IS NULL",
+              "SELECT 1 FROM analytics_attributions WHERE attribution_id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND utm_source='google' AND utm_medium='cpc' AND utm_campaign='SEA_PT_LivrosPersonalizados_Search_NonBrand_202607' AND gclid IS NULL",
               [receipt.value, visitor.client, visitor.session],
             );
             return result.rowCount === 1;

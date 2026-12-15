@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
-const mockSignUpStarted = jest.fn();
 const mockClerkSignUp = jest.fn();
 let mockSearch = new URLSearchParams();
 
@@ -25,12 +24,6 @@ jest.mock('next/image', () => ({
   default: ({ src }: { src: string }) => <span data-image-src={src} />,
 }));
 
-jest.mock('@/lib/analytics', () => ({
-  trackAuth: {
-    signUpStarted: (...args: unknown[]) => mockSignUpStarted(...args),
-  },
-}));
-
 import SignUpClient from './SignUpClient';
 
 const translations = {
@@ -47,27 +40,19 @@ const translations = {
   },
 };
 
-describe('SignUpClient analytics', () => {
-  beforeEach(() => {
-    mockSignUpStarted.mockClear();
-    mockSearch = new URLSearchParams();
-    mockClerkSignUp.mockClear();
-  });
+beforeEach(() => {
+  mockSearch = new URLSearchParams();
+  mockClerkSignUp.mockClear();
+});
 
-  it('emits sign_up_started only after the first genuine form interaction', () => {
-    render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
-
-    expect(mockSignUpStarted).not.toHaveBeenCalled();
-
-    const signUp = screen.getByRole('button', { name: 'Clerk sign up' });
-    fireEvent.pointerDown(signUp);
-    fireEvent.keyDown(signUp, { key: 'Enter' });
-
-    expect(mockSignUpStarted).toHaveBeenCalledTimes(1);
-    expect(mockSignUpStarted).toHaveBeenCalledWith({
-      method: 'unknown',
-    });
-  });
+it('carries only the opaque signup reference to the successful Clerk return', () => {
+  const signupRef = '00000000-0000-4000-8000-000000000001';
+  mockSearch = new URLSearchParams({ signup_ref: signupRef });
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+  const props = mockClerkSignUp.mock.calls.at(-1)![0];
+  const destination = new URL(props.forceRedirectUrl, 'https://mythoria.pt');
+  expect(destination.searchParams.get('signup_ref')).toBe(signupRef);
+  expect(props.signInForceRedirectUrl).not.toContain('signup_ref');
 });
 
 it('keeps the selected package when an existing user switches from signup to login', () => {

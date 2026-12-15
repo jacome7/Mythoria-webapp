@@ -1,6 +1,7 @@
 import { SUPPORTED_LOCALES } from '@/config/locales';
 import { isValidIntent } from '@/constants/intents';
 import { getLandingPage } from '@/content/landing-pages';
+import { marketingCampaignPath } from './marketing-campaigns';
 
 export const ANALYTICS_BASE_URL = 'https://mythoria.pt';
 
@@ -48,6 +49,7 @@ export function sanitizeAnalyticsPathname(pathname: string): string | undefined 
   const path = segments.length ? `/${segments.join('/')}` : '';
   const [section, identifier, operation, index] = segments;
   if (STATIC_PUBLIC_ROUTES.has(path) || STATIC_APP_ROUTES.has(path)) return prefix + path;
+  if (marketingCampaignPath(pathname)) return pathname;
   if (section === 'lp' && identifier && segments.length === 2) {
     return identifier === ':landing' || getLandingPage(locale, identifier)
       ? `${prefix}/lp/${identifier}`
@@ -69,7 +71,6 @@ export function sanitizeAnalyticsPathname(pathname: string): string | undefined 
     }
     return `${prefix}/stories/:id`;
   }
-  if (section === 'sign-in' || section === 'sign-up') return `${prefix}/${section}`;
   if (section === 'biographer') return `${prefix}/biographer`;
   if (section === 'survey' && identifier) {
     return `${prefix}/survey/${identifier === 'reward' ? 'reward/:id' : ':token'}`;
@@ -108,13 +109,21 @@ export function sanitizeAnalyticsPageUrl(value?: string | null): string | undefi
   }
 }
 
+/** Only approved public routes are eligible as vendor landing or auth attribution context. */
+export function sanitizeVendorPublicPath(pathname: string): string | undefined {
+  if (sanitizeAnalyticsPathname(pathname) !== pathname) return undefined;
+  if (marketingCampaignPath(pathname)) return pathname;
+  const path = pathname.replace(/^\/[a-z]{2}-[A-Z]{2}/, '');
+  if (STATIC_PUBLIC_ROUTES.has(path)) return pathname;
+  const match = pathname.match(/^\/([^/]+)\/lp\/([^/]+)$/);
+  return match && getLandingPage(match[1], match[2]) ? pathname : undefined;
+}
+
 /** A third-party SDK can read the document even when its explicit events use route templates. */
 export function canLoadAuditBrowserTag(url: URL, referrer: string): boolean {
-  if (url.search || url.hash || sanitizeAnalyticsPathname(url.pathname) !== url.pathname) {
+  if (url.search || url.hash || !sanitizeVendorPublicPath(url.pathname)) {
     return false;
   }
-  const path = url.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}/, '');
-  if (!STATIC_PUBLIC_ROUTES.has(path) && !path.startsWith('/lp/')) return false;
   if (!referrer) return true;
   try {
     const source = new URL(referrer);

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import MobileIdeaEntry from '@/components/product-experiments/MobileIdeaEntry';
+import RegistrationLink from '@/components/RegistrationLink';
 import { useScroll, useTransform } from 'motion/react';
 import { useAuth } from '@clerk/nextjs';
 import { useLocale, useTranslations } from 'next-intl';
@@ -158,6 +159,7 @@ export default function PaperCutHero() {
     intent: composition.storyIntent,
     isSignedIn: Boolean(isSignedIn),
   });
+  const PrimaryCta = isSignedIn ? Link : RegistrationLink;
 
   // Parallax driver. We use the document scroll position (rather than
   // useScroll({ target }), which needs a hydrated ref and can throw during SSR
@@ -239,12 +241,12 @@ export default function PaperCutHero() {
               </span>
             ))}
           </p>
-          <Link
+          <PrimaryCta
             href={ctaHref}
             className="btn btn-lg pc-cta mt-7 w-full max-w-[24rem] px-8 text-lg shadow-lg"
           >
             {tr('cta')}
-          </Link>
+          </PrimaryCta>
           <MobileIdeaEntry href={ctaHref} />
         </div>
       </div>

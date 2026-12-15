@@ -1,13 +1,49 @@
 import {
   buildStripeCheckoutLineItems,
+  buildCheckoutAnalyticsOutboxEntry,
   buildPaymentOrderPurchasePayload,
   buildPurchaseAnalyticsOutboxEntry,
-  getStripeRefundAmountCents,
+  settledStripeRefundEvidence,
   mapToStripeCheckoutLocale,
   paymentService,
   type CreditPackage,
 } from './payment';
 import { webcrypto } from 'crypto';
+import type { PaymentOrder } from '../schema';
+import type Stripe from 'stripe';
+
+const placedAt = new Date('2026-12-15T10:01:00Z');
+const capturedAt = new Date('2026-12-15T10:02:00Z');
+const auditOrder = {
+  orderId: '00000000-0000-4000-8000-000000000001',
+  authorId: 'author-1',
+  createdAt: placedAt,
+  completedAt: capturedAt,
+  amount: 250,
+  currency: 'EUR',
+  creditBundle: { directProduct: 'image_edits', directWalletCents: 150 },
+  metadata: {
+    stripe: { amountTotal: 250, totalDetails: { amount_tax: 0, amount_shipping: 0 } },
+    analytics: {
+      analytics_storage: 'granted',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+      attribution_id: 'receipt-device-1',
+      client_id: '123.456',
+      session_id: 123,
+      engagement_time_msec: 500,
+      consent_version: 3,
+      consent_granted_at: '2026-12-15T10:00:00Z',
+      captured_at: placedAt.toISOString(),
+      first_campaign: { campaign_source: 'google', campaign_medium: 'cpc' },
+      latest_campaign: { campaign_source: 'chatgpt', campaign_medium: 'paid' },
+    },
+  },
+};
+
+function auditPayment(overrides: Partial<PaymentOrder> = {}): PaymentOrder {
+  return { ...auditOrder, ...overrides } as unknown as PaymentOrder;
+}
 
 describe('paymentService.calculateOrderTotal', () => {
   it('calculates totals for valid packages', async () => {
@@ -167,16 +203,46 @@ describe('mapToStripeCheckoutLocale', () => {
 
 describe('buildPaymentOrderPurchasePayload', () => {
   it('respects a confirmed zero tax on direct Stripe payments', () => {
-    const order = {
-      orderId: 'direct-1',
-      amount: 250,
-      creditBundle: { directProduct: 'image_edits' },
-      metadata: { stripe: { totalDetails: { amount_tax: 0 } } },
-    } as unknown as Parameters<typeof buildPaymentOrderPurchasePayload>[0];
-    expect(buildPaymentOrderPurchasePayload(order)).toMatchObject({
-      transaction_id: 'direct-1',
+    expect(buildPaymentOrderPurchasePayload(auditPayment())).toMatchObject({
+      transaction_id: auditOrder.orderId,
       tax: 0,
       value: 2.5,
+      items: [{ item_id: 'direct_image_edits', quantity: 1, price: 2.5 }],
+    });
+  });
+
+  it('uses only external cents for split direct purchases and the recorded tax and shipping', () => {
+    const order = auditPayment({
+      metadata: {
+        ...auditOrder.metadata,
+        stripe: { amountTotal: 250, totalDetails: { amount_tax: 46, amount_shipping: 9 } },
+      },
+    });
+    expect(buildPaymentOrderPurchasePayload(order)).toMatchObject({
+      value: 1.95,
+      tax: 0.46,
+      shipping: 0.09,
+    });
+  });
+
+  it('leaves monetary measurement unavailable when Stripe tax is missing', () => {
+    const order = auditPayment({
+      metadata: {
+        ...auditOrder.metadata,
+        stripe: { amountTotal: 250, totalDetails: { amount_tax: null, amount_shipping: 0 } },
+      },
+    });
+    expect(buildPaymentOrderPurchasePayload(order)).toBeUndefined();
+  });
+
+  it('does not report bundled Ground shipping as net item revenue', () => {
+    const order = auditPayment({
+      creditBundle: { directProduct: 'print' },
+      metadata: { ...auditOrder.metadata, direct: { delivery: 'ground' } },
+    });
+    expect(buildPaymentOrderPurchasePayload(order)).toBeUndefined();
+    expect(buildCheckoutAnalyticsOutboxEntry(order, placedAt)?.params).toMatchObject({
+      items: [{ item_id: 'direct_print' }],
     });
   });
 
@@ -228,16 +294,18 @@ describe('buildPaymentOrderPurchasePayload', () => {
       payment_method: 'card',
     });
     expect(webhookPayload).not.toHaveProperty('gross_value');
-    expect(webhookPayload.items).toHaveLength(2);
+    expect(webhookPayload?.items).toHaveLength(2);
   });
 
-  it('provides a stable legacy item when old metadata has no breakdown', () => {
+  it('provides a stable legacy item when captured Stripe totals exist without an item breakdown', () => {
     const order = {
       orderId: 'legacy-order',
       amount: 999,
       currency: 'eur',
       creditBundle: { credits: 100, price: 9.99 },
-      metadata: null,
+      metadata: {
+        stripe: { amountTotal: 999, totalDetails: { amount_tax: 0, amount_shipping: 0 } },
+      },
     } as unknown as Parameters<typeof buildPaymentOrderPurchasePayload>[0];
 
     expect(buildPaymentOrderPurchasePayload(order)).toMatchObject({
@@ -250,78 +318,109 @@ describe('buildPaymentOrderPurchasePayload', () => {
   });
 });
 
-describe('buildPurchaseAnalyticsOutboxEntry', () => {
-  it('keeps a consented purchase durable while the GA client id is unavailable', () => {
-    const order = {
-      orderId: 'order-123',
-      authorId: 'author-123',
-      amount: 500,
-      currency: 'EUR',
-      creditBundle: { credits: 5, price: 5 },
-      metadata: {
-        analytics: {
-          analytics_storage: 'granted',
-          ad_user_data: 'denied',
-          ad_personalization: 'denied',
-        },
-      },
-    } as unknown as Parameters<typeof buildPurchaseAnalyticsOutboxEntry>[0];
-
-    expect(buildPurchaseAnalyticsOutboxEntry(order, 'new')).toMatchObject({
-      dedupeKey: 'purchase:order-123',
-      eventName: 'purchase',
-      authorId: 'author-123',
-      clientId: undefined,
-      consent: {
-        analyticsStorage: 'granted',
-        adUserData: 'denied',
-        adPersonalization: 'denied',
-      },
+describe('checkout and purchase analytics', () => {
+  it('uses the original receipt and campaign across checkout and capture', () => {
+    const order = auditPayment();
+    const checkout = buildCheckoutAnalyticsOutboxEntry(order, placedAt);
+    expect(checkout).toMatchObject({
+      dedupeKey: `begin_checkout:${order.orderId}`,
+      attributionId: 'receipt-device-1',
+      clientId: '123.456',
+      sessionId: 123,
+      engagementTimeMsec: 500,
+      occurredAt: placedAt,
       params: {
-        transaction_id: 'order-123',
         currency: 'EUR',
-        value: 5,
-        credits_purchased: 5,
+        campaign_source: 'chatgpt',
+        items: [{ item_id: 'direct_image_edits', quantity: 1 }],
       },
+    });
+    expect(checkout?.params).not.toHaveProperty('value');
+    expect(buildPurchaseAnalyticsOutboxEntry(order, 'new')).toMatchObject({
+      dedupeKey: `purchase:${order.orderId}`,
+      attributionId: 'receipt-device-1',
+      sessionId: 123,
+      occurredAt: capturedAt,
+      params: { transaction_id: order.orderId, value: 2.5, campaign_source: 'chatgpt' },
     });
   });
 
-  it('does not create an analytics event without granted consent', () => {
-    const order = {
-      orderId: 'order-123',
-      authorId: 'author-123',
-      amount: 500,
-      currency: 'EUR',
-      creditBundle: { credits: 5, price: 5 },
-      metadata: null,
-    } as unknown as Parameters<typeof buildPurchaseAnalyticsOutboxEntry>[0];
-
-    expect(buildPurchaseAnalyticsOutboxEntry(order, 'new')).toBeUndefined();
+  it('does not create purchase or checkout rows without the original GA session', () => {
+    const order = auditPayment({
+      metadata: {
+        ...auditOrder.metadata,
+        analytics: { ...auditOrder.metadata.analytics, session_id: undefined },
+      },
+    });
+    expect(buildCheckoutAnalyticsOutboxEntry(order, placedAt)).toBeUndefined();
+    expect(buildPurchaseAnalyticsOutboxEntry(order)).toBeUndefined();
   });
 });
 
-describe('getStripeRefundAmountCents', () => {
-  it('uses the webhook delta for repeated partial refunds', () => {
-    const charge = { amount_refunded: 700, refunds: { data: [] } } as any;
-    const event = {
-      data: { object: charge, previous_attributes: { amount_refunded: 400 } },
-    } as any;
+describe('settled Stripe refund evidence', () => {
+  const charge = {
+    id: 'ch_1',
+    amount: 250,
+    amount_refunded: 200,
+    currency: 'eur',
+    payment_intent: 'pi_1',
+  } as Stripe.Charge;
+  const refund = (id: string, amount: number, status = 'succeeded') =>
+    ({
+      id,
+      amount,
+      currency: 'eur',
+      status,
+      charge: 'ch_1',
+      payment_intent: 'pi_1',
+      created: 1797329625,
+    }) as Stripe.Refund;
 
-    expect(getStripeRefundAmountCents(event, charge)).toBe(300);
+  it('uses individual settled refund identities amid repeated partials on one charge', () => {
+    const order = auditPayment();
+    const first = settledStripeRefundEvidence(order, charge, refund('re_1', 75));
+    const second = settledStripeRefundEvidence(order, charge, refund('re_2', 125));
+    expect(first?.data).toMatchObject({ refundId: 're_1', amountCents: 75, netCents: 75 });
+    expect(first?.analytics).toMatchObject({
+      dedupeKey: 'refund:re_1',
+      attributionId: 'receipt-device-1',
+      sessionId: 123,
+      params: { transaction_id: order.orderId, value: 0.75 },
+    });
+    expect(first?.analytics?.params).not.toHaveProperty('items');
+    expect(second?.analytics).toMatchObject({
+      dedupeKey: 'refund:re_2',
+      params: { transaction_id: order.orderId, value: 1.25 },
+    });
+    expect(settledStripeRefundEvidence(order, charge, refund('re_1', 75))).toEqual(first);
+    expect(
+      settledStripeRefundEvidence(order, charge, refund('re_3', 50, 'pending')),
+    ).toBeUndefined();
   });
 
-  it('falls back to Stripe latest refund amount when previous attributes are absent', () => {
-    const charge = {
-      amount_refunded: 700,
-      refunds: {
-        data: [
-          { amount: 400, created: 10 },
-          { amount: 300, created: 20 },
-        ],
+  it('uses the original components for a full refund and retains gross only for a taxed partial', () => {
+    const order = auditPayment({
+      metadata: {
+        ...auditOrder.metadata,
+        stripe: { amountTotal: 250, totalDetails: { amount_tax: 46, amount_shipping: 9 } },
       },
-    } as any;
-    const event = { data: { object: charge } } as any;
-
-    expect(getStripeRefundAmountCents(event, charge)).toBe(300);
+    });
+    const partial = settledStripeRefundEvidence(order, charge, refund('re_3', 75));
+    expect(partial?.data).toMatchObject({ amountCents: 75 });
+    expect(partial?.data).not.toHaveProperty('netCents');
+    expect(partial?.analytics).toBeUndefined();
+    expect(
+      settledStripeRefundEvidence(order, { ...charge, amount_refunded: 250 }, refund('re_4', 250)),
+    ).toMatchObject({
+      data: { amountCents: 250, netCents: 195, taxCents: 46, shippingCents: 9 },
+      analytics: {
+        params: {
+          value: 1.95,
+          tax: 0.46,
+          shipping: 0.09,
+          items: [{ item_id: 'direct_image_edits' }],
+        },
+      },
+    });
   });
 });

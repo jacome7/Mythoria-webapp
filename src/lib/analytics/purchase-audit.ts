@@ -161,12 +161,39 @@ function testStatus(order: AuditOrder, events: AuditPaymentEvent[], options: Pur
 
 function refunds(events: AuditPaymentEvent[], options: PurchaseAuditOptions) {
   const eventKeys = new Set<string>();
-  const refundsById = new Map<string, { amount: number; at: number; currency: string | null }>();
+  type Refund = { amount: number; at: number; currency: string | null; net: number | null };
+  const canonicalRefunds = new Map<string, Refund>();
+  const totalByCharge = new Map<string, number>();
   let duplicateEvents = 0;
   let ambiguousEvents = 0;
   let observedInRange = false;
-  for (const event of events.filter((entry) => entry.eventType === 'refund_completed')) {
+  const candidates = events.filter((entry) => entry.eventType === 'refund_completed');
+  for (const event of candidates) {
     const data = record(event.data);
+    if (data.recordType !== 'settled_refund') continue;
+    const id = text(data.refundId);
+    const amount = integer(data.amountCents);
+    const occurredAt = text(data.occurredAt);
+    const at = occurredAt ? millis(occurredAt) : NaN;
+    const currency = text(data.currency)?.toUpperCase() ?? null;
+    const chargeId = text(data.chargeId);
+    const observed = within(Number.isFinite(at) ? at : millis(event.createdAt), options);
+    observedInRange ||= observed;
+    if (!id || amount === null || amount <= 0 || !Number.isFinite(at) || !currency || !chargeId) {
+      if (observed) ambiguousEvents++;
+      continue;
+    }
+    if (canonicalRefunds.has(id)) {
+      duplicateEvents++;
+      continue;
+    }
+    canonicalRefunds.set(id, { amount, at, currency, net: integer(data.netCents) });
+    totalByCharge.set(chargeId, (totalByCharge.get(chargeId) ?? 0) + amount);
+  }
+  const refundsById = new Map(canonicalRefunds);
+  for (const event of candidates) {
+    const data = record(event.data);
+    if (data.recordType === 'settled_refund') continue;
     const key = text(data.stripeEventId) || event.eventId;
     if (eventKeys.has(key)) {
       duplicateEvents += 1;
@@ -176,9 +203,15 @@ function refunds(events: AuditPaymentEvent[], options: PurchaseAuditOptions) {
     const observed = within(millis(event.createdAt), options);
     observedInRange ||= observed;
     const charge = record(data.charge);
+    const knownTotal = totalByCharge.get(text(charge.id) ?? '');
     const refundList = record(charge.refunds);
     const list = Array.isArray(refundList.data) ? refundList.data : [];
-    if (observed && (list.length === 0 || refundList.has_more === true)) ambiguousEvents += 1;
+    if (
+      observed &&
+      knownTotal !== integer(charge.amount_refunded) &&
+      (list.length === 0 || refundList.has_more === true)
+    )
+      ambiguousEvents += 1;
     for (const item of list) {
       const refund = record(item);
       const id = text(refund.id);
@@ -189,10 +222,12 @@ function refunds(events: AuditPaymentEvent[], options: PurchaseAuditOptions) {
         if (observed) ambiguousEvents += 1;
         continue;
       }
+      if (canonicalRefunds.has(id)) continue;
       const entry = {
         amount,
         at: created * 1000,
         currency: text(refund.currency)?.toUpperCase() || null,
+        net: null,
       };
       const previous = refundsById.get(id);
       if (previous && JSON.stringify(previous) !== JSON.stringify(entry)) {
@@ -230,6 +265,14 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
   const attributions = new Map(snapshot.attributions.map((entry) => [entry.attributionId, entry]));
   const rows = context.flatMap(({ order, events, completion: paid, test }) => {
     const refunded = refunds(events, options);
+    const refundNetKnownCents =
+      refunded.inRange.length &&
+      !refunded.ambiguousEvents &&
+      refunded.inRange.every(
+        (entry) => entry.net !== null && entry.currency === order.currency.toUpperCase(),
+      )
+        ? refunded.inRange.reduce((sum, entry) => sum + (entry.net ?? 0), 0)
+        : null;
     const purchaseInRange = paid.at !== null && within(paid.at, options);
     const ambiguousCandidate =
       paid.completed &&
@@ -267,7 +310,10 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
     const grossCents = integer(stripe.amountTotal) ?? integer(order.amount);
     const details = record(stripe.totalDetails);
     const taxCents = integer(details.amount_tax);
-    const shippingCents = integer(details.amount_shipping);
+    const recordedShippingCents = integer(details.amount_shipping);
+    const groundDelivery = record(record(order.metadata).direct).delivery === 'ground';
+    const shippingCents =
+      groundDelivery && recordedShippingCents === 0 ? null : recordedShippingCents;
     const netCents =
       grossCents !== null &&
       taxCents !== null &&
@@ -406,10 +452,13 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
           : null,
         refundAmbiguousEvents: refunded.ambiguousEvents,
         duplicateRefundEvents: refunded.duplicateEvents,
+        refundNetKnownCents,
         refundNetStatus:
-          refunded.inRange.length || refunded.ambiguousEvents
-            ? 'unknown_tax_allocation'
-            : 'no_refund_evidence',
+          refundNetKnownCents !== null
+            ? 'allocated'
+            : refunded.inRange.length || refunded.ambiguousEvents
+              ? 'unknown_tax_allocation'
+              : 'no_refund_evidence',
         refundOutboxCount: refundOutbox.length,
         refundPayloadValueKnownCents: sumKnown(
           refundOutbox.map((entry) => money(entry.params.value)),
@@ -426,6 +475,9 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
   const byCurrency = [...new Set(real.map((row) => row.currency))].sort().map((currency) => {
     const purchases = purchased.filter((row) => row.currency === currency);
     const relevant = real.filter((row) => row.currency === currency);
+    const refunds = relevant.filter(
+      (row) => row.refundCountKnownInRange || row.refundAmbiguousEvents,
+    );
     return {
       currency,
       purchases: purchases.length,
@@ -434,7 +486,9 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
       netUnknownOrders: purchases.filter((row) => row.netCents === null).length,
       refundGrossKnownCents: sumKnown(relevant.map((row) => row.refundGrossKnownCents)),
       refundAmbiguousEvents: relevant.reduce((sum, row) => sum + row.refundAmbiguousEvents, 0),
-      refundNetCents: null,
+      refundNetCents: refunds.every((row) => row.refundNetKnownCents !== null)
+        ? sumKnown(refunds.map((row) => row.refundNetKnownCents))
+        : null,
       ga4ObservedRevenueKnownCents: sumKnown(purchases.map((row) => row.ga4RevenueCents)),
       transportSubmittedPurchases: purchases.filter(
         (row) => row.transportState === 'submitted_to_transport',
@@ -464,9 +518,9 @@ export function auditPurchases(snapshot: AuditSnapshot, options: PurchaseAuditOp
         transport: 'delivered_at proves submission only, never GA4 ingestion',
         ga4: 'Optional supplied transaction export; absence only means absent from that export',
         refunds:
-          'Unique succeeded provider refund IDs at refund.created; never sum charge.amount_refunded snapshots',
+          'Unique settled provider refund IDs at the recorded settlement time, with provider creation time for historical snapshots',
         revenue:
-          'Integer cents per currency; missing tax/shipping not assumed zero; refund tax allocation unknown',
+          'Integer cents per currency; missing tax/shipping and unavailable refund allocations remain unknown',
       },
       scopeRows: rows.length,
       confirmedTestRowsExcluded: rows.length - real.length,

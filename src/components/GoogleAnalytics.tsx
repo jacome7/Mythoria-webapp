@@ -9,6 +9,10 @@ import {
   getBrowserMeasurementId,
 } from '@/lib/analytics/destinations';
 import { canMeasureGaPage } from '@/lib/analytics/page-context';
+import {
+  ANALYTICS_WITHDRAWAL_CHANGED_EVENT,
+  hasPendingAnalyticsWithdrawal,
+} from '@/lib/analytics/receipt-client';
 import { CONSENT_UPDATED_EVENT, getStoredConsent, observeConsentChanges } from '@/lib/consent';
 
 const TAG_ID = 'mythoria-audit-google-tag';
@@ -35,6 +39,7 @@ export default function GoogleAnalytics() {
     const allowed = () =>
       getBrowserMeasurementId(window.location.origin) === id &&
       getStoredConsent()?.state.analytics_storage === 'granted' &&
+      !hasPendingAnalyticsWithdrawal('analytics') &&
       canMeasureGaPage(new URL(window.location.href), document.referrer);
     const stop = () => {
       globals[disableKey] = true;
@@ -100,6 +105,7 @@ export default function GoogleAnalytics() {
     refresh.current = sync;
     sync();
     window.addEventListener(CONSENT_UPDATED_EVENT, sync);
+    window.addEventListener(ANALYTICS_WITHDRAWAL_CHANGED_EVENT, sync);
     window.addEventListener(ANALYTICS_URL_CLEANED_EVENT, sync);
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -109,6 +115,7 @@ export default function GoogleAnalytics() {
       stop();
       refresh.current = null;
       window.removeEventListener(CONSENT_UPDATED_EVENT, sync);
+      window.removeEventListener(ANALYTICS_WITHDRAWAL_CHANGED_EVENT, sync);
       window.removeEventListener(ANALYTICS_URL_CLEANED_EVENT, sync);
       window.removeEventListener('popstate', sync);
       window.removeEventListener('hashchange', sync);

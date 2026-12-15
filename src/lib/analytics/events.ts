@@ -2,8 +2,10 @@ import { getLandingPageBySlug } from '@/content/landing-pages';
 import { SUPPORTED_LOCALES } from '@/config/locales';
 import { isValidIntent } from '@/constants/intents';
 import { isStoryTemplateId } from '@/lib/story-templates/ids';
-import { sanitizeAnalyticsPathname } from './page-context';
+import { sanitizeAnalyticsPathname, sanitizeVendorPublicPath } from './page-context';
 import { isStoryShareMethod, isStoryShareScope } from './story-share';
+import { safeAcquisition } from './acquisition';
+import { DIRECT_ECOMMERCE_ITEMS, isDirectEcommerceItemId } from './ecommerce';
 
 export const GA4_EVENT_NAMES = [
   'page_view',
@@ -82,7 +84,11 @@ const landingSlug: Validator = (value) =>
   typeof value === 'string' && Boolean(getLandingPageBySlug(value));
 const locale: Validator = (value) => typeof value === 'string' && SUPPORTED_LOCALES.includes(value);
 const pathname: Validator = (value) =>
-  typeof value === 'string' && sanitizeAnalyticsPathname(value) === value;
+  typeof value === 'string' &&
+  !/^\/[^/]+\/(?:sign-in|sign-up|auth)(?:\/|$)/.test(value) &&
+  sanitizeAnalyticsPathname(value) === value;
+const publicPathname: Validator = (value) =>
+  typeof value === 'string' && sanitizeVendorPublicPath(value) === value;
 
 const common = { primary_intent: isValidIntent };
 const step = { step_number: stepNumber };
@@ -150,11 +156,11 @@ const identityFreeRun = {
 };
 const commerceItem = {
   item_id: (value: unknown) =>
-    typeof value === 'string' && /^credit_package_[a-zA-Z0-9_-]{1,40}$/.test(value),
+    isDirectEcommerceItemId(value) ||
+    (typeof value === 'string' && /^credit_package_[a-zA-Z0-9_-]{1,40}$/.test(value)),
   item_brand: oneOf('Mythoria'),
-  item_category: oneOf('Credits'),
   price: nonnegative,
-  quantity: nonnegative,
+  quantity: (value: unknown) => nonnegative(value) && Number.isInteger(value) && value > 0,
   discount: nonnegative,
 };
 const commerce = {
@@ -179,7 +185,7 @@ const reward = { reward_type: oneOf('audiobook', 'self_print', 'audiobook_genera
 const events: Record<GA4EventName, Record<string, Validator>> = {
   page_view: {},
   sign_up_started: { method },
-  sign_up: { method, landing_path: pathname, landing_slug: landingSlug, ...assist },
+  sign_up: { method, landing_path: publicPathname, landing_slug: landingSlug, ...assist },
   login: { method },
   landing_cta_click: {
     ...landing,
@@ -240,7 +246,7 @@ const events: Record<GA4EventName, Record<string, Validator>> = {
   select_item: {},
   add_to_cart: commerce,
   remove_from_cart: commerce,
-  begin_checkout: { ...commerce, ...assist },
+  begin_checkout: { ...commerce, ...assist, transaction_id: transaction },
   purchase: {
     ...commerce,
     ...assist,
@@ -249,7 +255,13 @@ const events: Record<GA4EventName, Record<string, Validator>> = {
     shipping: nonnegative,
     customer_type: oneOf('new', 'returning'),
   },
-  refund: { ...commerce, ...assist, transaction_id: transaction },
+  refund: {
+    ...commerce,
+    ...assist,
+    transaction_id: transaction,
+    tax: nonnegative,
+    shipping: nonnegative,
+  },
   share: { ...share, method: isStoryShareMethod },
   story_share_open: share,
   story_share_qualified_open: {
@@ -343,17 +355,39 @@ export function sanitizeAnalyticsEventParams(
     safe.items = params.items.slice(0, 50).flatMap((item: unknown) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const valid = pickValidated(item as Record<string, unknown>, commerceItem);
-      if (!valid.item_id) return [];
-      // GA only needs one of item_id and item_name. Use a fixed label for reports.
-      return [{ ...valid, item_name: 'Credits package' }];
+      const { item_id: id } = valid;
+      if (!id) return [];
+      const directName = isDirectEcommerceItemId(id) ? DIRECT_ECOMMERCE_ITEMS[id] : undefined;
+      return [
+        {
+          ...valid,
+          item_category: directName ? 'Services' : 'Credits',
+          item_name: directName ?? 'Credits package',
+        },
+      ];
     });
   }
   if ((eventName === 'sign_up' || eventName === 'login') && !safe.method) return null;
   if (
+    eventName === 'page_view' ||
+    eventName === 'sign_up' ||
+    eventName === 'begin_checkout' ||
+    eventName === 'purchase' ||
+    eventName === 'refund'
+  ) {
+    const campaign = safeAcquisition({
+      utm_source: typeof params.campaign_source === 'string' ? params.campaign_source : undefined,
+      utm_medium: typeof params.campaign_medium === 'string' ? params.campaign_medium : undefined,
+      utm_campaign: typeof params.campaign_name === 'string' ? params.campaign_name : undefined,
+    });
+    Object.assign(safe, campaign);
+  }
+  if (
     (eventName === 'begin_checkout' || eventName === 'purchase') &&
-    (!safe.currency || safe.value === undefined || !Array.isArray(safe.items) || !safe.items.length)
+    (!safe.currency || !Array.isArray(safe.items) || !safe.items.length)
   )
     return null;
+  if (eventName === 'purchase' && (safe.value === undefined || safe.tax === undefined)) return null;
   if ((eventName === 'purchase' || eventName === 'refund') && !safe.transaction_id) return null;
   if (
     (eventName === 'story_share_open' || eventName === 'story_share_qualified_open') &&

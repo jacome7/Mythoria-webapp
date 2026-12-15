@@ -1,264 +1,160 @@
-const getCurrentAuthorMock = jest.fn();
-const selectWhereMock = jest.fn();
-const updateWhereMock = jest.fn();
-const updateSetMock = jest.fn();
-const insertValuesMock = jest.fn();
-const transactionMock = jest.fn();
-const currentUserMock = jest.fn();
-const conflictMock = jest.fn();
-const signUpReturningMock = jest.fn();
-const pendingSignUpMock = jest.fn();
-const pendingSignUpWhereMock = jest.fn();
-const now = new Date('2026-09-05T12:00:00Z');
-const creation = new Date('2026-09-05T11:00:00Z');
+import { NextRequest } from 'next/server';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { analyticsAttributions } from '@/db/schema';
+import { POST } from './route';
+
+const mockGetAuthor = jest.fn();
+const mockCurrentUser = jest.fn();
+const mockConsume = jest.fn();
+const mockWhere = jest.fn();
+const mockUpdate = jest.fn();
+const mockSet = jest.fn();
+const mockReturning = jest.fn();
+const reference = '00000000-0000-4000-8000-000000000001';
+const otherDevice = '00000000-0000-4000-8000-000000000002';
+const secret = 'a'.repeat(43);
+const creation = new Date(Date.now() - 3_000);
 const consent =
   'mythoria_consent=' +
-  encodeURIComponent(JSON.stringify({ state: { analytics_storage: 'granted' } }));
+  encodeURIComponent(
+    JSON.stringify({
+      state: { analytics_storage: 'granted' },
+    }),
+  );
 
-jest.mock('@clerk/nextjs/server', () => ({ currentUser: () => currentUserMock() }));
-
+jest.mock('@clerk/nextjs/server', () => ({ currentUser: () => mockCurrentUser() }));
+jest.mock('@/lib/auth', () => ({ getCurrentAuthor: () => mockGetAuthor() }));
 jest.mock('@/lib/growth/measurement-server', () => ({
   linkGrowthRecipient: jest.fn(async () => undefined),
 }));
-
-jest.mock('@/lib/auth', () => ({ getCurrentAuthor: () => getCurrentAuthorMock() }));
+jest.mock('@/lib/analytics/signup-handoff', () => ({
+  signupHandoffCookie: (value: string) => `mythoria_signup_${value}`,
+  consumeSignupHandoff: (value: unknown) => mockConsume(value),
+}));
 jest.mock('@/db', () => ({
   db: {
-    select: () => ({
-      from: () => ({
-        where: (...args: unknown[]) => selectWhereMock(...args),
-      }),
-    }),
-    transaction: (...args: unknown[]) => transactionMock(...args),
+    update: (table: unknown) => {
+      mockUpdate(table);
+      return {
+        set: (values: unknown) => {
+          mockSet(values);
+          return {
+            where: (condition: unknown) => {
+              mockWhere(condition);
+              return { returning: () => mockReturning() };
+            },
+          };
+        },
+      };
+    },
   },
 }));
 
-import { NextRequest } from 'next/server';
-import { POST } from './route';
-import { PgDialect } from 'drizzle-orm/pg-core';
-import { signUpOutboxEntry } from '@/lib/analytics/signup';
+function request({ signup = false, bound = false, receipt = reference, granted = true } = {}) {
+  const binding = bound ? `; mythoria_signup_${reference}=${secret}` : '';
+  return new NextRequest('https://mythoria.pt/api/analytics/attribution/link', {
+    method: 'POST',
+    headers: {
+      cookie: `${granted ? consent + '; ' : ''}mythoria_attribution=${receipt}${binding}`,
+      'content-type': 'application/json',
+    },
+    body: signup ? JSON.stringify({ signupReference: reference }) : undefined,
+  });
+}
 
 describe('POST /api/analytics/attribution/link', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    signUpReturningMock.mockResolvedValue([{ outboxId: 'outbox-1' }]);
-    pendingSignUpMock.mockResolvedValue([]);
-    jest
-      .useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
-      .setSystemTime(now);
-    currentUserMock.mockResolvedValue({ id: 'clerk-1', createdAt: creation.getTime() });
-    getCurrentAuthorMock.mockResolvedValue({
-      authorId: 'author-1',
-      clerkUserId: 'clerk-1',
-    });
-    selectWhereMock.mockResolvedValue([
-      {
-        attributionId: '11111111-1111-4111-8111-111111111111',
-        createdAt: new Date('2026-09-05T10:59:00Z'),
-        expiresAt: new Date('2026-09-06T10:59:00Z'),
-        clientId: '123.456',
-        sessionId: 1712345678,
-        consent: {
-          analyticsStorage: 'granted',
-          adUserData: 'denied',
-          adPersonalization: 'denied',
-        },
-        landingSlug: 'homepage',
-        primaryIntent: 'romance',
-      },
-    ]);
-    transactionMock.mockImplementation(async (callback) =>
-      callback({
-        select: () => ({
-          from: () => ({
-            where: (...args: unknown[]) => {
-              pendingSignUpWhereMock(...args);
-              return { limit: pendingSignUpMock };
-            },
-          }),
-        }),
-        insert: () => ({
-          values: (...args: unknown[]) => {
-            insertValuesMock(...args);
-            return {
-              onConflictDoUpdate: (...args: unknown[]) => {
-                conflictMock(...args);
-                return { returning: signUpReturningMock };
-              },
-            };
-          },
-        }),
-        update: () => ({
-          set: (...args: unknown[]) => {
-            updateSetMock(...args);
-            return {
-              where: (...args: unknown[]) => {
-                updateWhereMock(...args);
-                return {
-                  returning: jest
-                    .fn()
-                    .mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111' }]),
-                };
-              },
-            };
-          },
-        }),
-      }),
-    );
-    updateWhereMock.mockResolvedValue(undefined);
+    mockGetAuthor.mockResolvedValue({ authorId: 'author-1', clerkUserId: 'clerk-1' });
+    mockCurrentUser.mockResolvedValue({ id: 'clerk-1', createdAt: creation.getTime() });
+    mockReturning.mockResolvedValue([{ id: reference }]);
+    mockConsume.mockResolvedValue('linked');
   });
 
-  afterEach(() => jest.useRealTimers());
-
-  it('handles author lookup failures without logging database parameters', async () => {
-    getCurrentAuthorMock.mockRejectedValueOnce(new Error('Failed SQL with private@example.test'));
-    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const response = await POST(
-        new NextRequest('http://localhost/api/analytics/attribution/link', {
-          headers: { cookie: consent },
-        }),
-      );
-
-      expect(response.status).toBe(500);
-      await expect(response.json()).resolves.toEqual({ error: 'Attribution link failed' });
-      expect(log.mock.calls).toEqual([['[AnalyticsAttributionLink]', { outcome: 'link_failed' }]]);
-      expect(selectWhereMock).not.toHaveBeenCalled();
-    } finally {
-      log.mockRestore();
-    }
-  });
-
-  it('links the current author without deleting the 24-hour attribution cookie', async () => {
-    const request = new NextRequest('https://mythoria.pt/api/analytics/attribution/link', {
-      method: 'POST',
-      headers: {
-        cookie: `${consent}; mythoria_attribution=11111111-1111-4111-8111-111111111111`,
-      },
-    });
-    const response = await POST(request);
-
-    expect(response.status).toBe(200);
+  it('binds only the current browser receipt when the same account signs in on two devices', async () => {
+    const response = await POST(request());
     await expect(response.json()).resolves.toEqual({ linked: true });
-    expect(updateWhereMock).toHaveBeenCalledTimes(3);
-    expect(insertValuesMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        occurredAt: creation,
-        authorId: 'author-1',
-        clientId: '123.456',
-        params: expect.objectContaining({
-          landing_slug: 'homepage',
-          primary_intent: 'romance',
-        }),
-      }),
-    );
+    await expect((await POST(request({ receipt: otherDevice }))).json()).resolves.toEqual({
+      linked: true,
+    });
+    expect(mockConsume).not.toHaveBeenCalled();
+    expect(mockUpdate.mock.calls).toEqual([[analyticsAttributions], [analyticsAttributions]]);
+    expect(mockSet.mock.calls).toEqual([
+      [{ authorId: 'author-1', linkedAt: expect.any(Date) }],
+      [{ authorId: 'author-1', linkedAt: expect.any(Date) }],
+    ]);
+    const dialect = new PgDialect();
+    expect(dialect.sqlToQuery(mockWhere.mock.calls[0][0]).params).toContain(reference);
+    expect(dialect.sqlToQuery(mockWhere.mock.calls[1][0]).params).toContain(otherDevice);
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
-  const request = () =>
-    new NextRequest('https://mythoria.pt/api/analytics/attribution/link', {
-      method: 'POST',
-      headers: { cookie: `${consent}; mythoria_attribution=11111111-1111-4111-8111-111111111111` },
+  it('ignores a receipt without current consent and binds only the receipt on a later grant', async () => {
+    await expect((await POST(request({ granted: false }))).json()).resolves.toEqual({
+      linked: false,
     });
-
-  it.each([
-    undefined,
-    NaN,
-    now.getTime() + 1,
-    now.getTime() - 24 * 60 * 60 * 1000,
-    new Date('2025-01-01').getTime(),
-  ])(
-    'links acquisition but never creates a signup for invalid/old creation %p',
-    async (createdAt) => {
-      currentUserMock.mockResolvedValue({ id: 'clerk-1', createdAt });
-      expect((await POST(request())).status).toBe(200);
-      expect(insertValuesMock).not.toHaveBeenCalled();
-      // General enrichment cannot bypass the stricter sign_up recovery path.
-      const query = new PgDialect().sqlToQuery(updateWhereMock.mock.calls[1][0]);
-      expect(query.sql).toContain('"event_name" <>');
-      expect(query.params).toContain('sign_up');
-    },
-  );
-
-  it('does not trust a mismatched Clerk identity', async () => {
-    currentUserMock.mockResolvedValue({ id: 'different-user', createdAt: creation.getTime() });
-    await POST(request());
-    expect(insertValuesMock).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    await expect((await POST(request({ receipt: otherDevice }))).json()).resolves.toEqual({
+      linked: true,
+    });
+    expect(mockUpdate.mock.calls).toEqual([[analyticsAttributions]]);
+    expect(mockSet).toHaveBeenCalledWith({ authorId: 'author-1', linkedAt: expect.any(Date) });
+    expect(new PgDialect().sqlToQuery(mockWhere.mock.calls[0][0]).params).not.toContain(reference);
   });
 
-  it('keeps database guards atomic when a webhook, repeated link or delivery races the upsert', async () => {
-    await POST(request());
-    await POST(request());
-    expect(
-      insertValuesMock.mock.calls.every(
-        ([entry]) =>
-          entry.dedupeKey === signUpOutboxEntry('clerk-1', creation).dedupeKey &&
-          entry.occurredAt.getTime() === creation.getTime(),
-      ),
-    ).toBe(true);
-    expect(insertValuesMock.mock.calls[0][0]).not.toHaveProperty('userId');
-    const { setWhere, set } = conflictMock.mock.calls[0][0];
-    const query = new PgDialect().sqlToQuery(setWhere);
-    for (const column of ['delivered_at', 'claim_token', 'claimed_at'])
-      expect(query.sql).toContain(`"${column}" is null`);
-    for (const column of ['occurred_at', 'attribution_id', 'client_id', 'session_id'])
-      expect(query.sql).toContain(`"${column}" =`);
-    expect(query.params).toContain(creation.toISOString());
-    expect(query.params).toContain('Analytics storage was not granted');
-    expect(set).not.toHaveProperty('occurredAt');
-    expect(set).not.toHaveProperty('deliveredAt');
-    expect(set).not.toHaveProperty('claimToken');
-    expect(set).not.toHaveProperty('claimedAt');
-    expect(set.skippedAt).toBeNull();
-    const genericQuery = new PgDialect().sqlToQuery(updateWhereMock.mock.calls[1][0]);
-    expect(genericQuery.sql).toContain('"claimed_at" is null');
-    expect(genericQuery.sql).toContain('"claim_token" is null');
+  it('declines receipts that are no longer available at the time of the atomic update', async () => {
+    mockReturning.mockResolvedValue([]);
+    await expect((await POST(request())).json()).resolves.toEqual({ linked: false });
+    expect(mockUpdate.mock.calls).toEqual([[analyticsAttributions]]);
+    const query = new PgDialect().sqlToQuery(mockWhere.mock.calls[0][0]);
+    expect(query.sql).toContain('"expires_at" >');
+    expect(query.sql).toContain('"revoked_at" is null');
   });
 
-  it('does not replay signup after consent is granted later in the same session', async () => {
-    const [attribution] = await selectWhereMock();
-    const consentAt = new Date('2026-09-05T11:02:00Z');
-    selectWhereMock.mockResolvedValue([
-      {
-        ...attribution,
-        createdAt: consentAt,
-        latestAttributionAt: consentAt,
-        sessionId: new Date('2026-09-05T10:59:00Z').getTime() / 1000,
-      },
-    ]);
-    await POST(request());
-    expect(insertValuesMock).not.toHaveBeenCalled();
-    expect(conflictMock).not.toHaveBeenCalled();
+  it('requires the matching HttpOnly binding to consume a signup reference', async () => {
+    const response = await POST(request({ signup: true }));
+    await expect(response.json()).resolves.toEqual({
+      linked: false,
+      reason: 'signup_handoff_missing',
+    });
+    expect(mockConsume).not.toHaveBeenCalled();
   });
 
-  it('preserves account linking without associating a later campaign to the signup', async () => {
-    const [attribution] = await selectWhereMock();
-    selectWhereMock.mockResolvedValue([
-      { ...attribution, latestAttributionAt: new Date('2026-09-05T11:02:00Z') },
-    ]);
-    expect((await POST(request())).status).toBe(200);
-    expect(updateSetMock).toHaveBeenCalledWith(expect.objectContaining({ authorId: 'author-1' }));
-    expect(insertValuesMock).not.toHaveBeenCalled();
+  it('passes verified Clerk account creation and the original handoff to the atomic consumer', async () => {
+    const response = await POST(request({ signup: true, bound: true }));
+    await expect(response.json()).resolves.toEqual({ linked: true });
+    expect(mockConsume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference,
+        secret,
+        authorId: 'author-1',
+        clerkUserId: 'clerk-1',
+        occurredAt: creation,
+      }),
+    );
+    expect(response.cookies.get(`mythoria_signup_${reference}`)?.maxAge).toBe(0);
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
-  it('reports a claimed signup as pending, then completes recovery after the worker releases it', async () => {
-    signUpReturningMock.mockResolvedValueOnce([]);
-    pendingSignUpMock.mockResolvedValueOnce([{ outboxId: 'outbox-1' }]);
-    const first = await POST(request());
-    await expect(first.json()).resolves.toEqual({ linked: true, signUpPending: true });
-    const second = await POST(request());
-    await expect(second.json()).resolves.toEqual({ linked: true });
-    expect(pendingSignUpMock).toHaveBeenCalledTimes(1);
-    const pendingQuery = new PgDialect().sqlToQuery(pendingSignUpWhereMock.mock.calls[0][0]);
-    expect(pendingQuery.params).toContain(signUpOutboxEntry('clerk-1', creation).dedupeKey);
-    expect(conflictMock.mock.calls[1][0].set.skippedAt).toBeNull();
-    expect(conflictMock.mock.calls[1][0].set).not.toHaveProperty('claimToken');
-    expect(insertValuesMock.mock.calls[1][0].occurredAt).toEqual(creation);
+  it('does not use account creation from a different Clerk identity', async () => {
+    mockCurrentUser.mockResolvedValue({ id: 'other-user', createdAt: creation.getTime() });
+    mockConsume.mockResolvedValue('signup_handoff_invalid');
+    const response = await POST(request({ signup: true, bound: true }));
+    await expect(response.json()).resolves.toEqual({
+      linked: false,
+      reason: 'signup_handoff_invalid',
+    });
+    expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ occurredAt: undefined }));
   });
 
-  it('does not request retries for a delivered or otherwise ineligible existing signup', async () => {
-    signUpReturningMock.mockResolvedValueOnce([]);
-    pendingSignUpMock.mockResolvedValueOnce([]);
-    await expect((await POST(request())).json()).resolves.toEqual({ linked: true });
+  it('logs a bounded failure if the author lookup throws', async () => {
+    mockGetAuthor.mockRejectedValue(new Error('private@example.test'));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await POST(request())).status).toBe(500);
+      expect(log.mock.calls).toEqual([['[AnalyticsAttributionLink]', { outcome: 'link_failed' }]]);
+    } finally {
+      log.mockRestore();
+    }
   });
 });

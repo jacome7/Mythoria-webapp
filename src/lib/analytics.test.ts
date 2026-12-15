@@ -2,7 +2,6 @@ import {
   clearGoogleAnalyticsContextCache,
   getGoogleAnalyticsContext,
   trackAuth,
-  trackCommerce,
   trackEvent,
   trackStoryCreation,
 } from './analytics';
@@ -105,25 +104,13 @@ describe('canonical analytics event propagation', () => {
     );
   });
 
-  it('emits one standard begin_checkout event', () => {
+  it('leaves payment conversions to the server even when the browser has consent', () => {
     const gtag = jest.fn();
     window.gtag = gtag;
-    trackCommerce.checkoutStarted(checkout);
-    expect(gtag).toHaveBeenCalledTimes(1);
-    expect(gtag).toHaveBeenCalledWith(
-      'event',
-      'begin_checkout',
-      expect.objectContaining({
-        currency: 'EUR',
-        value: 38,
-        items: [
-          expect.objectContaining({
-            item_id: 'credit_package_starter',
-            item_name: 'Credits package',
-          }),
-        ],
-      }),
-    );
+    expect(trackEvent('begin_checkout', { ...checkout })).toBe(false);
+    expect(trackEvent('purchase', { ...checkout })).toBe(false);
+    expect(trackEvent('refund', { ...checkout })).toBe(false);
+    expect(gtag).not.toHaveBeenCalled();
   });
 
   it('uses unified story step events with step_number', () => {

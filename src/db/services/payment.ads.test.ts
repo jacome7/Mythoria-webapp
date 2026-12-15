@@ -53,7 +53,7 @@ jest.mock('@/lib/openai-ads/outbox', () => ({
 }));
 jest.mock('stripe', () => ({ __esModule: true, default: jest.fn(() => mockStripe) }));
 
-import { paymentOrders } from '../schema';
+import { analyticsOutbox, paymentEvents, paymentOrders } from '../schema';
 import { buildCreditOrderConversionInput, paymentService } from './payment';
 import type { PaymentOrder } from '../schema';
 
@@ -65,6 +65,19 @@ const adContext = {
   userAgent: 'Mozilla/5.0',
   sourceUrl: 'https://mythoria.pt/en-US/buy-credits',
   capturedAt: '2026-11-16T10:00:00.000Z',
+};
+const placedAt = new Date('2026-11-16T10:00:00.000Z');
+const analytics = {
+  client_id: '123.456',
+  session_id: 123,
+  attribution_id: 'receipt-1',
+  analytics_storage: 'granted' as const,
+  ad_user_data: 'granted' as const,
+  ad_personalization: 'granted' as const,
+  engagement_time_msec: 500,
+  consent_version: 3,
+  consent_granted_at: placedAt.toISOString(),
+  captured_at: placedAt.toISOString(),
 };
 
 const starterBreakdown = {
@@ -89,10 +102,13 @@ function order(overrides: Record<string, unknown> = {}): PaymentOrder {
     amount: 999,
     currency: 'eur',
     status: 'pending',
+    createdAt: placedAt,
+    completedAt: new Date('2026-11-16T10:03:00.000Z'),
     creditBundle: { credits: 100, price: 9.99 },
     metadata: {
       orderTotals: starterBreakdown,
       stripe: { amountTotal: 1049 },
+      analytics,
       ads: adContext,
     },
     ...overrides,
@@ -163,15 +179,12 @@ describe('paymentService.completeOrder OpenAI Ads conversion', () => {
     });
   });
 
-  it('sends a null context for orders without stored ads metadata', async () => {
+  it('does not enqueue advertising without the original receipt and ad consent', async () => {
     completionTx(order({ status: 'completed', metadata: { stripe: { amountTotal: 500 } } }));
 
     await paymentService.completeOrder(order(), { source: 'stripe' });
 
-    expect(mockEnqueueAdConversion).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ adContext: null }),
-    );
+    expect(mockEnqueueAdConversion).not.toHaveBeenCalled();
   });
 
   it('still completes the order when the stored metadata cannot be turned into a conversion', async () => {
@@ -213,17 +226,29 @@ describe('paymentService.createStripeCheckoutSession ad context', () => {
     delete process.env.STRIPE_SECRET_KEY;
   });
 
-  it('stores the sanitized ad context as metadata.ads on the new order', async () => {
+  it('stores checkout evidence at reservation and enqueues once when a Stripe session is attached', async () => {
     const inserted: unknown[] = [];
+    const checkoutFacts: unknown[] = [];
+    const measured: unknown[] = [];
     const created = { ...order(), createdAt: new Date(), providerOrderId: null };
+    const attached = { ...created, providerOrderId: 'cs_1' };
     const tx = {
-      select: jest.fn(() => mockChain([])),
+      select: jest
+        .fn()
+        .mockReturnValueOnce(mockChain([]))
+        .mockReturnValueOnce(mockChain([created]))
+        .mockReturnValueOnce(mockChain([attached])),
+      update: jest.fn(() => mockChain([attached])),
       insert: jest.fn((table: unknown) =>
         mockChain(table === paymentOrders ? [created] : [], (values) => {
           if (table === paymentOrders) inserted.push(values);
+          if (table === paymentEvents) checkoutFacts.push(values);
+          if (table === analyticsOutbox) measured.push(values);
         }),
       ),
+      transaction: jest.fn(),
     };
+    tx.transaction.mockImplementation(async (callback) => callback(tx));
     mockTransaction.mockImplementation(async (callback) => callback(tx));
     jest.spyOn(paymentService, 'calculateOrderTotal').mockResolvedValue(starterBreakdown);
     jest.spyOn(paymentService, 'findOrCreateStripeCustomer').mockResolvedValue('cus_1');
@@ -232,22 +257,34 @@ describe('paymentService.createStripeCheckoutSession ad context', () => {
       url: 'https://checkout.stripe.test/cs_1',
       payment_status: 'unpaid',
     });
+    mockStripe.checkout.sessions.retrieve.mockResolvedValue({ id: 'cs_1' });
 
-    await paymentService.createStripeCheckoutSession({
+    const input = {
       userId: 'author-1',
       email: 'a@example.com',
       displayName: 'A',
       creditPackages: [{ packageId: 1, quantity: 1 }],
       successUrl: 'https://mythoria.pt/ok',
       cancelUrl: 'https://mythoria.pt/cancel',
-      adContext: { ...adContext, adConsent: 'denied' },
-    });
+      analyticsSnapshot: analytics,
+      adContext,
+      idempotencyKey: 'checkout-id',
+    };
+    await paymentService.createStripeCheckoutSession(input);
+    const expectedHash = (inserted[0] as { checkoutRequestHash: string }).checkoutRequestHash;
+    attached.checkoutRequestHash = expectedHash;
+    await paymentService.createStripeCheckoutSession({ ...input, analyticsSnapshot: undefined });
 
     expect(inserted).toHaveLength(1);
-    expect((inserted[0] as { metadata: { ads?: unknown } }).metadata.ads).toEqual({
-      adConsent: 'denied',
-      sourceUrl: adContext.sourceUrl,
-      capturedAt: adContext.capturedAt,
-    });
+    expect(inserted[0]).toMatchObject({ metadata: { analytics, ads: adContext } });
+    expect(
+      checkoutFacts.filter(
+        (event) => (event as { eventType: string }).eventType === 'payment_initiated',
+      ),
+    ).toHaveLength(1);
+    expect(measured).toEqual([
+      expect.objectContaining({ dedupeKey: 'begin_checkout:order-1', sessionId: 123 }),
+    ]);
+    expect(mockEnqueueAdConversion).toHaveBeenCalledTimes(1);
   });
 });

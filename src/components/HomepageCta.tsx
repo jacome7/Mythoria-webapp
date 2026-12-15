@@ -1,7 +1,7 @@
 'use client';
 
 import ThemedArtwork from '@/components/ThemedArtwork';
-import Link from 'next/link';
+import RegistrationLink from '@/components/RegistrationLink';
 import { useLocale, useTranslations } from 'next-intl';
 import styles from './HomepageCta.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
@@ -56,9 +56,9 @@ export default function HomepageCta() {
           <p className="mx-auto mt-4 max-w-3xl text-base leading-relaxed text-base-content/80 sm:text-lg">
             {t('subtitle')}
           </p>
-          <Link href={`/${locale}/sign-up`} className={styles.ctaButton}>
+          <RegistrationLink href={`/${locale}/sign-up`} className={styles.ctaButton}>
             {t('button')}
-          </Link>
+          </RegistrationLink>
         </div>
       </div>
     </section>

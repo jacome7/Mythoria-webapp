@@ -385,6 +385,9 @@ export async function reserveDirectOrder(
               email: checkout.email,
               locale: checkout.locale,
               taxCode,
+              ...(quote.product === 'print' && options && 'delivery' in options
+                ? { delivery: options.delivery }
+                : {}),
             },
           },
           expiresAt,

@@ -1,13 +1,18 @@
 import type { NextRequest } from 'next/server';
 import { and, count, eq } from 'drizzle-orm';
-import { analyticsOutbox, paymentOrders } from '@/db/schema';
+import { paymentOrders } from '@/db/schema';
 import { referralOutbox } from '@/db/schema/referrals';
 import {
   accrueOrderCommission,
   referralLock,
   type ReferralTransaction,
 } from '@/db/services/referrals';
-import { buildPurchaseAnalyticsOutboxEntry } from '@/db/services/payment';
+import {
+  buildDirectOrderConversionInput,
+  buildPurchaseAnalyticsOutboxEntry,
+  enqueuePaymentAnalytics,
+  snapshotOrderAnalytics,
+} from '@/db/services/payment';
 import { resolveServerAnalyticsContext } from '@/lib/analytics/server-context';
 import { linkReferralFromRequest } from '@/lib/referrals/http';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
@@ -25,35 +30,24 @@ export async function prepareDirectCheckout(
   browserContext?: unknown,
 ) {
   await linkReferralFromRequest(request, authorId);
-  const { context, consent, attributionId } = await resolveServerAnalyticsContext({
+  const resolved = await resolveServerAnalyticsContext({
     browserContext,
     requireMatchingSession: true,
     attributionId: request.cookies.get('mythoria_attribution')?.value,
     storedConsentValue: request.cookies.get('mythoria_consent')?.value,
     authorId,
-  });
-  const ads = await resolveAdContextSafely({
-    headers: request.headers,
-    cookies: request.cookies,
-    authorId,
-  });
+  }).catch(() => undefined);
+  const analytics = resolved && snapshotOrderAnalytics(resolved);
+  if (!analytics) {
+    return { analytics_suppression: resolved?.consent ? 'session_unavailable' : 'consent_missing' };
+  }
+  const ads =
+    analytics.ad_user_data === 'granted'
+      ? await resolveAdContextSafely({ headers: request.headers, cookies: request.cookies })
+      : undefined;
   return {
     ...(ads && { ads }),
-    ...(context &&
-      consent?.analyticsStorage === 'granted' && {
-        analytics: {
-          client_id: context.clientId,
-          session_id: context.sessionId,
-          analytics_storage: consent.analyticsStorage,
-          ad_user_data: consent.adUserData,
-          ad_personalization: consent.adPersonalization,
-          primary_intent: context.primaryIntent,
-          attribution_id: attributionId,
-          page_location: context.pageLocation,
-          page_referrer: context.pageReferrer,
-          engagement_time_msec: context.engagementTimeMsec,
-        },
-      }),
+    analytics,
   };
 }
 
@@ -117,22 +111,19 @@ export async function recordDirectPurchase(
     order,
     totals.value <= 1 ? 'new' : 'returning',
   );
-  if (analytics) await tx.insert(analyticsOutbox).values(analytics).onConflictDoNothing();
-  await tx
-    .transaction(async (nested) =>
-      enqueueAdConversion(nested, {
-        conversion: conversions.orderCreated({
-          orderId,
-          amountCents: paidCents,
-          currency: 'EUR',
-          packageKey: 'direct_' + product,
-          packageName: product,
-          credits: 0,
-        }),
-        authorId,
-        adContext: sanitizeAdContext((order.metadata as { ads?: unknown })?.ads) ?? null,
-        occurredAt: order.completedAt ?? new Date(),
-      }),
-    )
-    .catch(() => console.warn('Direct purchase measurement unavailable'));
+  await enqueuePaymentAnalytics(tx, analytics);
+  const adContext = sanitizeAdContext((order.metadata as { ads?: unknown })?.ads);
+  const conversion = buildDirectOrderConversionInput(order);
+  if (
+    analytics?.consent?.adUserData === 'granted' &&
+    adContext?.adConsent === 'granted' &&
+    conversion
+  ) {
+    await enqueueAdConversion(tx, {
+      conversion: conversions.orderCreated(conversion),
+      authorId,
+      adContext,
+      occurredAt: order.completedAt ?? undefined,
+    });
+  }
 }

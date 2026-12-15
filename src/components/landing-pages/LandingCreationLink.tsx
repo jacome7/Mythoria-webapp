@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
+import RegistrationLink from '@/components/RegistrationLink';
 import { useAuth } from '@clerk/nextjs';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
@@ -46,8 +47,9 @@ function ResolvedCreationLink({ href, onlyOnLanding, ...props }: Props) {
     landingIntent,
   );
   const locale = href.split('/')[1];
+  const Entry = isSignedIn ? Link : RegistrationLink;
   return (
-    <Link
+    <Entry
       {...props}
       prefetch={false}
       {...(onlyOnLanding

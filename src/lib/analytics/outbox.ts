@@ -161,7 +161,7 @@ export async function deliverAnalytics(): Promise<{
           skippedAt: new Date(),
           claimToken: null,
           claimedAt: null,
-          suppressionReason: 'consent_missing',
+          suppressionReason: claimed.suppressionReason ?? 'consent_missing',
           lastError: 'Analytics storage was not granted',
         })
         .where(claimWhere);
@@ -170,9 +170,45 @@ export async function deliverAnalytics(): Promise<{
       continue;
     }
 
+    // Provider callbacks may be reordered. Never send a refund without its original purchase.
+    if (claimed.eventName === 'refund') {
+      const [purchase] = await db
+        .select()
+        .from(analyticsOutbox)
+        .where(
+          and(
+            eq(analyticsOutbox.dedupeKey, 'purchase:' + String(claimed.params.transaction_id)),
+            eq(
+              analyticsOutbox.authorId,
+              claimed.authorId ?? '00000000-0000-0000-0000-000000000000',
+            ),
+          ),
+        )
+        .limit(1);
+      if (!purchase?.deliveredAt) {
+        const terminal =
+          !!purchase?.skippedAt ||
+          Date.now() - claimed.occurredAt.getTime() >= ATTRIBUTION_GRACE_MS;
+        await db
+          .update(analyticsOutbox)
+          .set({
+            claimToken: null,
+            claimedAt: null,
+            ...(terminal
+              ? { skippedAt: new Date(), suppressionReason: 'purchase_unavailable' }
+              : { availableAt: new Date(Date.now() + ATTRIBUTION_RETRY_MS) }),
+          })
+          .where(claimWhere);
+        if (terminal) skipped++;
+        else deferred++;
+        continue;
+      }
+    }
+    const commerce = ['begin_checkout', 'purchase', 'refund'].includes(claimed.eventName);
+    const frozen = commerce || claimed.eventName === 'sign_up';
     let effectiveEntry = claimed;
     let effectiveAttribution: typeof analyticsAttributions.$inferSelect | undefined;
-    if (effectiveEntry.authorId && effectiveEntry.attributionId) {
+    if (!frozen && effectiveEntry.authorId && effectiveEntry.attributionId) {
       const eventTimeConditions = [
         isNull(analyticsAttributions.revokedAt),
         lte(analyticsAttributions.createdAt, effectiveEntry.occurredAt),
@@ -253,7 +289,12 @@ export async function deliverAnalytics(): Promise<{
       }
     }
 
-    if (!effectiveAttribution && effectiveEntry.attributionId && effectiveEntry.authorId) {
+    if (
+      !frozen &&
+      !effectiveAttribution &&
+      effectiveEntry.attributionId &&
+      effectiveEntry.authorId
+    ) {
       const [storyShareAttribution] = await db
         .select()
         .from(analyticsAttributions)
@@ -297,7 +338,7 @@ export async function deliverAnalytics(): Promise<{
           ATTRIBUTION_GRACE_MS,
       );
       const graceExpired = Date.now() >= attributionDeadline.getTime();
-      if (!graceExpired && effectiveEntry.authorId) {
+      if (!frozen && !graceExpired && effectiveEntry.authorId) {
         const availableAt = new Date(
           Math.min(Date.now() + ATTRIBUTION_RETRY_MS, attributionDeadline.getTime()),
         );
@@ -386,10 +427,28 @@ export async function deliverAnalytics(): Promise<{
               lte(analyticsAttributions.createdAt, event.occurredAt),
               gt(analyticsAttributions.expiresAt, new Date()),
               gt(analyticsAttributions.expiresAt, event.occurredAt),
-              or(
-                isNull(analyticsAttributions.latestAttributionAt),
-                lte(analyticsAttributions.latestAttributionAt, event.occurredAt),
-              ),
+              claimed.eventName === 'sign_up'
+                ? sql`exists(select 1 from analytics_signup_handoffs h where h.author_id=${effectiveEntry.authorId} and h.attribution_id=${attributionId} and h.consumed_at is not null and h.client_id=${event.clientId} and h.session_id=${event.sessionId} and h.occurred_at<=${event.occurredAt.toISOString()}::timestamptz)`
+                : undefined,
+              commerce
+                ? sql`exists(select 1 from payment_orders p where p.order_id::text=${event.eventName === 'begin_checkout' ? claimed.dedupeKey.slice('begin_checkout:'.length) : String(event.params.transaction_id ?? '')}
+              and p.author_id=${effectiveEntry.authorId}
+              and p.metadata#>>'{analytics,attribution_id}'=${attributionId}
+              and p.metadata#>>'{analytics,client_id}'=${event.clientId}
+              and p.metadata#>>'{analytics,session_id}'=${String(event.sessionId)}
+              and p.metadata#>>'{analytics,consent_version}'=${analyticsAttributions.consentVersion}::text
+              and (p.metadata#>>'{analytics,consent_granted_at}')::timestamptz=${analyticsAttributions.consentChoiceAt}
+              and p.metadata#>>'{analytics,analytics_storage}'='granted')`
+                : undefined,
+              frozen
+                ? eq(
+                    analyticsAttributions.authorId,
+                    effectiveEntry.authorId ?? '00000000-0000-0000-0000-000000000000',
+                  )
+                : or(
+                    isNull(analyticsAttributions.latestAttributionAt),
+                    lte(analyticsAttributions.latestAttributionAt, event.occurredAt),
+                  ),
               effectiveEntry.authorId
                 ? or(
                     isNull(analyticsAttributions.authorId),
@@ -401,8 +460,8 @@ export async function deliverAnalytics(): Promise<{
           .for('share');
         if (
           !receipt ||
-          receipt.clientId !== event.clientId ||
-          receipt.sessionId !== event.sessionId ||
+          (!frozen &&
+            (receipt.clientId !== event.clientId || receipt.sessionId !== event.sessionId)) ||
           receipt.consent.analyticsStorage !== 'granted'
         )
           return undefined;
@@ -411,9 +470,11 @@ export async function deliverAnalytics(): Promise<{
           consent: {
             analyticsStorage: 'granted',
             adUserData:
-              receipt.consent.adUserData === 'granted' ? event.consent.adUserData : 'denied',
+              !receipt.advertisingRevokedAt && receipt.consent.adUserData === 'granted'
+                ? event.consent.adUserData
+                : 'denied',
             adPersonalization:
-              receipt.consent.adPersonalization === 'granted'
+              !receipt.advertisingRevokedAt && receipt.consent.adPersonalization === 'granted'
                 ? event.consent.adPersonalization
                 : 'denied',
           },
@@ -465,6 +526,13 @@ export async function deliverAnalytics(): Promise<{
       });
       delivered += 1;
     } else {
+      // A lost collection acknowledgement is not proof the vendor discarded the event.
+      const uncertain =
+        frozen &&
+        validation &&
+        validation !== 'destination_disabled' &&
+        validation.ok &&
+        result.errors.includes('GA4 network request failed');
       const attempts = effectiveEntry.attempts + 1;
       await db
         .update(analyticsOutbox)
@@ -474,11 +542,12 @@ export async function deliverAnalytics(): Promise<{
           claimToken: null,
           claimedAt: null,
           lastError: result.errors.join('; ').slice(0, 2000),
-          ...(attempts >= MAX_DELIVERY_ATTEMPTS
+          ...(uncertain || attempts >= MAX_DELIVERY_ATTEMPTS
             ? {
                 skippedAt: new Date(),
-                suppressionReason:
-                  validation && validation !== 'destination_disabled' && validation.ok
+                suppressionReason: uncertain
+                  ? 'delivery_unknown'
+                  : validation && validation !== 'destination_disabled' && validation.ok
                     ? 'transport_failed'
                     : 'validation_failed',
               }
