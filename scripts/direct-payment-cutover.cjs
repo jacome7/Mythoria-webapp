@@ -20,7 +20,7 @@ SELECT a.author_id, a.clerk_user_id ~* '^mock' AS mock_candidate, a.account_clos
  FROM authors a LEFT JOIN ledger l USING(author_id) LEFT JOIN author_credit_balances b USING(author_id)
  LEFT JOIN edits e USING(author_id) ORDER BY a.author_id`;
 
-function plan(rows, excluded, asOf) {
+function plan(rows, excluded, asOf, heldAudioDigest) {
   const result = [],
     reviewed = new Set(excluded);
   if (reviewed.size !== excluded.length) throw Error('Duplicate exclusions');
@@ -43,14 +43,15 @@ function plan(rows, excluded, asOf) {
     result.push({ author_id: row.author_id, cents, gift, images: row.images, texts: row.texts });
   }
   if (reviewed.size) throw Error('Unmatched exclusions');
-  const digest = createHash('sha256')
-    .update(JSON.stringify([asOf, rows, excluded.slice().sort()]))
-    .digest('hex');
+  const approval = [asOf, rows, excluded.slice().sort()];
+  if (heldAudioDigest) approval.push(heldAudioDigest);
+  const digest = createHash('sha256').update(JSON.stringify(approval)).digest('hex');
   return {
     result,
     summary: {
       asOf,
       digest,
+      ...(heldAudioDigest && { heldAudioDigest }),
       excluded: excluded.length,
       excludedCredits,
       accounts: result.length,
@@ -61,20 +62,66 @@ function plan(rows, excluded, asOf) {
   };
 }
 
-async function assertDrained(db) {
+// Run in a UTC transaction so timestamps embedded in the full rows hash consistently.
+async function getHeldAudioDigest(db, at) {
+  const { rows } = await db.query(
+    `WITH outstanding AS (
+      SELECT * FROM public.product_generation_requests
+      WHERE funding_source='credits' AND status IN ('pending','queued','running')
+    ), held AS (
+      SELECT p.run_id, to_jsonb(p)::text AS request, to_jsonb(l)::text AS debit
+      FROM outstanding p
+      JOIN public.credit_ledger l ON l.idempotency_key='product_generation:' || p.run_id
+      CROSS JOIN (SELECT least($1::timestamptz,now()) - interval '45 days' AS deadline) cutoff
+      WHERE $1::timestamptz IS NOT NULL
+        AND p.action_type='audiobook_generation' AND p.status='running'
+        AND p.queue_reference ~ '^[0-9]+$'
+        AND p.created_at<cutoff.deadline AND p.updated_at<cutoff.deadline AND p.queued_at<cutoff.deadline
+        AND p.terminal_at IS NULL AND p.compensated_at IS NULL
+        AND p.credits_spent=3 AND l.amount=-3 AND l.credit_event_type='audioBookGeneration'
+        AND l.author_id=p.author_id AND l.story_id=p.story_id
+        AND (SELECT count(*) FROM public.credit_ledger WHERE idempotency_key=l.idempotency_key)=1
+        AND NOT EXISTS (
+          SELECT 1 FROM public.credit_ledger r
+          WHERE r.idempotency_key='product_generation_refund:' || p.run_id
+        )
+    )
+    SELECT request, debit FROM held
+    WHERE (SELECT count(*) FROM outstanding)=2 AND (SELECT count(DISTINCT run_id) FROM held)=2
+    ORDER BY run_id`,
+    [at],
+  );
+  if (rows.length !== 2) throw Error('Held audiobook jobs or their legacy debits are ineligible');
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+}
+
+async function assertDrained(db, at, heldAudioDigest) {
   const {
     rows: [result],
-  } = await db.query(`
+  } = await db.query(
+    `
  SELECT
  EXISTS(SELECT 1 FROM print_fulfillments WHERE status='awaiting_ticket' AND credits_spent>0)
- OR EXISTS(SELECT 1 FROM product_generation_requests WHERE funding_source='credits' AND status IN ('pending','queued','running'))
+ OR (NOT $1::boolean AND EXISTS(
+   SELECT 1 FROM product_generation_requests WHERE funding_source='credits' AND status IN ('pending','queued','running')
+ ))
  OR EXISTS(SELECT 1 FROM story_generation_requests WHERE direct_order_id IS NULL AND terminal_at IS NULL AND (
    status IN ('queued','retrying','publishing','published','running','processing','pending')
    OR (status='delivery_failed' AND compensated_at IS NULL)
  ))
- OR (SELECT count(*) FROM pg_trigger WHERE tgname IN ('reject_retired_credit_ledger','reject_retired_credit_balances') AND tgenabled='O')<>2 AS blocked`);
+ OR (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND (
+   (tgrelid='public.credit_ledger'::regclass AND tgname IN (
+     'reject_retired_credit_ledger','reject_retired_credit_ledger_row_update'
+   ))
+   OR (tgrelid='public.author_credit_balances'::regclass AND tgname='reject_retired_credit_balances')
+   OR (tgrelid='public.payment_orders'::regclass AND tgname='reject_retired_credit_checkout')
+ ))<>4 AS blocked`,
+    [Boolean(heldAudioDigest)],
+  );
   if (result.blocked)
-    throw Error('Drain legacy reservations and install both cutover guards first');
+    throw Error('Drain legacy reservations and install all credit cutover guards first');
+  if (heldAudioDigest && (await getHeldAudioDigest(db, at)) !== heldAudioDigest)
+    throw Error('Held audiobook snapshot changed. Review it again before cutover.');
 }
 
 async function apply(db, rows) {
@@ -123,9 +170,16 @@ async function main() {
       digest: { type: 'string' },
       backup: { type: 'string' },
       reviewed: { type: 'boolean' },
+      'review-held-audio': { type: 'boolean' },
+      'held-audio-digest': { type: 'string' },
     },
   });
   const at = new Date(v.at).toISOString();
+  const heldAudioDigest = v['held-audio-digest'];
+  if (v['review-held-audio'] && (v.apply || v.exclude || heldAudioDigest !== undefined))
+    throw Error('Review held audiobook jobs in a separate read-only command');
+  if (heldAudioDigest !== undefined && (!v.exclude || !/^[0-9a-f]{64}$/.test(heldAudioDigest)))
+    throw Error('Pass the reviewed held-audio SHA-256 digest with the exclusion file');
   if (v.apply && (!v.backup?.trim() || !v.reviewed || !v.digest || Date.parse(at) > Date.now()))
     throw Error('Missing backup, cutover, reconciliation or approval digest');
   const env = process.env;
@@ -148,8 +202,16 @@ async function main() {
     await db.query("SET LOCAL TIME ZONE 'UTC'");
     if (v.apply)
       await db.query(
-        'LOCK TABLE authors, credit_ledger, author_credit_balances, ai_edits, story_generation_requests, product_generation_requests,print_fulfillments, stories, direct_wallets, direct_wallet_ledger,direct_entitlements,direct_entitlement_ledger IN SHARE ROW EXCLUSIVE MODE',
+        `LOCK TABLE authors, credit_ledger, author_credit_balances, ai_edits, story_generation_requests,
+          product_generation_requests, print_fulfillments, stories, direct_wallets, direct_wallet_ledger,
+          direct_entitlements, direct_entitlement_ledger, payment_orders, direct_orders, promotion_codes,
+          promotion_code_redemptions, direct_order_refunds, direct_edit_jobs IN SHARE ROW EXCLUSIVE MODE`,
       );
+    if (v['review-held-audio']) {
+      const digest = await getHeldAudioDigest(db, at);
+      console.log(JSON.stringify({ heldAudioCount: 2, heldAudioDigest: digest }));
+      return;
+    }
     const rows = (await db.query(snapshotSql, [at])).rows;
     if (!v.exclude) {
       console.log(
@@ -162,10 +224,10 @@ async function main() {
     }
     const exclusions = JSON.parse(readFileSync(v.exclude, 'utf8'));
     if (!Array.isArray(exclusions)) throw Error('Invalid exclusions');
-    const { summary, result } = plan(rows, exclusions, at);
+    await assertDrained(db, at, heldAudioDigest);
+    const { summary, result } = plan(rows, exclusions, at, heldAudioDigest);
     if (v.apply) {
       if (summary.digest !== v.digest) throw Error('Changed snapshot. Review a new dry run.');
-      await assertDrained(db);
       await apply(db, result);
       await db.query('COMMIT');
     }
@@ -175,7 +237,7 @@ async function main() {
     await db.end();
   }
 }
-module.exports = { plan, apply, snapshotSql, assertDrained };
+module.exports = { plan, apply, snapshotSql, assertDrained, getHeldAudioDigest };
 if (require.main === module)
   main().catch((e) => {
     console.error(e.code || e.message);

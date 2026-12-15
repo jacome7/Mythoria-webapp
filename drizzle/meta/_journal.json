@@ -456,6 +456,13 @@
       "when": 1797340738014,
       "tag": "0064_story_ads_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797345359582,
+      "tag": "0065_retired_credit_story_cleanup",
+      "breakpoints": true
     }
   ]
 }
