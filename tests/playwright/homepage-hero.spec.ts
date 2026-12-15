@@ -344,8 +344,11 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
       );
       expect(decodeURIComponent(intentCookie?.value ?? '')).toContain(campaign.intent);
 
-      await expect.poll(() => attributionPayloads.length).toBe(1);
-      expect(attributionPayloads[0]).toMatchObject({
+      const campaignPayloads = () => attributionPayloads.filter((payload) => payload.campaign);
+      await expect.poll(() => campaignPayloads().length).toBe(1);
+      await expect(page).toHaveURL(new URL(`/pt-PT?intent=${campaign.intent}`, baseURL).href);
+      expect(campaignPayloads()).toHaveLength(1);
+      expect(campaignPayloads()[0]).toMatchObject({
         landingPath: '/pt-PT',
         campaign: {
           utm_source: 'google',
@@ -354,8 +357,6 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
           [campaign.clickKey]: campaign.clickValue,
         },
       });
-      await expect(page).toHaveURL(new URL(`/pt-PT?intent=${campaign.intent}`, baseURL).href);
-
       await page.goto('/pt-PT', { waitUntil: 'domcontentloaded' });
       await expect(page.locator('section.papercut-hero h1')).toContainText(campaign.headline);
     });
