@@ -1,5 +1,6 @@
 {
   "HomePage": {
+    "heroFreeEbook": "Your first standard eBook is completely free. No credit card required.",
     "christmasGifts": {
       "deliveryTitle": "There’s still time for Christmas!",
       "deliveryBody": "Order by Friday, December 18, for Christmas delivery in Portugal. Or give a personalised eBook or audiobook, wherever you are. Prefer a physical gift? Download your print-ready PDFs and print locally.",
@@ -194,6 +195,24 @@
       "paragraph2": "Mythoria is that magical bridge—a place where your memories and ideas become beautiful, tangible books. We built it so that creating your story is an act of joy, not a challenge.",
       "paragraph2Bold": "Mythoria is that magical bridge",
       "linkText": "Come and meet the dreamers behind the magic"
+    },
+    "bookPrices": {
+      "title": "How much does it cost?",
+      "intro": "Your first standard eBook is completely free. Create it, edit the text yourself, read it online and share it.",
+      "from": "From {price}",
+      "print": {
+        "title": "Printed book",
+        "description": "Get a copy delivered to your door. Standard delivery included."
+      },
+      "pdf": {
+        "title": "Print-ready PDFs",
+        "description": "Print as many copies as you like at home or at a local print shop."
+      },
+      "audio": {
+        "title": "Audiobook",
+        "description": "Choose a voice for your story and add music if you like."
+      },
+      "allPrices": "See all prices"
     },
     "howItWorks": {
       "title": "How to create your story?",

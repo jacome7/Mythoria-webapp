@@ -1,5 +1,5 @@
 // AUTO-GENERATED FILE. Run: npm run i18n:keys
-// Total keys: 3534
+// Total keys: 3545
 export type TranslationKey =
   | 'AIImageEditor.buttons.applyPhoto'
   | 'AIImageEditor.cancelButton'
@@ -816,6 +816,16 @@ export type TranslationKey =
   | 'HomePage.audiences.groups.title'
   | 'HomePage.audiences.kids.description'
   | 'HomePage.audiences.kids.title'
+  | 'HomePage.bookPrices.allPrices'
+  | 'HomePage.bookPrices.audio.description'
+  | 'HomePage.bookPrices.audio.title'
+  | 'HomePage.bookPrices.from'
+  | 'HomePage.bookPrices.intro'
+  | 'HomePage.bookPrices.pdf.description'
+  | 'HomePage.bookPrices.pdf.title'
+  | 'HomePage.bookPrices.print.description'
+  | 'HomePage.bookPrices.print.title'
+  | 'HomePage.bookPrices.title'
   | 'HomePage.christmasGifts.audio.body'
   | 'HomePage.christmasGifts.audio.cta'
   | 'HomePage.christmasGifts.audio.title'
@@ -882,6 +892,7 @@ export type TranslationKey =
   | 'HomePage.gallery.title'
   | 'HomePage.gallery.viewDetails'
   | 'HomePage.gallery.visualStyle'
+  | 'HomePage.heroFreeEbook'
   | 'HomePage.howItWorks.stepLabels.step1'
   | 'HomePage.howItWorks.stepLabels.step2'
   | 'HomePage.howItWorks.stepLabels.step3'

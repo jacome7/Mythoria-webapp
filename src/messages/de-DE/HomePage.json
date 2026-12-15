@@ -1,5 +1,6 @@
 {
   "HomePage": {
+    "heroFreeEbook": "Dein erstes Standard-E-Book ist völlig kostenlos. Keine Kreditkarte nötig.",
     "christmasGifts": {
       "deliveryTitle": "Es ist noch Zeit bis Weihnachten!",
       "deliveryBody": "Bestelle bis Freitag, 18. Dezember, für eine Lieferung in Portugal vor Weihnachten. Oder verschenke ein personalisiertes eBook oder Hörbuch, wo immer du bist. Lieber ein Geschenk zum Anfassen? Lade deine druckfertigen PDFs herunter und lass sie vor Ort drucken.",
@@ -194,6 +195,24 @@
       "paragraph2": "Mythoria ist diese magische Brücke—ein Ort, an dem eure Erinnerungen und Ideen zu wunderschönen, greifbaren Büchern werden. Wir haben es geschaffen, damit das Erschaffen eurer Geschichte ein Akt der Freude ist, keine Herausforderung.",
       "paragraph2Bold": "Mythoria ist diese magische Brücke",
       "linkText": "Komm und lerne die Träumer hinter der Magie kennen"
+    },
+    "bookPrices": {
+      "title": "Wie viel kostet es?",
+      "intro": "Dein erstes Standard-E-Book ist völlig kostenlos. Erstelle es, bearbeite den Text selbst, lies es online und teile es.",
+      "from": "Ab {price}",
+      "print": {
+        "title": "Gedrucktes Buch",
+        "description": "Lass dir dein Buch nach Hause liefern. Der Standardversand ist inklusive."
+      },
+      "pdf": {
+        "title": "Druckfertige PDFs",
+        "description": "Drucke so viele Exemplare, wie du möchtest, zu Hause oder in einer Druckerei vor Ort."
+      },
+      "audio": {
+        "title": "Hörbuch",
+        "description": "Wähle die Stimme für deine Geschichte und füge auf Wunsch Musik hinzu."
+      },
+      "allPrices": "Alle Preise ansehen"
     },
     "howItWorks": {
       "title": "Wie erstellst du deine Geschichte?",

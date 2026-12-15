@@ -8,6 +8,8 @@ The printer link opens the printer directory. The other gift links open the Chri
 
 ## Purpose
 
+The homepage hero displays the free first standard eBook offer below the main CTA and confirms that no credit card is required.
+
 The Homepage is the first-touch experience for Mythoria. It showcases what the platform does, who it is for, and how to get started. Visitors can explore sample stories, understand the creation flow, and jump into story creation or sign-up.
 
 ---
@@ -117,6 +119,7 @@ Key UI sections and their sources:
   - Cards expand on click using local state in `WhyChooseMythoria`.
 - **How It Works timeline**
   - Data is fully driven by `HomePage.howItWorks.*` translations.
+  - The next section explains the free first standard eBook and shows catalog prices for print, print-ready PDFs and audio. Its link opens localized pricing.
   - Uses DaisyUI timeline classes.
 - **Story Counter**
   - `StoryCounter` polls `/api/stories?action=count` every 150 seconds.

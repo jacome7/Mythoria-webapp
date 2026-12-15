@@ -229,7 +229,7 @@ export default function PaperCutHero() {
           <h1 className="font-display text-[2.65rem] leading-[1.02] font-bold text-[color:var(--pc-navy)] sm:text-5xl md:text-6xl">
             {tr('headline')}
           </h1>
-          <p className="mx-auto mt-5 max-w-[25rem] text-lg leading-relaxed text-base-content/80 sm:text-xl md:max-w-xl">
+          <p className="pc-hero-subtitle mx-auto mt-5 max-w-[25rem] text-lg leading-relaxed text-base-content/80 sm:text-xl md:max-w-xl">
             {subtitleParts.map((part, i) => (
               <span key={i}>
                 {i > 0 && (
@@ -247,6 +247,9 @@ export default function PaperCutHero() {
           >
             {tr('cta')}
           </PrimaryCta>
+          <p className="mx-auto mt-2 max-w-sm text-sm leading-snug text-balance text-base-content">
+            {t('heroFreeEbook')}
+          </p>
           <MobileIdeaEntry href={ctaHref} />
         </div>
       </div>

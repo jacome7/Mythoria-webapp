@@ -55,8 +55,28 @@ test.describe('Homepage hero — default composition', () => {
       'href',
       /primaryIntent(?:%3D|=)christmas/,
     );
+    await expect(hero.locator('.pc-cta + p')).toHaveText(
+      'Your first standard eBook is completely free. No credit card required.',
+    );
     expect((await page.context().cookies()).some((c) => c.name === 'mythoria_intent_context')).toBe(
       false,
+    );
+  });
+
+  test('shows optional formats after the creation steps', async ({ page }) => {
+    await page.goto('/en-US');
+    const prices = page.getByRole('region', {
+      name: 'How much does it cost?',
+    });
+    await expect(prices.getByRole('listitem')).toHaveText([
+      /Printed book.*From €27/,
+      /Print-ready PDFs.*€4/,
+      /Audiobook.*€3/,
+    ]);
+    await expect(prices).toContainText('Your first standard eBook is completely free.');
+    await expect(prices.getByRole('link', { name: 'See all prices' })).toHaveAttribute(
+      'href',
+      '/en-US/pricing',
     );
   });
 

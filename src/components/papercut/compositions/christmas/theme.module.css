@@ -22,7 +22,7 @@
   font-size: clamp(2.25rem, 5.2vw, 5.4rem);
 }
 
-.root :global(.pc-hero-copy) p {
+.root :global(.pc-hero-subtitle) {
   margin-top: 1rem;
   line-height: 1.38;
 }
@@ -41,14 +41,14 @@
   .root :global(.pc-hero-copy) {
     max-width: min(72%, 65rem);
   }
-  .root :global(.pc-hero-copy) p {
+  .root :global(.pc-hero-subtitle) {
     max-width: 43rem;
     margin-inline: auto;
   }
 }
 
 @media (max-width: 767px) {
-  .root :global(.pc-hero-copy) p {
+  .root :global(.pc-hero-subtitle) {
     margin-top: 0.8rem;
     font-size: clamp(1rem, 4.2vw, 1.15rem);
   }
@@ -68,7 +68,7 @@
     font-size: clamp(3.6rem, 5.6vw, 5.6rem);
   }
 
-  .root :global(.pc-hero-copy) p {
+  .root :global(.pc-hero-subtitle) {
     max-width: min(64vw, 52rem);
     font-size: clamp(1.25rem, 1.9vw, 1.65rem);
   }

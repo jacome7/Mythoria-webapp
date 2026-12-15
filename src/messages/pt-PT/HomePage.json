@@ -1,5 +1,6 @@
 {
   "HomePage": {
+    "heroFreeEbook": "O seu primeiro e-book standard é totalmente grátis. Não precisa de cartão de crédito.",
     "christmasGifts": {
       "deliveryTitle": "Ainda vai a tempo do Natal!",
       "deliveryBody": "Encomende até sexta-feira, 18 de dezembro, para receber em Portugal antes do Natal. Ou ofereça um eBook ou audiolivro personalizado, onde quer que esteja. Prefere um presente físico? Descarregue os PDFs prontos a imprimir e imprima localmente.",
@@ -194,6 +195,24 @@
       "paragraph2": "A Mythoria é essa ponte mágica—um lugar onde as suas memórias e ideias se tornam livros bonitos e tangíveis. Construímo-la para que criar a sua história seja um ato de alegria, não um desafio.",
       "paragraph2Bold": "A Mythoria é essa ponte mágica",
       "linkText": "Venha conhecer os sonhadores por trás da magia"
+    },
+    "bookPrices": {
+      "title": "Quanto custa?",
+      "intro": "O seu primeiro e-book standard é totalmente grátis. Crie o livro, edite o texto, leia-o online e partilhe-o.",
+      "from": "A partir de {price}",
+      "print": {
+        "title": "Livro impresso",
+        "description": "Receba o livro em casa com entrega normal incluída."
+      },
+      "pdf": {
+        "title": "PDFs prontos a imprimir",
+        "description": "Imprima quantos exemplares quiser em casa ou numa gráfica local."
+      },
+      "audio": {
+        "title": "Audiolivro",
+        "description": "Escolha a voz da sua história e adicione música se quiser."
+      },
+      "allPrices": "Ver todos os preços"
     },
     "howItWorks": {
       "title": "Como criar a sua história?",
