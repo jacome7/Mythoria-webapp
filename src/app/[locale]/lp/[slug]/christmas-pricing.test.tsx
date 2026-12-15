@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import LandingPageTemplate from '@/components/landing-pages/LandingPageTemplate';
-import { euroCopy } from '@/lib/direct-content';
 import spanish from '@/messages/es-ES/LandingPages.json';
 import portuguese from '@/messages/pt-PT/LandingPages.json';
 import LandingPageRoute from './page';
@@ -8,10 +7,7 @@ import LandingPageRoute from './page';
 jest.mock('next-intl/server', () => ({
   getTranslations: async ({ locale }: { locale: string }) => {
     const bundle = locale === 'pt-PT' ? portuguese : spanish;
-    const pricingCta =
-      process.env.DIRECT_PAYMENTS_ENABLED === 'true'
-        ? euroCopy(locale).prices
-        : bundle.LandingPages.pricing.cta;
+    const pricingCta = bundle.LandingPages.pricing.cta;
     return (key: string) => (key === 'pricing.cta' ? pricingCta : key);
   },
   setRequestLocale: jest.fn(),
@@ -80,24 +76,19 @@ describe.each([
     return { container, answer: answer ?? '', script };
   }
 
-  it('shows the catalogue prices and the same print answer in the FAQ and JSON-LD', async () => {
-    const { container, answer, script } = await renderPage(true);
+  it.each([true, false])(
+    'shows the catalogue prices consistently with checkout enabled: %s',
+    async (enabled) => {
+      const { container, answer, script } = await renderPage(enabled);
 
-    expect(container).toHaveTextContent(free);
-    expect(container).toHaveTextContent(optional);
-    expect(container).toHaveTextContent(/0\s€.*5\s€.*27\s€/);
-    expect(answer).toContain(delivery);
-    expect(answer).toMatch(/27\s€/);
-    expect(answer).toMatch(/5\s€/);
-    expect(container).not.toHaveTextContent(/créditos|25\s€|22,50/);
-    expect(script).not.toHaveTextContent(/créditos|25\s€|22,50/);
-  });
-
-  it('keeps the previous example and matching FAQ when direct payments are off', async () => {
-    const { container, answer } = await renderPage(false);
-
-    expect(container).toHaveTextContent(/5 créditos de (boas-vindas|bienvenida)/);
-    expect(container).toHaveTextContent(/22,50\s€/);
-    expect(answer).toMatch(/27 créditos.+25\s€/);
-  });
+      expect(container).toHaveTextContent(free);
+      expect(container).toHaveTextContent(optional);
+      expect(container).toHaveTextContent(/0\s€.*5\s€.*27\s€/);
+      expect(answer).toContain(delivery);
+      expect(answer).toMatch(/27\s€/);
+      expect(answer).toMatch(/5\s€/);
+      expect(container).not.toHaveTextContent(/créditos|25\s€|22,50/);
+      expect(script).not.toHaveTextContent(/créditos|25\s€|22,50/);
+    },
+  );
 });

@@ -55,7 +55,7 @@
   },
   "signedOut": {
     "welcome": "Willkommen bei Meine Geschichten",
-    "needSignIn": "Jede Geschichtenerzählerin und jeder Geschichtenerzähler braucht ein Konto, um die magischen Credits sicher aufzubewahren!",
+    "needSignIn": "Melde dich an, um Bücher und Zahlungen zu speichern.",
     "signIn": "Anmelden",
     "createAccount": "Konto erstellen"
   },

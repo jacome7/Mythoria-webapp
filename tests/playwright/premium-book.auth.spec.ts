@@ -8,7 +8,9 @@ import actions from '../../src/messages/pt-PT/Actions.json';
 import imageEditor from '../../src/messages/pt-PT/AIImageEditor.json';
 import myStories from '../../src/messages/pt-PT/MyStoriesPage.json';
 import printOrder from '../../src/messages/pt-PT/PrintOrder.json';
+import directPayment from '../../src/messages/pt-PT/DirectPayments.json';
 import storyInfo from '../../src/messages/pt-PT/StoryInfoEditor.json';
+import { DIRECT_PRINT_PRICES } from '../../src/lib/direct-payments/catalog';
 import publishedBook from '../../src/lib/premium-children-book/worker-manifest.fixture.json';
 
 const locales = { 'en-US': en, 'pt-PT': pt, 'es-ES': es, 'fr-FR': fr, 'de-DE': de };
@@ -173,13 +175,15 @@ test.describe('Premium book format', () => {
     const { storyId, opening, revision } = publishedBook;
     const { PrintOrder: copy } = printOrder;
     const checkoutPath = `/pt-PT/stories/print/${storyId}`;
-    const creditsPath = '/api/my-credits';
+    const balancePath = '/api/direct-payments/balance';
+    const paymentPath = '/api/direct-payments/checkout';
     const requestsPath = '/api/print-requests';
     const checkoutRequestPath = `${requestsPath}/checkout`;
 
+    const rejectCookies = page.getByRole('button', { name: 'Recusar opcionais' });
+    await page.addLocatorHandler(rejectCookies, () => rejectCookies.click());
     await page.setViewportSize({ width: 1150, height: 850 });
     await page.goto(`/pt-PT/stories/read/${storyId}`);
-    await page.getByRole('button', { name: 'Recusar opcionais' }).click();
     await page.getByRole('button', { name: actions.Actions.print, exact: true }).click();
     await expect(page).toHaveURL(checkoutPath);
     await expect(page.getByRole('heading', { name: opening.title })).toBeVisible();
@@ -197,9 +201,10 @@ test.describe('Premium book format', () => {
       .click();
     await expect(page).toHaveURL(checkoutPath);
 
-    const before = await page.request.get(creditsPath);
+    const before = await page.request.get(balancePath);
     expect(before.ok()).toBe(true);
-    const { currentBalance: previousBalance } = await before.json();
+    const { balanceCents: previousBalance } = await before.json();
+    const price = DIRECT_PRINT_PRICES.square.firstCopy;
     await page.getByRole('button', { name: copy.buttons.continue }).click();
     await expect(page.getByText('Rua do Livro 10', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: copy.buttons.continue }).click();
@@ -210,7 +215,7 @@ test.describe('Premium book format', () => {
     await page.getByLabel(copy.payment.recipientEmail).fill('recipient@fixture.invalid');
     await expect(page.getByLabel(copy.payment.taxId)).toHaveCount(0);
     await page.getByRole('button', { name: copy.buttons.placeOrder }).click();
-    let submitted: { body: unknown; requestId: string; intentId: string } | undefined;
+    let submitted: { body: unknown; requestId: string } | undefined;
     await page.route(`**${checkoutRequestPath}`, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       const body = route.request().postDataJSON();
@@ -218,18 +223,42 @@ test.describe('Premium book format', () => {
       expect(response.ok()).toBe(true);
       const order = await response.json();
       expect(order).toMatchObject({ success: true, request: { storyId, status: 'requested' } });
-      submitted = { body, requestId: order.request.id, intentId: body.checkout.intentId };
+      submitted = { body, requestId: order.request.id };
       await route.abort();
     });
-    await page.getByRole('button', { name: copy.buttons.confirm }).click();
-    await expect(page.getByRole('button', { name: copy.buttons.checkOrder })).toBeVisible();
+    let order: { id: string } | undefined;
+    await page.route(`**${paymentPath}`, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const payment = await route.fetch();
+      expect(payment.ok()).toBe(true);
+      ({ order } = await payment.json());
+      expect(order).toMatchObject({
+        product: 'print',
+        priceCents: price,
+        walletCents: price,
+        stripeCents: 0,
+      });
+      await route.fulfill({ response: payment });
+    });
+    const euros = new Intl.NumberFormat('pt-PT', {
+      style: 'currency',
+      currency: 'EUR',
+    }).format(price / 100);
+    const pay = directPayment.DirectPayments.useBalance
+      .replace('{amount}', euros)
+      .replace(/\s/g, ' ');
+    await page.getByRole('dialog').getByRole('button', { name: pay, exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: directPayment.DirectPayments.retry }),
+    ).toBeVisible();
+    if (!order) throw new Error('The browser did not reserve the direct purchase.');
     if (!submitted) throw new Error('The browser did not submit the print order.');
-    const { body: checkout, requestId, intentId } = submitted;
+    const { body: checkout, requestId } = submitted;
     expect(checkout).toMatchObject({
       checkout: {
         storyId,
         numberOfCopies: 1,
-        totalCost: 27,
+        directOrderId: order.id,
         recipientSource: 'someone_else',
         recipient: { name: 'Inês da Silva', email: 'recipient@fixture.invalid' },
         printingOption: { serviceCode: 'printedHardCover', editionRevision: revision },
@@ -238,17 +267,10 @@ test.describe('Premium book format', () => {
 
     await page.unroute(`**${checkoutRequestPath}`);
     await page.reload();
-    const recovered = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === checkoutRequestPath &&
-        response.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: copy.buttons.checkOrder }).click();
-    const response = await recovered;
-    expect(response.ok()).toBe(true);
-    expect(response.request().postDataJSON()).toMatchObject({ recover: { storyId, intentId } });
-    expect((await response.json()).request.id).toBe(requestId);
-    await expect(page.getByRole('heading', { name: copy.confirmation.title })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(directPayment.DirectPayments.submitted);
+    await expect(
+      page.getByRole('link', { name: directPayment.DirectPayments.continue, exact: true }),
+    ).toHaveAttribute('href', `/pt-PT/print-orders/${requestId}`);
 
     const replay = await page.request.post(checkoutRequestPath, { data: checkout });
     expect(replay.ok()).toBe(true);
@@ -258,9 +280,9 @@ test.describe('Premium book format', () => {
     expect((await orderList.json()).requests.map((request: { id: string }) => request.id)).toEqual([
       requestId,
     ]);
-    const after = await page.request.get(creditsPath);
+    const after = await page.request.get(balancePath);
     expect(after.ok()).toBe(true);
-    expect((await after.json()).currentBalance).toBe(previousBalance - 27);
+    expect((await after.json()).balanceCents).toBe(previousBalance - price);
 
     await page.goto('/pt-PT/my-stories');
     await expect(printOrdersLink).toHaveAttribute('href', '/pt-PT/print-orders');

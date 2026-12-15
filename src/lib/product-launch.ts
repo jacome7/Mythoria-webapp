@@ -3,19 +3,17 @@ import { storyService } from '@/db/services';
 import { publishAudiobookRequest } from '@/lib/pubsub';
 import { sgwFetch } from '@/lib/sgw-client';
 import { analyticsReference } from '@/lib/analytics/reference';
-import { isDirectPaymentsEnabled } from '@/lib/direct-payments/flags';
 import { compensateProductGeneration, markProductGenerationQueued } from '@/lib/product-generation';
 import type { PremiumBookMarker } from '@/lib/premium-children-book/contract';
 
 /**
- * Shared "hand the pending request to the workflow" helpers. Both the credit-funded story routes
+ * Shared "hand the pending request to the workflow" helpers. Both the direct-payment story routes
  * and the survey-reward redeem route call these, so the Pub/Sub / SGW contract lives in one place.
  * Callers create the durable request first (`startProductGeneration`); these helpers enqueue it,
  * compensate the request when enqueueing fails and mark it queued when it succeeds.
  */
 
 interface LaunchRecovery {
-  preserveAmbiguous?: true;
   retry?: boolean;
 }
 
@@ -58,7 +56,6 @@ export async function launchAudiobookWorkflow(
   },
 ): Promise<LaunchAudiobookResult> {
   const { storyId, runId, voice, includeBackgroundMusic, premiumRevision } = params;
-  const preserveAmbiguous = params.preserveAmbiguous || isDirectPaymentsEnabled();
 
   const reconcile = async (): Promise<LaunchAudiobookResult | undefined> => {
     const run = await lookupWorkflowRun(storyId, runId);
@@ -73,13 +70,13 @@ export async function launchAudiobookWorkflow(
       return { ok: false };
     }
   };
-  if (preserveAmbiguous && params.retry) {
+  if (params.retry) {
     const recovered = await reconcile();
     if (recovered) return recovered;
   }
 
   // The premium workflow sets story status only after it verifies the queued revision.
-  if (!premiumRevision && !(preserveAmbiguous && params.retry)) {
+  if (!premiumRevision && !params.retry) {
     await storyService.updateStory(storyId, { audiobookStatus: 'generating' });
   }
 
@@ -99,19 +96,7 @@ export async function launchAudiobookWorkflow(
   } catch (pubsubError) {
     console.error('Failed to publish audiobook request:', pubsubError);
 
-    if (preserveAmbiguous) return (await reconcile()) ?? { ok: false, retryable: true };
-
-    // Compensate first: it re-checks, under a row lock, that the request is still `pending`. If a
-    // concurrent launcher already queued it, nothing is compensated and the story status that the
-    // live run depends on must not be reverted either.
-    const compensated = await compensateProductGeneration(runId, 'queue', 'pubsub_publish_failed');
-    if (!premiumRevision && compensated !== false) {
-      // We could not trigger the workflow: revert the story status.
-      await storyService.updateStory(storyId, {
-        audiobookStatus: null,
-      });
-    }
-    return { ok: false };
+    return (await reconcile()) ?? { ok: false, retryable: true };
   }
 
   await markProductGenerationQueued(runId, messageId);
@@ -160,7 +145,6 @@ export async function launchSelfPrintWorkflow(
   },
 ): Promise<LaunchSelfPrintResult> {
   const { storyId, workflowId } = params;
-  const preserveAmbiguous = params.preserveAmbiguous || isDirectPaymentsEnabled();
   const reconcile = async (): Promise<LaunchSelfPrintResult | undefined> => {
     const run = await lookupWorkflowRun(storyId, workflowId);
     if (!run) return;
@@ -190,7 +174,7 @@ export async function launchSelfPrintWorkflow(
       };
     }
   };
-  if (preserveAmbiguous && params.retry) {
+  if (params.retry) {
     const recovered = await reconcile();
     if (recovered) return recovered;
   }
@@ -214,7 +198,7 @@ export async function launchSelfPrintWorkflow(
         premiumBook: params.premiumBook,
         metadata: {
           requestSource: 'webapp',
-          ...(preserveAmbiguous && { protectDispatch: true }),
+          protectDispatch: true,
           requestedByAuthorId: params.requestedByAuthorId,
           requestedByEmail: params.requestedByEmail,
         },
@@ -223,7 +207,6 @@ export async function launchSelfPrintWorkflow(
 
     const parsed = (await workflowResponse.json()) as SelfPrintWorkflowResponse;
     if (
-      preserveAmbiguous &&
       (!workflowResponse.ok || !parsed.success || !parsed.executionId) &&
       (params.retry ||
         workflowResponse.status >= 500 ||
@@ -231,13 +214,6 @@ export async function launchSelfPrintWorkflow(
         (parsed.success && !parsed.executionId))
     ) {
       return (await reconcile()) ?? { ok: false, retryable: true };
-    }
-
-    if (
-      params.premiumBook &&
-      (workflowResponse.status >= 500 || (parsed.success && !parsed.executionId))
-    ) {
-      return { ok: false, retryable: true };
     }
 
     if (!workflowResponse.ok || !parsed.success) {
@@ -253,11 +229,7 @@ export async function launchSelfPrintWorkflow(
     workflowResult = parsed;
   } catch (error) {
     console.error('Self-print workflow threw', { storyId, error });
-    if (preserveAmbiguous) return (await reconcile()) ?? { ok: false, retryable: true };
-
-    if (params.premiumBook) return { ok: false, retryable: true };
-    await compensateProductGeneration(workflowId, 'queue', 'workflow_enqueue_failed');
-    return { ok: false };
+    return (await reconcile()) ?? { ok: false, retryable: true };
   }
 
   await markProductGenerationQueued(workflowId, workflowResult.executionId);

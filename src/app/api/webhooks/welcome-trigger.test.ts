@@ -5,10 +5,6 @@ jest.mock('@/lib/notification-client', () => ({
     Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('ok') }),
   ),
 }));
-jest.mock('@/db/services/pricing', () => ({
-  pricingService: { getInitialAuthorCredits: jest.fn(() => Promise.resolve(7)) },
-}));
-
 describe('triggerWelcomeEmailSafe', () => {
   it('sends expected payload to notification engine', async () => {
     const { notificationFetch } = await import('@/lib/notification-client');
@@ -27,8 +23,8 @@ describe('triggerWelcomeEmailSafe', () => {
     expect(body.authorId).toBe('11111111-1111-1111-1111-111111111111');
     expect(body.entityId).toBe('11111111-1111-1111-1111-111111111111');
     expect(body.recipients[0].email).toBe('user@example.com');
-    expect(body.variables.credits).toBe(7);
-    expect(body.variables.creditsPlural).toBe(true);
+    expect(body.variables.directWelcome).toBe(true);
+    expect(body.variables).not.toHaveProperty('credits');
     expect(body.variables.name).toBe('Test User');
   });
 });

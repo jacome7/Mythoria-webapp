@@ -1,8 +1,10 @@
 # Profile & Preferences Hub
 
+Balance and account closure follow the [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md). Closure requires current confirmation of the exact amount, blocks unresolved activity and preserves financial records after anonymization. Obtain legal review before release.
+
 ## Overview
 
-The Profile & Preferences page lets signed-in authors manage the personal details used across Mythoria (preferred name, locale, contact details, billing VAT, and notification cadence) while also surfacing account context like credits and story counts. Personal-detail edits autosave. Referral-code changes require explicit confirmation and submission because they affect future attribution.
+The Profile & Preferences page lets signed-in authors manage the personal details used across Mythoria (preferred name, locale, contact details, billing VAT, and notification cadence) while also surfacing available euro balance and story counts. Personal-detail edits autosave. Referral-code changes require explicit confirmation and submission because they affect future attribution.
 
 The referral card displays the active association and accepts a valid code through `POST /api/referrals/me/change` with `{ code, confirmed: true }`. Existing stories and open Checkouts keep their original snapshots. Automatic anonymous attribution requires the separate referral consent preference; confirmed account associations persist across devices. Partner members cannot be referred customers. See [referrals](../referrals.md) for the complete contract and privacy rules.
 
@@ -32,7 +34,7 @@ The page is split into multiple cards:
 
 4. **Billing Account**
    - **VAT Number** – optional tax number used for invoices.
-   - **Credit Balance** – shows your current credits. Clicking it opens a modal with a transaction history and a shortcut to buy credits.
+   - **Balance** shows the available euro amount and opens payment history. Legacy transactions remain readable.
 
 5. **Creative Journey**
    - Displays your total story count and links to your story list.
@@ -64,10 +66,10 @@ The following settings are editable on the Profile & Preferences page and stored
 
 Additional, read-only data surfaced on the page:
 
-| UI Data                  | Source               | Storage                                                                                                                                                                             |
-| ------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Credit balance + history | `/api/my-credits`    | `credit_ledger` + `author_credit_balances` tables.【F:src/app/api/my-credits/route.ts†L1-L51】【F:src/components/CreditsDisplay.tsx†L20-L166】【F:src/db/schema/credits.ts†L1-L60】 |
-| Story count              | `/api/stories/count` | `stories` table (count by `author_id`).【F:src/app/api/stories/count/route.ts†L1-L24】                                                                                              |
+| UI Data                     | Source                         | Storage                                                                                |
+| --------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| Balance and payment history | `/api/direct-payments/balance` | The wallet stores available euro cents. Historical transactions remain readable.       |
+| Story count                 | `/api/stories/count`           | `stories` table (count by `author_id`).【F:src/app/api/stories/count/route.ts†L1-L24】 |
 
 ## Developer Implementation Notes
 
@@ -82,7 +84,7 @@ Additional, read-only data surfaced on the page:
 On initial load, the page requests data in parallel:
 
 1. `/api/profile` → returns `authors` profile data (display name, gender, age, locale, phone, VAT, notification preference).【F:src/app/api/profile/route.ts†L28-L45】
-2. `/api/my-credits` → returns current credit balance and history (used by `CreditsDisplay`).【F:src/app/api/my-credits/route.ts†L1-L51】
+2. `/api/direct-payments/balance` returns available euro cents and separate gift and edit allowances. Payment history retains the original credit-period transactions.
 3. `/api/stories/count` → returns total story count for the author.【F:src/app/api/stories/count/route.ts†L1-L24】
 
 The email address is pulled directly from the authenticated Clerk user (`user.primaryEmailAddress`).【F:src/app/[locale]/profile/page.tsx†L74-L88】
@@ -102,7 +104,7 @@ The email address is pulled directly from the authenticated Clerk user (`user.pr
 ### Persistence details
 
 - Core profile settings are stored in the `authors` table (see the schema in `src/db/schema/authors.ts`).【F:src/db/schema/authors.ts†L17-L52】
-- Credits are stored as an immutable ledger in `credit_ledger`, with a materialized balance view in `author_credit_balances` for fast lookup.【F:src/db/schema/credits.ts†L1-L48】
+- Euro wallet entries are auditable and separate from the historical `credit_ledger` and `author_credit_balances` records【F:src/db/schema/credits.ts†L1-L48】
 
 ### i18n and locale support
 

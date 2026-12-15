@@ -23,7 +23,7 @@ jest.mock('next-intl', () => ({
         'AIImageEditor.currentImage': 'Current Image:',
         'AIImageEditor.generateButton': 'Generate',
         'AIImageEditor.generatedImageAlt': 'Generated Image',
-        'AIImageEditor.helper.editUsesCredit': 'Uses 1 image credit',
+        'DirectPayments.oneImageEdit': 'Uses one image edit',
         'AIImageEditor.labels.describeChanges': 'Describe the changes',
         'AIImageEditor.loading': 'Generating...',
         'AIImageEditor.modes.edit': 'Edit current image',
@@ -58,7 +58,7 @@ jest.mock('./ai-image-editor/useImageEditJob', () => ({
     mockCompleteImageJob = onComplete;
     return {
       requestJob: mockRequestJob,
-      CreditConfirmation: null,
+      EditConfirmation: null,
       JobProgress: null,
     };
   },

@@ -182,7 +182,7 @@ export const emailVariablesSchema = z.object({
   OrderNumber: z.string(),
   OrderDate: z.string(),
   CreditCost: z.number(),
-  PaidAmountCents: z.number().int().positive().optional(),
+  PaidAmountCents: z.number().int().nonnegative().optional(),
   numberOfCopies: z.number(),
   storyTitle: z.string(),
   CoverImageURL: z.string(),

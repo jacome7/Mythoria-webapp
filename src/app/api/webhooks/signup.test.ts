@@ -3,6 +3,7 @@ const verifyMock = jest.fn();
 const valuesMock = jest.fn();
 const conflictMock = jest.fn();
 const selectMock = jest.fn();
+const updateMock = jest.fn();
 const createAuthorMock = jest.fn();
 const enqueueAdConversionMock = jest.fn();
 jest.mock('@/lib/openai-ads/outbox', () => ({
@@ -21,7 +22,7 @@ jest.mock('@/db/services', () => ({
 jest.mock('@/db', () => ({
   db: {
     select: (...args: unknown[]) => selectMock(...args),
-    update: () => ({ set: () => ({ where: jest.fn().mockResolvedValue(undefined) }) }),
+    update: () => ({ set: () => ({ where: updateMock }) }),
     insert: () => ({
       values: (...args: unknown[]) => {
         valuesMock(...args);
@@ -58,6 +59,7 @@ describe('Clerk signup producer', () => {
     jest.useFakeTimers().setSystemTime(now);
     process.env.CLERK_WEBHOOK_SECRET = 'test-secret';
     selectMock.mockReturnValue(rows([{ authorId: 'author-1', id: 'credit-1' }]));
+    updateMock.mockResolvedValue({ rowCount: 1 });
     createAuthorMock.mockResolvedValue({ authorId: 'author-1' });
   });
   afterEach(() => {
@@ -101,6 +103,13 @@ describe('Clerk signup producer', () => {
         occurredAt: created,
       }),
     );
+  });
+  it('does not re-enroll a closed or held account on a stale creation event', async () => {
+    updateMock.mockResolvedValueOnce({ rowCount: 0 });
+    expect((await POST(request())).status).toBe(200);
+    expect(createAuthorMock).not.toHaveBeenCalled();
+    expect(valuesMock).not.toHaveBeenCalled();
+    expect(enqueueAdConversionMock).not.toHaveBeenCalled();
   });
   it('passes Clerk creation time into transactional author creation', async () => {
     selectMock.mockReturnValueOnce(rows([]));

@@ -110,6 +110,16 @@ it('lists different purchases of the same book with their own order references a
   );
 });
 
+it('displays the direct delivery surcharge once in euros', async () => {
+  jest.mocked(fetch).mockResolvedValue(
+    response({
+      order: { ...order, fasterDeliveryCredits: 0, fasterDeliveryCents: 900 },
+    }) as Response,
+  );
+  render(<PurchaserPrintOrders orderId={id} />);
+  expect(await screen.findByText('faster (+€9.00)')).toBeInTheDocument();
+});
+
 it('shows the frozen gift address, current proof pair and confirmed normalization count', async () => {
   jest.mocked(fetch).mockResolvedValue(response({ order }) as Response);
   render(<PurchaserPrintOrders orderId={id} proofUnavailable />);

@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { setRequestLocale } from 'next-intl/server';
 import { notFound, permanentRedirect } from 'next/navigation';
 import LandingPageTemplate from '@/components/landing-pages/LandingPageTemplate';
-import { withChristmasDirectPricing } from '@/content/landing-pages/christmas';
 import {
   getLandingPage,
   getLandingPageBySlug,
@@ -11,7 +10,6 @@ import {
   getLandingPageTranslations,
 } from '@/content/landing-pages';
 import { routing } from '@/i18n/routing';
-import { isDirectPaymentsEnabled } from '@/lib/direct-payments/flags';
 import { buildAbsoluteUrl, buildLocalizedPath, buildLocalizedUrl } from '@/lib/seo';
 import { LandingPageIntentEntry } from '@/hooks/useHomepageTheme';
 
@@ -107,9 +105,7 @@ export default async function LandingPageRoute({ params }: LandingPageRouteProps
         slug={slug}
         landingContext={getLandingPageIntentContext(locale, slug)}
       />
-      <LandingPageTemplate
-        page={isDirectPaymentsEnabled() ? withChristmasDirectPricing(page) : page}
-      />
+      <LandingPageTemplate page={page} />
     </>
   );
 }

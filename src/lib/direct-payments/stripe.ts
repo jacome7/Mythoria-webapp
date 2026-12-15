@@ -302,6 +302,7 @@ async function syncPaidSession(order: DirectOrder, session: Stripe.Checkout.Sess
       .update(directOrders)
       .set({
         status: pack ? 'consumed' : 'ready',
+        consumedAt: pack ? now : null,
         expiresAt: null,
         capturedAt: now,
         updatedAt: now,

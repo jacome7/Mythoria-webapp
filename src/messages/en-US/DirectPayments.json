@@ -127,6 +127,8 @@
     "emptyEntries": "No balance activity yet.",
     "card": "Card",
     "paymentExpired": "Payment expired",
-    "paymentCancelled": "Payment cancelled"
+    "paymentCancelled": "Payment cancelled",
+    "remainingBalance": "Remaining balance",
+    "forfeited": "Balance forfeited on closure"
   }
 }

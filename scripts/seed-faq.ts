@@ -75,8 +75,8 @@ const FAQ_SECTIONS: FaqSectionData[] = [
   },
   {
     sectionKey: 'credits-pricing-and-payments',
-    defaultLabel: 'Credits, Pricing & Payments',
-    description: 'How credits work, pricing logic, payment methods, refunds and failed generations',
+    defaultLabel: 'Balance and payments',
+    description: 'Euro prices, account balance, payment methods, invoices and refunds.',
     iconName: 'FaCreditCard',
     sortOrder: 6,
   },
@@ -91,7 +91,7 @@ const FAQ_SECTIONS: FaqSectionData[] = [
     sectionKey: 'audiobooks-and-listening-experience',
     defaultLabel: 'Audiobooks & Listening Experience',
     description:
-      'Audiobook Forge: generate audiobooks, choose voices and languages, credits, listening',
+      'Creating audiobooks, choosing voices and languages, and listening to your stories.',
     iconName: 'FaHeadphones',
     sortOrder: 8,
   },
@@ -177,7 +177,7 @@ You can:
 3. Complete your profile with basic information
 4. Verify your email address (if using email/password)
 
-Once registered, you'll receive **welcome credits** to start creating your first story! 🎉`,
+Your first illustrated standard eBook is free. Read it online and share it.`,
     questionSortOrder: 2,
   },
   // Story Creation
@@ -202,33 +202,13 @@ Once registered, you'll receive **welcome credits** to start creating your first
 You can leave the page during generation—we'll notify you when your story is ready! 📧`,
     questionSortOrder: 1,
   },
-  // Credits & Pricing
+  // Balance and payments
   {
     sectionKey: 'credits-pricing-and-payments',
     faqKey: 'how-credits-work',
     locale: 'en-US',
-    title: 'How do credits work?',
-    contentMdx: `Credits are Mythoria's currency for creating content. Here's how they work:
-
-**What you can do with credits:**
-- Generate complete stories (varies by length)
-- Create individual illustrations
-- Generate audiobooks
-- Edit and refine existing content
-- Order printed books
-
-**Credit costs (approximate):**
-- Short story (3-4 chapters): 50-75 credits
-- Standard story (6 chapters): 100-150 credits
-- Audiobook generation: 30-50 credits
-- Single illustration: 10-15 credits
-
-**Getting credits:**
-- Purchase credit packages
-- Earn through promotions and referrals
-- Receive bonus credits for reporting bugs
-
-Credits never expire, so buy when convenient! 💎`,
+    title: 'How do prices and balance work?',
+    contentMdx: `Before you confirm a purchase, you can review the total, the amount covered by your euro balance, and what you’ll pay. [See current prices](/en-US/pricing).`,
     questionSortOrder: 1,
   },
   {
@@ -236,25 +216,7 @@ Credits never expire, so buy when convenient! 💎`,
     faqKey: 'refund-policy',
     locale: 'en-US',
     title: 'What is the refund policy?',
-    contentMdx: `We want you to be happy with every story! Here's our refund policy:
-
-**Automatic refunds:**
-- Failed generations are automatically refunded within 24 hours
-- Technical errors during processing
-
-**Refund requests:**
-- Content quality issues (reviewed case-by-case)
-- Incorrect output despite clear instructions
-- System bugs affecting your story
-
-**Not eligible for refunds:**
-- Stories that were successfully generated but don't match subjective expectations
-- Completed stories you've already downloaded or printed
-
-**How to request a refund:**
-Contact support with your story ID and describe the issue. We typically respond within 24 hours.
-
-**Tip:** Use the "Preview" feature before finalizing to ensure you're happy with the direction! ✅`,
+    contentMdx: `Open the original purchase in [Payment history](/en-US/credits-and-payments) to retry a failed generation or review your refund options. Contact [support](/en-US/contactUs) with your order or story ID and a description. Your statutory rights apply.`,
     questionSortOrder: 5,
   },
   // Technical Support
@@ -263,25 +225,7 @@ Contact support with your story ID and describe the issue. We typically respond 
     faqKey: 'contact-support',
     locale: 'en-US',
     title: 'How do I contact support?',
-    contentMdx: `We're here to help! Contact us through:
-
-**Support channels:**
-- **Email:** support@mythoria.com
-- **In-app chat:** Click the help icon (logged-in users)
-- **Contact form:** Visit our Contact Us page
-
-**What to include:**
-- Your account email
-- Story ID (if applicable)
-- Detailed description of the issue
-- Screenshots if relevant
-
-**Response times:**
-- Technical issues: Within 24 hours
-- Billing questions: Within 48 hours
-- General inquiries: Within 2-3 business days
-
-**Bug bounty:** Report reproducible bugs and earn bonus credits! 🐛`,
+    contentMdx: `Use the [contact form](/en-US/contactUs) or email [support@mythoria.pt](mailto:support@mythoria.pt). Please include your account email, the story or order ID if applicable, and a description of what happened.`,
     questionSortOrder: 1,
   },
 ];

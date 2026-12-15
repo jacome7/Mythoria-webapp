@@ -1,7 +1,7 @@
 {
   "ProfilePage": {
     "title": "Votre profil et vos préférences",
-    "intro": "Bienvenue sur votre tableau de bord personnel. Ici, vous pouvez gérer vos informations, consulter vos crédits et suivre votre parcours créatif. Rendons votre expérience unique !",
+    "intro": "Gérez vos informations, votre solde et vos achats.",
     "signInPrompt": "Veuillez vous connecter pour voir votre profil. Nous sommes ravis de vous compter parmi nous !",
     "details": {
       "title": "Détails de votre profil",
@@ -26,8 +26,7 @@
       "title": "Votre compte de facturation",
       "vatNumber": "Votre numéro de TVA",
       "vatPlaceholder": "ex: FR12345678901",
-      "historyHint": "Cliquez sur votre solde pour voir votre historique de transactions.",
-      "addCredits": "Ajouter des crédits"
+      "historyHint": "Cliquez sur votre solde pour voir votre historique de transactions."
     },
     "journey": {
       "title": "Votre parcours créatif",

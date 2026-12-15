@@ -318,8 +318,9 @@ function requireEditable(order: Order) {
 }
 
 async function notifyProof(order: Order, proof: PrintProof) {
+  const { printEmailPaymentAmounts } = await import('./order-receipt');
   const config = getEnvironmentConfig();
-  const { proofReviewPlan, ...variables } = emailVariablesSchema
+  const { proofReviewPlan, CreditCost, PaidAmountCents, ...variables } = emailVariablesSchema
     .omit({ proofReplyReceipts: true, proofEmailExhausted: true })
     .parse(order.fulfillment.emailVariables);
   const [interiorDownloadUrl, coverDownloadUrl] = await proofLinks(order, proof, duration.customer);
@@ -340,6 +341,7 @@ async function notifyProof(order: Order, proof: PrintProof) {
       recipient: { email: variables.email, name: variables.name, language: variables.language },
       variables: {
         ...variables,
+        ...printEmailPaymentAmounts(order.request.printingOptions, { CreditCost, PaidAmountCents }),
         readStoryURL: new URL(
           `/${variables.language}/stories/read/${order.request.storyId}`,
           variables.listenURL,

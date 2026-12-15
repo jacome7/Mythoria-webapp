@@ -452,7 +452,8 @@ export const romanceGiftsLandingPage: LandingPageContent = {
     {
       question: 'Quanto custa criar um livro personalizado?',
       answer:
-        'Criar uma conta é gratuito e a Mythoria funciona com créditos, que pode usar na criação do livro e em opções adicionais, como áudio, edições assistidas ou impressão. O custo aplicável é sempre apresentado antes de confirmar, para poder escolher apenas os formatos e acabamentos que fazem sentido para a sua prenda.',
+        'Criar uma conta é grátis e inclui o primeiro eBook ilustrado standard. Antes de confirmar cada compra, pode ver o preço total, o saldo aplicado e o valor a pagar. O audiolivro, o PDF e a impressão são opcionais.',
+      link: { href: '/pt-PT/pricing', label: 'Consultar preços' },
     },
     {
       question: 'Quanto tempo demora a criar e receber o livro?',

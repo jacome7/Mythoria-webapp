@@ -1,10 +1,9 @@
 'use client';
 
 import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import AIImageEditor from './AIImageEditor';
-import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 import { DirectEditPrice, useEditPurchase } from './direct-payments/DirectEditPrice';
 
 export type PremiumImageEditTarget = {
@@ -16,19 +15,6 @@ export type PremiumImageEditTarget = {
   title: string;
   imageType: 'cover' | 'backcover' | 'chapter';
 };
-
-type CreditQuote = { canEdit: boolean; requiredCredits: number };
-
-async function checkCredits(storyId: string, signal?: AbortSignal): Promise<CreditQuote> {
-  const response = await fetch('/api/ai-edit/check-credits', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'imageEdit', storyId }),
-    signal,
-  });
-  if (!response.ok) throw new Error('Credit quote unavailable');
-  return response.json();
-}
 
 export default function PremiumSpreadEditor({
   storyId,
@@ -47,27 +33,12 @@ export default function PremiumSpreadEditor({
 }) {
   const t = useTranslations('PremiumBook');
   const tDirect = useTranslations('DirectPayments');
-  const directPayments = useDirectPayments();
-  const editPurchase = useEditPurchase(directPayments, 'image_edits', 1);
-  const [quote, setQuote] = useState<CreditQuote>();
+  const editPurchase = useEditPurchase(true, 'image_edits', 1);
   const [error, setError] = useState<'editError' | 'editRetryLater'>();
   const panorama = target.spreadId.startsWith('spread-') && !target.side;
 
-  useEffect(() => {
-    if (directPayments) return;
-    const controller = new AbortController();
-    void checkCredits(storyId, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setQuote(result);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('editError');
-      });
-    return () => controller.abort();
-  }, [directPayments, storyId]);
-
   async function submit(instructions: string) {
-    if (directPayments ? !editPurchase.ready : !quote?.canEdit) return;
+    if (!editPurchase.ready) return;
     setError(undefined);
     try {
       const storageKey = `premium-edit:${storyId}:${revision}:${target.firstPage}:${target.side ?? 'spread'}`;
@@ -77,12 +48,11 @@ export default function PremiumSpreadEditor({
       const body = {
         expectedRevision: revision,
         correctionId,
-        maximumCredits: quote?.requiredCredits ?? 0,
         spreadId: target.spreadId,
         targetSide: target.side,
         artworkInstructions: instructions,
       };
-      if (directPayments && editPurchase.packs > 0) {
+      if (editPurchase.packs > 0) {
         await editPurchase.checkout.purchase({ kind: 'premium_edit', storyId, body });
         return;
       }
@@ -92,13 +62,7 @@ export default function PremiumSpreadEditor({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (response.status === 402) {
-        if (directPayments) editPurchase.refresh();
-        else {
-          setQuote(undefined);
-          setQuote(await checkCredits(storyId));
-        }
-      }
+      if (response.status === 402) editPurchase.refresh();
       if (response.status === 503) {
         const failure = await response.json().catch(() => null);
         if (failure?.error === 'premium_stage_busy' || failure?.error === 'edit_unavailable') {
@@ -122,14 +86,13 @@ export default function PremiumSpreadEditor({
       story={{ storyId, title: bookTitle }}
       imageData={target}
       premiumEdit={{
-        canSubmit: directPayments ? editPurchase.ready : (quote?.canEdit ?? false),
+        canSubmit: editPurchase.ready,
         maxLength: 1500,
-        creditLabel: quote ? t('editCost', { count: quote.requiredCredits }) : undefined,
-        paymentDetails: directPayments ? <DirectEditPrice offer={editPurchase} /> : undefined,
+        paymentDetails: <DirectEditPrice offer={editPurchase} />,
         warning: panorama ? t('editWarning') : undefined,
-        error: quote && !quote.canEdit ? t('editBalance') : error ? t(error) : undefined,
+        error: error ? t(error) : undefined,
         applyLabel:
-          directPayments && editPurchase.packs > 0 ? (
+          editPurchase.packs > 0 ? (
             <CheckoutActionLabel
               quote={editPurchase.checkout.quote}
               fallback={tDirect('addEditsAndContinue')}

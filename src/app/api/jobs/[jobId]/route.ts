@@ -7,7 +7,6 @@ import { getPendingImageJob, deletePendingImageJob } from '../image-edit-store';
 import { aiEdits } from '@/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { getCurrentAuthor } from '@/lib/auth';
-import { isDirectPaymentsEnabled } from '@/lib/direct-payments';
 import {
   directEditJobResponse,
   finishDirectEditJob,
@@ -26,7 +25,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Job ID is required' }, { status: 400 });
     }
 
-    let direct = isDirectPaymentsEnabled() ? await getDirectEditJob(jobId) : undefined;
+    let direct = await getDirectEditJob(jobId);
     const authorize = async (authorId: string) => {
       const author = await getCurrentAuthor();
       return author?.authorId === authorId;

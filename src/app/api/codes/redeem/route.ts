@@ -1,4 +1,6 @@
 import { NextRequest } from 'next/server';
+import { requireSameOrigin } from '@/lib/referrals/http';
+import { directHttpError, directPaymentLogger } from '@/lib/direct-payments/http';
 import { db } from '@/db';
 import { promotionCodeService } from '@/db/services';
 import { getCurrentAuthor } from '@/lib/auth';
@@ -15,11 +17,16 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       );
     }
+    requireSameOrigin(req);
     const body = await req.json().catch(() => ({}));
-    const code: string = body.code || '';
+    const code = typeof body?.code === 'string' ? body.code.trim() : '';
+    if (!code || code.length > 64)
+      return Response.json({ error: { code: 'invalid_code' } }, { status: 400 });
 
     const result = await promotionCodeService.redeem(author.authorId, code);
     if (!result.ok) {
+      if (result.error === 'payments_paused')
+        return Response.json({ error: { code: 'payments_paused' } }, { status: 503 });
       // Per requirement: use generic invalid code messaging for all failures
       return Response.json(
         { error: { code: 'invalid_code', message: 'Invalid or inactive code.' } },
@@ -31,31 +38,25 @@ export async function POST(req: NextRequest) {
     if (result.redemptionId) {
       const adConversion = conversions.promoCodeRedeemed(result.redemptionId);
       adEventId = adConversion.eventId;
-      await enqueueAdConversion(db, {
-        conversion: adConversion,
-        authorId: author.authorId,
-        adContext: await resolveAdContextSafely({
-          headers: req.headers,
-          cookies: req.cookies,
+      try {
+        await enqueueAdConversion(db, {
+          conversion: adConversion,
           authorId: author.authorId,
-        }),
-      });
+          adContext: await resolveAdContextSafely({
+            headers: req.headers,
+            cookies: req.cookies,
+            authorId: author.authorId,
+          }),
+        });
+      } catch {
+        // The redemption is already committed. A measurement fault must not prompt a second redemption.
+        directPaymentLogger.warn('voucher_tracking_unavailable');
+      }
     }
 
     // Do not return a localized success message here; clients handle localization via next-intl.
-    if ('amountCents' in result)
-      return Response.json({ ...result, ...(adEventId ? { adEventId } : {}) });
-    return Response.json({
-      code: result.code,
-      creditsGranted: result.creditsGranted,
-      newBalance: result.balance,
-      ...(adEventId ? { adEventId } : {}),
-    });
+    return Response.json({ ...result, ...(adEventId ? { adEventId } : {}) });
   } catch (err) {
-    console.error('redeem code error', err);
-    return Response.json(
-      { error: { code: 'server_error', message: 'Unexpected error.' } },
-      { status: 500 },
-    );
+    return directHttpError(err);
   }
 }

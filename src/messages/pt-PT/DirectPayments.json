@@ -127,6 +127,8 @@
     "emptyEntries": "Ainda não há movimentos.",
     "card": "Cartão",
     "paymentExpired": "Pagamento expirado",
-    "paymentCancelled": "Pagamento cancelado"
+    "paymentCancelled": "Pagamento cancelado",
+    "remainingBalance": "Saldo restante",
+    "forfeited": "Saldo perdido ao encerrar a conta"
   }
 }

@@ -3,13 +3,11 @@
 import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
 import { createTranslationCopy } from './direct-payments/translation-copy';
 import ModalPortal from '@/components/ModalPortal';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, Globe, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Link } from '@/i18n/routing';
 import JobProgressModal from './JobProgressModal';
 import { createTranslateJob } from '@/utils/async-job-api';
-import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 import { DirectEditPrice, useEditPurchase } from './direct-payments/DirectEditPrice';
 
 interface Props {
@@ -29,24 +27,13 @@ export default function TranslateFullStoryModal({
 }: Props) {
   const tModal = useTranslations('TranslateFullStoryModal');
   const tDirect = useTranslations('DirectPayments');
-  const directPayments = useDirectPayments();
   const tStep4 = useTranslations('StorySteps.step4');
   const [languages, setLanguages] = useState<Array<{ value: string; label: string }>>([]);
   const [targetLocale, setTargetLocale] = useState<string>('');
   const [duplicate, setDuplicate] = useState(true);
-  const [creditInfo, setCreditInfo] = useState<{
-    canEdit: boolean;
-    totalCredits: number;
-    currentBalance: number;
-    freeEdits?: number;
-    paidEdits?: number;
-    chapterCount?: number;
-  } | null>(null);
-  const editPurchase = useEditPurchase(
-    directPayments && isOpen,
-    'text_edits',
-    creditInfo?.chapterCount ?? 0,
-  );
+  const [chapterQuote, setChapterQuote] = useState<{ storyId: string; count: number }>();
+  const chapterCount = chapterQuote?.storyId === storyId ? chapterQuote.count : 0;
+  const editPurchase = useEditPurchase(isOpen, 'text_edits', chapterCount);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<boolean>(false);
   const [creating, setCreating] = useState<boolean>(false);
@@ -81,12 +68,12 @@ export default function TranslateFullStoryModal({
     init();
   }, [isOpen, tStep4, currentLanguage, storyId]);
 
-  // fetch credit info when open
+  // Load the current chapter count from the owner-only estimate endpoint.
   useEffect(() => {
     if (!isOpen) return;
     const controller = new AbortController();
     const run = async () => {
-      setCreditInfo(null);
+      setChapterQuote(undefined);
       setChecking(true);
       setError(null);
       try {
@@ -98,15 +85,13 @@ export default function TranslateFullStoryModal({
         });
         const data = await resp.json();
         if (controller.signal.aborted) return;
-        if (resp.ok && data?.success && data.chapterCount > 0) {
-          setCreditInfo({
-            canEdit: data.canEdit,
-            totalCredits: data.totalCredits,
-            currentBalance: data.currentBalance,
-            freeEdits: data.freeEdits,
-            paidEdits: data.paidEdits,
-            chapterCount: data.chapterCount,
-          });
+        if (
+          resp.ok &&
+          data?.success &&
+          Number.isSafeInteger(data.chapterCount) &&
+          data.chapterCount > 0
+        ) {
+          setChapterQuote({ storyId, count: data.chapterCount });
         } else {
           setError(tModal('errors.unableToCheckCredits'));
         }
@@ -120,31 +105,17 @@ export default function TranslateFullStoryModal({
     return () => controller.abort();
   }, [isOpen, storyId, tModal]);
 
-  const insufficientCredits = useMemo(() => {
-    if (!creditInfo) return false;
-    return creditInfo.totalCredits > creditInfo.currentBalance;
-  }, [creditInfo]);
-
   const targetEqualsCurrent = Boolean(targetLocale) && targetLocale === currentLanguage;
 
   const busy = creating || showProgress || editPurchase.checkout.busy;
   const startTranslation = async () => {
-    if (busy || checking || (directPayments && !editPurchase.ready)) return;
+    if (busy || checking || !chapterCount || !editPurchase.ready) return;
     setError(null);
     if (!targetLocale || targetEqualsCurrent) {
       setError(tModal('errors.selectDifferentLanguage'));
       return;
     }
-    if (!creditInfo) {
-      setError(tModal('errors.unableToCheckCredits'));
-      return;
-    }
-    if (!directPayments && insufficientCredits) {
-      // Disable by UI guards anyway
-      return;
-    }
-
-    if (directPayments && editPurchase.packs > 0) {
+    if (editPurchase.packs > 0) {
       await editPurchase.checkout.purchase({
         kind: 'translate',
         storyId,
@@ -179,7 +150,7 @@ export default function TranslateFullStoryModal({
       }
     } catch {
       setError(tModal('errors.unableToStart'));
-      if (directPayments) editPurchase.refresh();
+      editPurchase.refresh();
     } finally {
       setCreating(false);
     }
@@ -188,7 +159,6 @@ export default function TranslateFullStoryModal({
   const handleJobComplete = () => {
     setShowProgress(false);
     setJobId(null);
-    // credits are deducted by backend workflow per existing pattern
     onClose();
     // Let parent handle redirect (keeping UI locale)
     onRedirectToRead(resultStoryId || storyId);
@@ -302,39 +272,10 @@ export default function TranslateFullStoryModal({
               </p>
             </fieldset>
 
-            {/* Cost */}
-            {directPayments ? (
-              <>
-                {creditInfo && (
-                  <p className="text-sm">
-                    {tModal('chapterCost', { count: creditInfo.chapterCount ?? 0 })}
-                  </p>
-                )}
-                {(checking || creditInfo) && <DirectEditPrice offer={editPurchase} />}
-              </>
-            ) : (
-              creditInfo && (
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-900">
-                  <div className="font-medium mb-1">{tModal('cost.title')}</div>
-                  <div className="space-y-1">
-                    <div>
-                      {tModal('cost.total', {
-                        count: creditInfo.chapterCount ?? 0,
-                        credits: creditInfo.totalCredits,
-                      })}
-                    </div>
-                    {typeof creditInfo.freeEdits === 'number' && creditInfo.freeEdits > 0 && (
-                      <div>{tModal('cost.freeEdits', { count: creditInfo.freeEdits })}</div>
-                    )}
-                    {typeof creditInfo.paidEdits === 'number' && creditInfo.paidEdits > 0 && (
-                      <div>{tModal('cost.paidEdits', { count: creditInfo.paidEdits })}</div>
-                    )}
-                    <div>{tModal('cost.balance', { credits: creditInfo.currentBalance })}</div>
-                  </div>
-                </div>
-              )
+            {chapterCount > 0 && (
+              <p className="text-sm">{tModal('chapterCost', { count: chapterCount })}</p>
             )}
-
+            {(checking || chapterCount > 0) && <DirectEditPrice offer={editPurchase} />}
             {/* Error */}
             {error && (
               <div
@@ -356,38 +297,29 @@ export default function TranslateFullStoryModal({
             >
               {tModal('cancel')}
             </button>
-            {!directPayments && insufficientCredits ? (
-              <Link
-                href="/pricing#buy-credits"
-                className="px-5 py-2 rounded-lg bg-yellow-500 text-white hover:bg-yellow-600"
-              >
-                {tModal('buyCredits')}
-              </Link>
-            ) : (
-              <button
-                onClick={startTranslation}
-                disabled={
-                  checking ||
-                  busy ||
-                  !creditInfo ||
-                  !Boolean(targetLocale) ||
-                  targetEqualsCurrent ||
-                  (directPayments && !editPurchase.ready)
-                }
-                className="px-5 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
-              >
-                {creating ? (
-                  tModal('processing')
-                ) : directPayments && editPurchase.packs > 0 ? (
-                  <CheckoutActionLabel
-                    quote={editPurchase.checkout.quote}
-                    fallback={tDirect('addEditsAndContinue')}
-                  />
-                ) : (
-                  tModal(duplicate ? 'translate' : 'replaceAction')
-                )}
-              </button>
-            )}
+            <button
+              onClick={startTranslation}
+              disabled={
+                checking ||
+                busy ||
+                !chapterCount ||
+                !Boolean(targetLocale) ||
+                targetEqualsCurrent ||
+                !editPurchase.ready
+              }
+              className="px-5 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
+            >
+              {creating ? (
+                tModal('processing')
+              ) : editPurchase.packs > 0 ? (
+                <CheckoutActionLabel
+                  quote={editPurchase.checkout.quote}
+                  fallback={tDirect('addEditsAndContinue')}
+                />
+              ) : (
+                tModal(duplicate ? 'translate' : 'replaceAction')
+              )}
+            </button>
           </div>
         </div>
 

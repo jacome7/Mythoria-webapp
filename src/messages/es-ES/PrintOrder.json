@@ -26,9 +26,7 @@
       "loadingFailed": "Error al cargar los datos de la historia",
       "missingRequiredFields": "Completa todos los campos obligatorios",
       "orderFailed": "Error al realizar el pedido de impresión",
-      "insufficientCredits": "Créditos insuficientes.",
-      "loadPricingFailed": "Error al cargar información de precios",
-      "fetchCreditsFailed": "Error al obtener tu saldo de créditos"
+      "loadPricingFailed": "Error al cargar información de precios"
     },
     "addressInfo": {
       "selectShipping": "Por favor, seleccione una dirección de envío para su libro impreso.",
@@ -55,16 +53,8 @@
       "included": "Incluido",
       "printOrderFee": "Procesamiento del Pedido",
       "total": "Total",
-      "credits": "créditos",
-      "cost": "Coste",
-      "yourCredits": "Tus Créditos",
-      "insufficientCreditsTitle": "Créditos Insuficientes",
-      "needMoreCredits": "Necesitas {count} créditos más para realizar este pedido.",
-      "getMoreCredits": "Obtener Más Créditos",
       "method": "Método de Pago",
-      "creditsInfo": "El pago se deducirá de tu saldo de créditos al realizar el pedido.",
       "confirmOrder": "Confirma tu Pedido",
-      "confirmOrderDescription": "Confirma para pagar {count, plural, one {# crédito} other {# créditos}} y hacer tu pedido.",
       "hardcoverTitle": "Tapa dura",
       "binding": "Encuadernación",
       "recipient": "Contacto de entrega",

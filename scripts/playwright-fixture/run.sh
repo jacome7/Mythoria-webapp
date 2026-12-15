@@ -57,6 +57,7 @@ if [[ "${RUN_ANALYTICS_NETWORK_AUDIT:-0}" == 1 ]]; then
   export ANALYTICS_AUDIT_FRAME_ORIGIN="http://localhost:$ANALYTICS_FRAME_PORT"
 fi
 export NEXT_TELEMETRY_DISABLED=1 CLERK_TELEMETRY_DISABLED=1
+export DIRECT_PAYMENTS_ENABLED=true
 export PLAYWRIGHT_CLERK_FIXTURE=1 PLAYWRIGHT_CLERK_TICKET_AUTH=1 REFRESH_AUTH=1
 export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_$(printf 'clerk.fixture.invalid$' | base64 | tr -d '=')"
 export CLERK_SECRET_KEY=sk_live_fixture CLERK_E2E_EMAIL=author@fixture.invalid

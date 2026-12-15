@@ -1,3 +1,4 @@
+import { accountAvailable } from '@/lib/direct-payments/account';
 import { db } from './index';
 import { getActiveReferral, referralLock } from './services/referrals';
 import { referralFlags } from '@/lib/referrals/policy';
@@ -23,7 +24,6 @@ import { ClerkUserForSync } from '@/types/clerk';
 import { clerkCreationTime, canRecoverSignUp, signUpOutboxEntry } from '@/lib/analytics/signup';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
-import { pricingService } from './services/pricing';
 import { CharacterRole, CharacterAge, isValidCharacterAge } from '../types/character-enums';
 import { toAbsoluteImageUrl, toRelativeImagePath } from '../utils/image-url';
 import { normalizeLocale, detectUserLocaleFromEmail } from '@/utils/locale-utils';
@@ -140,6 +140,30 @@ async function retryAuthorCreation<T>(create: () => Promise<T>): Promise<T> {
 
 // Author operations
 export const authorService = {
+  async relinkAuthorByEmail(
+    email: string,
+    changes: Pick<
+      typeof authors.$inferInsert,
+      'clerkUserId' | 'displayName' | 'lastLoginAt' | 'preferredLocale' | 'mobilePhone'
+    >,
+  ) {
+    return db.transaction(async (tx) => {
+      // Re-read the review after acquiring the row lock. A single UPDATE can use
+      // a stale snapshot if a concurrent Clerk deletion just placed a hold.
+      const [subject] = await tx
+        .select({ id: authors.authorId })
+        .from(authors)
+        .where(eq(authors.email, email))
+        .for('update');
+      if (!subject) return;
+      const [updated] = await tx
+        .update(authors)
+        .set(changes)
+        .where(and(eq(authors.authorId, subject.id), accountAvailable()))
+        .returning();
+      return updated;
+    });
+  },
   async createAuthor(authorData: {
     clerkUserId: string;
     email: string;
@@ -150,10 +174,6 @@ export const authorService = {
     clerkCreatedAt?: number | Date;
   }) {
     const normalizedLocale = normalizeLocale(authorData.preferredLocale);
-    const initialCredits =
-      process.env.DIRECT_PAYMENTS_ENABLED === 'true'
-        ? null
-        : await pricingService.getInitialAuthorCredits();
     return db.transaction(async (tx) => {
       const [author] = await tx
         .insert(authors)
@@ -166,22 +186,8 @@ export const authorService = {
         })
         .returning();
 
-      if (initialCredits === null) {
-        const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
-        await grantDirectRegistrationAllowances(author.authorId, tx);
-      } else {
-        await tx.insert(creditLedger).values({
-          authorId: author.authorId,
-          amount: initialCredits,
-          creditEventType: 'initialCredit',
-          idempotencyKey: `initial_credit:${authorData.clerkUserId}`,
-        });
-        await tx.insert(authorCreditBalances).values({
-          authorId: author.authorId,
-          totalCredits: initialCredits,
-          lastUpdated: new Date(),
-        });
-      }
+      const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
+      await grantDirectRegistrationAllowances(author.authorId, tx);
       const occurredAt = clerkCreationTime(authorData.clerkCreatedAt);
       if (canRecoverSignUp(occurredAt)) {
         await tx
@@ -215,9 +221,10 @@ export const authorService = {
       const [updatedAuthor] = await db
         .update(authors)
         .set({ lastLoginAt: currentTime })
-        .where(eq(authors.clerkUserId, clerkUser.id))
+        .where(and(eq(authors.clerkUserId, clerkUser.id), accountAvailable()))
         .returning();
 
+      if (!updatedAuthor) throw new Error('Account unavailable');
       return updatedAuthor;
     } else {
       // User doesn't exist, try to create new user
@@ -243,29 +250,11 @@ export const authorService = {
       };
 
       try {
-        const initialCredits =
-          process.env.DIRECT_PAYMENTS_ENABLED === 'true'
-            ? null
-            : await pricingService.getInitialAuthorCredits();
         return await retryAuthorCreation(() =>
           db.transaction(async (tx) => {
             const [created] = await tx.insert(authors).values(newAuthorData).returning();
-            if (initialCredits === null) {
-              const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
-              await grantDirectRegistrationAllowances(created.authorId, tx);
-            } else {
-              await tx.insert(creditLedger).values({
-                authorId: created.authorId,
-                amount: initialCredits,
-                creditEventType: 'initialCredit',
-                idempotencyKey: `initial_credit:${clerkUser.id}`,
-              });
-              await tx.insert(authorCreditBalances).values({
-                authorId: created.authorId,
-                totalCredits: initialCredits,
-                lastUpdated: new Date(),
-              });
-            }
+            const { grantDirectRegistrationAllowances } = await import('@/lib/direct-payments');
+            await grantDirectRegistrationAllowances(created.authorId, tx);
             const occurredAt = clerkCreationTime(clerkUser.createdAt, currentTime);
             if (canRecoverSignUp(occurredAt, currentTime)) {
               await tx
@@ -292,7 +281,7 @@ export const authorService = {
           const [author] = await db
             .update(authors)
             .set({ lastLoginAt: currentTime })
-            .where(eq(authors.clerkUserId, clerkUser.id))
+            .where(and(eq(authors.clerkUserId, clerkUser.id), accountAvailable()))
             .returning();
           if (author) return author;
         }
@@ -305,17 +294,14 @@ export const authorService = {
         if (!isDuplicateEmail) throw error;
 
         // Update an existing user signing in through a different OAuth provider.
-        const [updatedAuthor] = await db
-          .update(authors)
-          .set({
-            clerkUserId: clerkUser.id,
-            displayName: newAuthorData.displayName,
-            lastLoginAt: currentTime,
-            preferredLocale: newAuthorData.preferredLocale,
-            ...(newAuthorData.mobilePhone && { mobilePhone: newAuthorData.mobilePhone }),
-          })
-          .where(eq(authors.email, newAuthorData.email))
-          .returning();
+        const updatedAuthor = await this.relinkAuthorByEmail(newAuthorData.email, {
+          clerkUserId: clerkUser.id,
+          displayName: newAuthorData.displayName,
+          lastLoginAt: currentTime,
+          preferredLocale: newAuthorData.preferredLocale,
+          ...(newAuthorData.mobilePhone && { mobilePhone: newAuthorData.mobilePhone }),
+        });
+        if (!updatedAuthor) throw new Error('Account unavailable');
         return updatedAuthor;
       }
     }
@@ -349,7 +335,10 @@ export const authorService = {
   },
 
   async getAuthorByClerkId(clerkUserId: string): Promise<typeof authors.$inferSelect | undefined> {
-    const [author] = await db.select().from(authors).where(eq(authors.clerkUserId, clerkUserId));
+    const [author] = await db
+      .select()
+      .from(authors)
+      .where(and(eq(authors.clerkUserId, clerkUserId), accountAvailable()));
     return author;
   },
 
@@ -1033,55 +1022,6 @@ export const storyCharacterService = {
 
 // Credit operations
 export const creditService = {
-  async addCreditEntry(
-    authorId: string,
-    amount: number,
-    creditEventType:
-      | 'initialCredit'
-      | 'creditPurchase'
-      | 'eBookGeneration'
-      | 'audioBookGeneration'
-      | 'printOrder'
-      | 'selfPrinting'
-      | 'refund'
-      | 'voucher'
-      | 'promotion'
-      | 'textEdit'
-      | 'imageEdit',
-    storyId?: string,
-    purchaseId?: string,
-  ) {
-    // Insert the credit ledger entry
-    const [entry] = await db
-      .insert(creditLedger)
-      .values({
-        authorId,
-        amount,
-        creditEventType,
-        storyId,
-        purchaseId,
-      })
-      .returning();
-
-    // Update or insert the author's credit balance
-    await db
-      .insert(authorCreditBalances)
-      .values({
-        authorId,
-        totalCredits: amount,
-        lastUpdated: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: authorCreditBalances.authorId,
-        set: {
-          totalCredits: sql`${authorCreditBalances.totalCredits} + ${amount}`,
-          lastUpdated: new Date(),
-        },
-      });
-
-    return entry;
-  },
-
   async getAuthorCreditBalance(authorId: string) {
     const [balance] = await db
       .select()
@@ -1106,43 +1046,6 @@ export const creditService = {
       .orderBy(desc(creditLedger.createdAt))
       .limit(limit);
   },
-  async initializeAuthorCredits(authorId: string, initialAmount: number = 0) {
-    // Add initial credit entry
-    await this.addCreditEntry(authorId, initialAmount, 'initialCredit');
-    return initialAmount;
-  },
-
-  async canAfford(authorId: string, amount: number) {
-    const balance = await this.getAuthorCreditBalance(authorId);
-    return balance >= amount;
-  },
-  async deductCredits(
-    authorId: string,
-    amount: number,
-    eventType:
-      | 'eBookGeneration'
-      | 'audioBookGeneration'
-      | 'printOrder'
-      | 'selfPrinting'
-      | 'textEdit'
-      | 'imageEdit',
-    storyId?: string,
-  ) {
-    const canAfford = await this.canAfford(authorId, amount);
-    if (!canAfford) {
-      throw new Error('Insufficient credits');
-    }
-
-    return await this.addCreditEntry(authorId, -amount, eventType, storyId);
-  },
-  async addCredits(
-    authorId: string,
-    amount: number,
-    eventType: 'creditPurchase' | 'refund' | 'voucher' | 'promotion',
-    purchaseId?: string,
-  ) {
-    return await this.addCreditEntry(authorId, amount, eventType, undefined, purchaseId);
-  },
 };
 
 // -----------------------------------------------------------------------------
@@ -1151,353 +1054,82 @@ export const creditService = {
 export const promotionCodeService = {
   async redeem(authorId: string, rawCode: string) {
     const code = rawCode.trim().toUpperCase();
-    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-      const { lockDirectAuthor, applyWalletEntry } =
-        await import('@/lib/direct-payments/entitlements');
-      return db.transaction(async (tx) => {
-        const invalid = { ok: false, error: 'invalid_code' } as const;
-        const [promo] = await tx
-          .select()
-          .from(promotionCodes)
-          .where(eq(promotionCodes.code, code))
-          .for('update');
-        const now = new Date();
-        if (
-          !promo?.active ||
-          promo.creditAmount <= 0 ||
-          (promo.validFrom && promo.validFrom > now) ||
-          (promo.validUntil && promo.validUntil < now)
-        )
-          return invalid;
-        const [used] = await tx
-          .select({
-            global: count(),
-            personal: sql<number>`count(*) filter(where ${promotionCodeRedemptions.authorId}=${authorId})::int`,
-          })
-          .from(promotionCodeRedemptions)
-          .where(eq(promotionCodeRedemptions.promotionCodeId, promo.promotionCodeId));
-        if (
-          (promo.maxGlobalRedemptions && used.global >= promo.maxGlobalRedemptions) ||
-          (promo.maxRedemptionsPerUser && used.personal >= promo.maxRedemptionsPerUser)
-        )
-          return invalid;
-        const wallet = await lockDirectAuthor(tx, authorId);
-        const [redemption] = await tx
-          .insert(promotionCodeRedemptions)
-          .values({
-            authorId,
-            promotionCodeId: promo.promotionCodeId,
-            creditsGranted: promo.creditAmount,
-          })
-          .returning();
-        const redemptionId = redemption.promotionCodeRedemptionId;
-        const amountCents = promo.creditAmount * 100;
-        await applyWalletEntry(tx, {
-          authorId,
-          amountCents,
-          kind: 'grant',
-          idempotencyKey: 'voucher:' + redemptionId,
-        });
-        return {
-          ok: true as const,
-          code,
-          redemptionId,
-          amountCents,
-          balanceCents: wallet.balanceCents + amountCents,
-        };
-      });
-    }
-    if (!code) {
-      return { ok: false, error: 'invalid_code' as const };
-    }
-
-    // UX Simplification (Phase 1): All failure reasons intentionally mapped to 'invalid_code'.
-    // This keeps user messaging consistent and avoids leaking internal state such as
-    // per-user/global limits or activation windows. Internally we could later add
-    // logging/metrics with distinct reasons without changing the external contract.
-    // Future (Referral Phase): If promo.type === 'REFERRAL', we would also credit the
-    // referrerAuthorId here (when defined) and potentially use a different creditEventType.
-
-    // Fetch code
-    const [promo] = await db.select().from(promotionCodes).where(eq(promotionCodes.code, code));
-    if (!promo || !promo.active) {
-      return { ok: false, error: 'invalid_code' as const }; // unified generic per requirement 4
-    }
-    const now = new Date();
-    if (promo.validFrom && now < promo.validFrom) {
-      return { ok: false, error: 'invalid_code' as const };
-    }
-    if (promo.validUntil && now > promo.validUntil) {
-      return { ok: false, error: 'invalid_code' as const };
-    }
-
-    // Count existing redemptions (simple approach)
-    // Previous implementation used db.execute() and assumed the return value was a plain array.
-    // Depending on the driver (pg vs postgres-js) db.execute can return an object with a rows property,
-    // which caused a runtime TypeError when destructuring. Use Drizzle's query builder + count() instead
-    // which reliably returns an array with a single row containing the aggregate value.
-    const userCountResult = await db
-      .select({ count: count() })
-      .from(promotionCodeRedemptions)
-      .where(
-        and(
-          eq(promotionCodeRedemptions.promotionCodeId, promo.promotionCodeId),
-          eq(promotionCodeRedemptions.authorId, authorId),
-        ),
-      );
-    const userCount = userCountResult[0]?.count ?? 0;
-    if (promo.maxRedemptionsPerUser && userCount >= promo.maxRedemptionsPerUser) {
-      return { ok: false, error: 'invalid_code' as const };
-    }
-    if (promo.maxGlobalRedemptions) {
-      const globalCountResult = await db
-        .select({ count: count() })
+    if (!code) return { ok: false, error: 'invalid_code' } as const;
+    if (process.env.DIRECT_PAYMENTS_ENABLED !== 'true')
+      return { ok: false, error: 'payments_paused' } as const;
+    const { lockDirectAuthor, applyWalletEntry } =
+      await import('@/lib/direct-payments/entitlements');
+    return db.transaction(async (tx) => {
+      const invalid = { ok: false, error: 'invalid_code' } as const;
+      const [promo] = await tx
+        .select()
+        .from(promotionCodes)
+        .where(eq(promotionCodes.code, code))
+        .for('update');
+      const amountCents = promo?.amountCents ?? (promo?.creditAmount ?? 0) * 100;
+      const now = new Date();
+      if (
+        !promo?.active ||
+        !Number.isSafeInteger(amountCents) ||
+        amountCents <= 0 ||
+        (promo.validFrom && promo.validFrom > now) ||
+        (promo.validUntil && promo.validUntil < now)
+      )
+        return invalid;
+      const [used] = await tx
+        .select({
+          global: count(),
+          personal: sql<number>`count(*) filter(where ${promotionCodeRedemptions.authorId}=${authorId})::int`,
+        })
         .from(promotionCodeRedemptions)
         .where(eq(promotionCodeRedemptions.promotionCodeId, promo.promotionCodeId));
-      const globalCount = globalCountResult[0]?.count ?? 0;
-      if (globalCount >= promo.maxGlobalRedemptions) {
-        return { ok: false, error: 'invalid_code' as const };
-      }
-    }
+      if (
+        (promo.maxGlobalRedemptions && used.global >= promo.maxGlobalRedemptions) ||
+        (promo.maxRedemptionsPerUser && used.personal >= promo.maxRedemptionsPerUser)
+      )
+        return invalid;
+      const wallet = await lockDirectAuthor(tx, authorId);
+      const [customer] = await tx
+        .select({ available: accountAvailable() })
+        .from(authors)
+        .where(eq(authors.authorId, authorId));
+      if (!customer || !customer.available) return invalid;
+      const [redemption] = await tx
+        .insert(promotionCodeRedemptions)
+        .values({
+          authorId,
+          promotionCodeId: promo.promotionCodeId,
+          grantedCents: amountCents,
+        })
+        .returning();
+      const redemptionId = redemption.promotionCodeRedemptionId;
 
-    if (promo.creditAmount <= 0) {
-      return { ok: false, error: 'invalid_code' as const };
-    }
-
-    // Grant credits (recorded as 'voucher'). For referral/other types we may branch here later.
-    const ledger = await creditService.addCredits(authorId, promo.creditAmount, 'voucher');
-
-    // Record redemption
-    const [redemption] = await db
-      .insert(promotionCodeRedemptions)
-      .values({
-        promotionCodeId: promo.promotionCodeId,
+      await applyWalletEntry(tx, {
         authorId,
-        creditsGranted: promo.creditAmount,
-        creditLedgerEntryId: ledger.id,
-      })
-      .returning({ redemptionId: promotionCodeRedemptions.promotionCodeRedemptionId });
-
-    const balance = await creditService.getAuthorCreditBalance(authorId);
-    return {
-      ok: true as const,
-      code,
-      creditsGranted: promo.creditAmount,
-      balance,
-      redemptionId: redemption?.redemptionId,
-    };
+        amountCents,
+        kind: 'grant',
+        idempotencyKey: 'voucher:' + redemptionId,
+      });
+      return {
+        ok: true as const,
+        code,
+        redemptionId,
+        amountCents,
+        balanceCents: wallet.balanceCents + amountCents,
+      };
+    });
   },
 };
 
 // AI Edit operations
 export const aiEditService = {
-  async getEditCount(
-    authorId: string,
-    action: 'textEdit' | 'imageEdit',
-    reader: Pick<typeof db, 'select'> = db,
-  ): Promise<number> {
-    const result = await reader
-      .select({ count: count() })
-      .from(aiEdits)
-      .where(and(eq(aiEdits.authorId, authorId), eq(aiEdits.action, action)));
-
-    return result[0]?.count || 0;
-  },
-
-  async calculateRequiredCredits(
-    authorId: string,
-    action: 'textEdit' | 'imageEdit',
-    reader: Pick<typeof db, 'select'> = db,
-  ): Promise<number> {
-    const editCount = await this.getEditCount(authorId, action, reader);
-
-    if (action === 'textEdit') {
-      // First 5 edits are free, then charge every 5th edit (6th, 11th, 16th, etc.)
-      if (editCount < 5) {
-        return 0; // Still in free tier
-      }
-
-      // Check if we need to charge for this edit (every 5th edit after the free ones)
-      const paidEdits = editCount - 4; // editCount 5 becomes paidEdits 1, etc.
-      if (paidEdits % 5 === 0) {
-        // Get pricing from database with fallback
-        try {
-          const pricing = await pricingService.getPricingByServiceCode('AiTextEditing', reader);
-          return pricing?.credits || 1; // Fallback to 1 credit
-        } catch (error) {
-          console.error('Error fetching AiTextEditing pricing:', error);
-          return 1; // Fallback to 1 credit
-        }
-      }
-      return 0;
-    } else if (action === 'imageEdit') {
-      // First image edit is free, then charge for every edit after
-      if (editCount === 0) {
-        return 0; // First edit is free
-      }
-      // Get pricing from database with fallback
-      try {
-        const pricing = await pricingService.getPricingByServiceCode('AiImageEditing', reader);
-        return pricing?.credits || 1; // Fallback to 1 credit
-      } catch (error) {
-        console.error('Error fetching AiImageEditing pricing:', error);
-        return 1; // Fallback to 1 credit
-      }
-    }
-
-    return 0;
-  },
-
-  async calculateMultipleEditCredits(
-    authorId: string,
-    action: 'textEdit' | 'imageEdit',
-    editCount: number,
-  ): Promise<{
-    totalCredits: number;
-    freeEdits: number;
-    paidEdits: number;
-    breakdown: Array<{ editNumber: number; credits: number; isFree: boolean }>;
-  }> {
-    const currentEditCount = await this.getEditCount(authorId, action);
-    const breakdown: Array<{ editNumber: number; credits: number; isFree: boolean }> = [];
-    let totalCredits = 0;
-    let freeEdits = 0;
-    let paidEdits = 0;
-
-    for (let i = 0; i < editCount; i++) {
-      const editNumber = currentEditCount + i + 1;
-      let credits = 0;
-      let isFree = true;
-
-      if (action === 'textEdit') {
-        if (editNumber <= 5) {
-          credits = 0;
-          isFree = true;
-        } else {
-          const paidEditNumber = editNumber - 5;
-          if (paidEditNumber % 5 === 0) {
-            try {
-              const pricing = await pricingService.getPricingByServiceCode('AiTextEditing');
-              credits = pricing?.credits || 1;
-              isFree = false;
-            } catch (error) {
-              console.error('Error fetching AiTextEditing pricing:', error);
-              credits = 1;
-              isFree = false;
-            }
-          }
-        }
-      } else if (action === 'imageEdit') {
-        if (editNumber === 1) {
-          credits = 0;
-          isFree = true;
-        } else {
-          try {
-            const pricing = await pricingService.getPricingByServiceCode('AiImageEditing');
-            credits = pricing?.credits || 1;
-            isFree = false;
-          } catch (error) {
-            console.error('Error fetching AiImageEditing pricing:', error);
-            credits = 1;
-            isFree = false;
-          }
-        }
-      }
-
-      breakdown.push({ editNumber, credits, isFree });
-      totalCredits += credits;
-
-      if (isFree) {
-        freeEdits++;
-      } else {
-        paidEdits++;
-      }
-    }
-
-    return {
-      totalCredits,
-      freeEdits,
-      paidEdits,
-      breakdown,
-    };
-  },
-
-  async checkEditPermission(
-    authorId: string,
-    action: 'textEdit' | 'imageEdit',
-  ): Promise<{
-    canEdit: boolean;
-    requiredCredits: number;
-    currentBalance: number;
-    editCount: number;
-    message?: string;
-    nextThreshold?: number;
-    isFree?: boolean;
-  }> {
-    const requiredCredits = await this.calculateRequiredCredits(authorId, action);
-    const currentBalance = await creditService.getAuthorCreditBalance(authorId);
-    const editCount = await this.getEditCount(authorId, action);
-
-    const canEdit = requiredCredits === 0 || currentBalance >= requiredCredits;
-
-    let message;
-    let nextThreshold;
-    const isFree = requiredCredits === 0;
-
-    if (action === 'textEdit') {
-      if (editCount < 5) {
-        const remaining = 5 - editCount;
-        message = `${remaining} free edits remaining`;
-        nextThreshold = 5;
-      } else {
-        const nextChargeAt = Math.ceil((editCount - 4) / 5) * 5 + 5;
-        const editsUntilCharge = nextChargeAt - editCount;
-        if (editsUntilCharge > 1) {
-          message = `${editsUntilCharge - 1} free edits remaining`;
-        } else if (requiredCredits > 0) {
-          message = `Next edit will cost ${requiredCredits} credit(s)`;
-        }
-        nextThreshold = nextChargeAt;
-      }
-    } else if (action === 'imageEdit') {
-      if (editCount === 0) {
-        message = `1 free edit remaining`;
-        nextThreshold = 1;
-      } else if (requiredCredits > 0) {
-        message = `Next edit will cost ${requiredCredits} credit(s)`;
-      }
-    }
-
-    if (!canEdit && requiredCredits > 0) {
-      message = `Insufficient credits. You need ${requiredCredits} credit(s) but have ${currentBalance}.`;
-    }
-
-    return {
-      canEdit,
-      requiredCredits,
-      currentBalance,
-      editCount,
-      message,
-      nextThreshold,
-      isFree,
-    };
-  },
-
+  // Legacy completion callbacks retain edit history only. Direct jobs settle their reservations separately.
   async recordSuccessfulEdit(
     authorId: string,
     storyId: string,
     action: 'textEdit' | 'imageEdit',
     metadata?: Record<string, unknown>,
   ): Promise<void> {
-    // Check if credits need to be deducted
-    const requiredCredits = await this.calculateRequiredCredits(authorId, action);
-
-    // Deduct credits if required
-    if (requiredCredits > 0) {
-      await creditService.deductCredits(authorId, requiredCredits, action, storyId);
-    }
-
-    // Record the edit action
     await db.insert(aiEdits).values({
       authorId,
       storyId,

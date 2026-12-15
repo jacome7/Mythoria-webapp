@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { matchesFaq } from '@/lib/faq-search';
 import FaqSearch from './FaqSearch';
 import FaqAccordion from './FaqAccordion';
 import { useLocale, useTranslations } from 'next-intl';
 
 interface FaqEntry {
   id: string;
+  faqKey?: string;
   title: string;
   contentMdx: string;
   questionSortOrder: number;
@@ -96,17 +98,12 @@ export default function FaqComponent({
       result = result.filter((section) => section.sectionKey === selectedSection);
     }
 
-    // Filter by search query (case-insensitive)
+    // Match the same visible content as the FAQ search API.
     if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
       result = result
         .map((section) => ({
           ...section,
-          entries: section.entries.filter(
-            (entry) =>
-              entry.title.toLowerCase().includes(query) ||
-              entry.contentMdx.toLowerCase().includes(query),
-          ),
+          entries: section.entries.filter((entry) => matchesFaq(entry, searchQuery)),
         }))
         .filter((section) => section.entries.length > 0);
     }

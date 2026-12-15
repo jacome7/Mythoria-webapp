@@ -10,8 +10,8 @@
     "pricing": {
       "eyebrow": "Transparente Preise",
       "title": "Kosten vor der Erstellung prüfen",
-      "body": "Die aktuellen Credit-Kosten werden vor jeder Bestätigung angezeigt. In der Preistabelle kannst du E-Book, Hörbuch, PDF und Druck vergleichen.",
-      "cta": "Preise und Credits ansehen"
+      "body": "Vor der Bestätigung siehst du den Gesamtpreis, den Anteil aus deinem Guthaben und den Zahlbetrag. Vergleiche E-Books, Hörbücher, druckfertige PDFs und gedruckte Exemplare.",
+      "cta": "Preise ansehen"
     },
     "related": {
       "guideEyebrow": "In-depth guide",

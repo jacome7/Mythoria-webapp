@@ -13,10 +13,8 @@ jest.mock('next-intl', () => {
   });
   return { useTranslations: () => t };
 });
-jest.mock('@/i18n/routing', () => ({ Link: 'a' }));
 jest.mock('./JobProgressModal', () => () => null);
 jest.mock('@/utils/async-job-api', () => ({ createTranslateJob: jest.fn() }));
-jest.mock('./direct-payments/DirectPaymentsProvider', () => ({ useDirectPayments: () => true }));
 jest.mock('./direct-payments/CheckoutActionLabel', () => ({ CheckoutActionLabel: () => 'pay' }));
 jest.mock('./direct-payments/DirectEditPrice', () => ({
   DirectEditPrice: () => null,

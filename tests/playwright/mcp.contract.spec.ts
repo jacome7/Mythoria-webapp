@@ -94,9 +94,10 @@ test.describe('MCP contract coverage (anonymous)', () => {
     expect(byName.get('mythoria.story.share_revoke_link')?.securitySchemes).toEqual(
       protectedSecuritySchemes,
     );
-    expect(byName.get('mythoria.credits.check_eligibility')?.securitySchemes).toEqual(
+    expect(byName.get('mythoria.account.payment_history')?.securitySchemes).toEqual(
       protectedSecuritySchemes,
     );
+    expect([...byName.keys()].some((name) => name.startsWith('mythoria.credits.'))).toBe(false);
 
     expect((byName.get('mythoria.account.story_list')?._meta as JsonRecord)?.ui).toEqual({
       resourceUri: 'ui://mythoria/story-library-v1.html',
@@ -146,7 +147,7 @@ test.describe('MCP contract coverage (anonymous)', () => {
   test('help search and browse support product-info question answering', async ({ request }) => {
     const search = await postTool(request, 'mythoria.help.search', {
       locale: 'en-US',
-      question: 'How do credits work?',
+      question: 'How is my euro balance used at checkout?',
     });
     expect(search.ok()).toBeTruthy();
     const searchBody = (await search.json()) as JsonRecord;
@@ -156,7 +157,7 @@ test.describe('MCP contract coverage (anonymous)', () => {
       matches: Array<{ question: string; relevanceScore?: number }>;
       topHits: Array<{ question: string }>;
     }>(searchBody);
-    expect(searchPayload.question).toBe('How do credits work?');
+    expect(searchPayload.question).toBe('How is my euro balance used at checkout?');
     expect(searchPayload.matches.length).toBeGreaterThan(0);
     expect(searchPayload.topHits.length).toBeGreaterThan(0);
 

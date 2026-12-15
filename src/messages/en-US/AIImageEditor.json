@@ -23,12 +23,12 @@
       "dragDropOrClick": "Drag & drop or click to select an image",
       "selectImage": "Select Image",
       "processing": "Processing...",
-      "editUsesCredit": "Uses 1 image credit"
+      "editUsesCredit": "Uses one AI image edit"
     },
     "radio": {
       "legend": "How should we use your photo?",
       "asIs": "Using photo as‑is, no modification (free)",
-      "convert": "Convert and edit photo to the {style} style (uses 1 credit)",
+      "convert": "Convert your photo to the {style} style using one image edit",
       "defaultStyle": "selected"
     },
     "placeholders": {
@@ -42,7 +42,7 @@
     },
     "errors": {
       "describeChanges": "Please describe the changes you want to make to the image",
-      "unableToCheckCredits": "Unable to check credits. Please try again.",
+      "unableToCheckCredits": "Couldn’t load your available edits. Please try again.",
       "failedToGenerate": "Failed to generate new image. Please try again.",
       "failedToReplace": "Failed to replace image. Please try again."
     },

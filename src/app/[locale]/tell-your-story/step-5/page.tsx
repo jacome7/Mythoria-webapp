@@ -3,7 +3,6 @@
 import { Show, RedirectToSignIn, useAuth } from '@clerk/nextjs';
 import { useState, useEffect, Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   PiArrowRight,
@@ -17,17 +16,13 @@ import ThemedArtwork from '@/components/ThemedArtwork';
 import StepNavigation from '@/components/StepNavigation';
 import ProgressIndicator from '@/components/ProgressIndicator';
 import StoryGenerationProgress from '@/components/StoryGenerationProgress';
-import { getGoogleAnalyticsContext, trackStoryCreation } from '@/lib/analytics';
-import { conversions } from '@/lib/openai-ads/events';
-import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
-import { forgetWhispererDraft } from '@/lib/story-whisperer/draft-pointer';
+import { trackStoryCreation } from '@/lib/analytics';
 import { getCurrentStoryId, getStep1Data } from '@/lib/story-session';
 import { fetchStoryData } from '@/lib/story';
 import { useStorySessionGuard } from '@/hooks/useStorySessionGuard';
 import type { StoryData } from '@/types/story';
 import { isPremiumBookAudience, premiumBookType } from '@/lib/premium-children-book/contract';
 import styles from './Confirmation.module.css';
-import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import { CheckoutPrice } from '@/components/direct-payments/DirectPrice';
 import { useDirectCheckout } from '@/components/direct-payments/useDirectCheckout';
 import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
@@ -60,13 +55,6 @@ const storyOutcomes = [
   { label: 'confirmation.requestPrint', Icon: PiPrinter },
   { label: 'confirmation.listenOnline', Icon: PiHeadphones },
 ] as const;
-
-interface EbookPricing {
-  id: string;
-  name: string;
-  cost: number;
-  serviceCode: string;
-}
 
 export default function Step5PageWrapper() {
   return (
@@ -106,23 +94,21 @@ function Step5Page({
   const tBook = useTranslations('PremiumBook');
   const tRecovery = useTranslations('Recovery');
   const tGraphicalStyles = useTranslations('GraphicalStyles');
-  const directPaymentsEnabled = useDirectPayments();
-  const directPayments = directPaymentsEnabled || Boolean(recoveryOrderId);
+
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+
   const [storyGenerationStarted, setStoryGenerationStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editStoryDetails, setEditStoryDetails] = useState(false);
+
   const sessionStoryId = useStorySessionGuard({ enabled: !editStoryId && !recoveryOrderId });
   const currentStoryId = editStoryId ?? sessionStoryId;
   const [storyData, setStoryData] = useState<StoryData | null>(null);
-  const [userCredits, setUserCredits] = useState<number | null>(null);
-  const [ebookPricing, setEbookPricing] = useState<EbookPricing | null>(null);
+
   const hasTrackedStepView = useRef(false);
-  const generationIdempotencyKey = useRef<string | null>(null);
+
   const isPremiumBook = storyData?.bookType === premiumBookType;
   const checkout = useDirectCheckout(
-    directPayments && storyData && currentStoryId && !storyGenerationStarted
+    storyData && currentStoryId && !storyGenerationStarted
       ? {
           product: isPremiumBook ? 'premium_ebook' : 'ebook',
           targetId: currentStoryId,
@@ -133,12 +119,9 @@ function Step5Page({
     isPremiumBook &&
     storyData.bookFormatEditable &&
     (!storyData.premiumBookPilot || !isPremiumBookAudience(storyData.targetAudience));
-  const creditShortfall =
-    ebookPricing && userCredits !== null ? Math.max(ebookPricing.cost - userCredits, 0) : 0;
-  const hasInsufficientCredits = creditShortfall > 0;
-  const canGenerate = directPayments
-    ? Boolean(checkout.quote && !['refunded', 'expired'].includes(checkout.quote.status ?? ''))
-    : ebookPricing !== null && userCredits !== null && !hasInsufficientCredits;
+  const canGenerate = Boolean(
+    checkout.quote && !['refunded', 'expired'].includes(checkout.quote.status ?? ''),
+  );
 
   const loadStoryData = async (storyId: string) => {
     try {
@@ -147,9 +130,8 @@ function Step5Page({
       if (
         !recoveryOrderId &&
         !retryStory &&
-        (directPayments || data.bookType === premiumBookType) &&
         (data.status === 'writing' || data.status === 'published') &&
-        (!directPayments || !['failed', 'cancelled'].includes(data.storyGenerationStatus ?? ''))
+        !['failed', 'cancelled'].includes(data.storyGenerationStatus ?? '')
       ) {
         setStoryGenerationStarted(true);
       }
@@ -159,74 +141,33 @@ function Step5Page({
     }
   };
 
-  const fetchUserCredits = async () => {
-    try {
-      const response = await fetch('/api/my-credits');
-      if (!response.ok) {
-        throw new Error('Failed to fetch user credits');
-      }
-      const { currentBalance } = await response.json();
-      if (typeof currentBalance !== 'number' || !Number.isFinite(currentBalance)) {
-        throw new Error('User credit balance is unavailable');
-      }
-      setUserCredits(currentBalance);
-    } catch (error) {
-      console.error('Error fetching user credits:', error);
-      setError(tStoryStepsStep5('alerts.failedToFetchUserCredits'));
-    }
-  };
-
-  const fetchEbookPricing = async () => {
-    try {
-      const response = await fetch(
-        `/api/pricing/services?storyId=${encodeURIComponent(currentStoryId || '')}`,
-      );
-      if (!response.ok) {
-        throw new Error('Failed to fetch pricing data');
-      }
-      const {
-        services,
-        productProfile,
-      }: { services: EbookPricing[]; productProfile: 'standard' | 'biographer' } =
-        await response.json();
-      const serviceCode =
-        productProfile === 'biographer' ? 'biographerBookGeneration' : 'eBookGeneration';
-      const ebook = services.find((service) => service.serviceCode === serviceCode);
-      if (!ebook || !Number.isFinite(ebook.cost)) {
-        throw new Error('Digital book pricing is unavailable');
-      }
-      setEbookPricing(ebook);
-    } catch (error) {
-      console.error('Error fetching pricing data:', error);
-      setError(tStoryStepsStep5('alerts.failedToFetchPricingData'));
-    }
-  };
-
   useEffect(() => {
     if (!currentStoryId) return;
 
-    Promise.all([
-      loadStoryData(currentStoryId),
-      ...(directPayments ? [] : [fetchUserCredits(), fetchEbookPricing()]),
-    ]).finally(() => {
+    void loadStoryData(currentStoryId).finally(() => {
       setLoading(false);
     });
-  }, [currentStoryId, directPayments, recoveryOrderId, retryStory]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentStoryId, recoveryOrderId, retryStory]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!isSignedIn || loading || !currentStoryId || !storyData || hasTrackedStepView.current)
+    if (
+      !isSignedIn ||
+      loading ||
+      !currentStoryId ||
+      !storyData ||
+      (!checkout.quote && !checkout.error) ||
+      hasTrackedStepView.current
+    )
       return;
 
     hasTrackedStepView.current = true;
     trackStoryCreation.stepViewed({
       step: 5,
       story_id: currentStoryId,
-      has_pricing: !!ebookPricing,
-      ebook_cost: ebookPricing?.cost,
-      user_credits: userCredits ?? undefined,
+      has_pricing: !!checkout.quote,
       can_generate: canGenerate,
     });
-  }, [canGenerate, currentStoryId, ebookPricing, isSignedIn, loading, storyData, userCredits]);
+  }, [canGenerate, currentStoryId, checkout.quote, checkout.error, isSignedIn, loading, storyData]);
 
   const getBookDetails = (story: StoryData) => {
     const step1Data =
@@ -241,144 +182,23 @@ function Step5Page({
   };
 
   const handleCompleteStory = async () => {
-    if (directPayments && currentStoryId && storyData && !needsFormatCorrection) {
-      trackStoryCreation.generateClicked({
-        step: 5,
-        story_id: currentStoryId,
-        has_story_data: true,
-        has_pricing: true,
-        can_generate: true,
-      });
-      await checkout.purchase({
-        kind: 'ebook',
-        storyId: currentStoryId,
-        body: {
-          features: { ebook: true, printed: false, audiobook: false },
-          expectedBookType: storyData.bookType,
-          ...getBookDetails(storyData),
-        },
-      });
-      return;
-    }
-    const blockedReason =
-      !currentStoryId || !storyData
-        ? 'story_data_missing'
-        : !ebookPricing
-          ? 'pricing_missing'
-          : userCredits === null
-            ? 'credits_missing'
-            : hasInsufficientCredits
-              ? 'insufficient_credits'
-              : undefined;
+    if (!currentStoryId || !storyData || needsFormatCorrection || !canGenerate) return;
     trackStoryCreation.generateClicked({
       step: 5,
-      story_id: currentStoryId || undefined,
-      has_story_data: !!storyData,
-      has_pricing: !!ebookPricing,
-      ebook_cost: ebookPricing?.cost,
-      user_credits: userCredits ?? undefined,
-      can_generate: canGenerate,
-      blocked_reason: blockedReason,
+      story_id: currentStoryId,
+      has_story_data: true,
+      has_pricing: true,
+      can_generate: true,
     });
-
-    if (!currentStoryId || !storyData || !ebookPricing || userCredits === null) {
-      setError(tStoryStepsStep5('storyDataNotAvailable'));
-      return;
-    }
-    if (needsFormatCorrection) {
-      setError(tBook('correctFormat'));
-      return;
-    }
-
-    if (hasInsufficientCredits) {
-      setError(tStoryStepsStep5('alerts.insufficientCreditsError'));
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-    setEditStoryDetails(false);
-
-    try {
-      const analyticsContext = await getGoogleAnalyticsContext();
-      if (!analyticsContext) {
-        console.warn('[Analytics] Story generation is continuing without GA4 context');
-      }
-      generationIdempotencyKey.current ||= crypto.randomUUID();
-
-      const response = await fetch('/api/stories/complete', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          storyId: currentStoryId,
-          idempotencyKey: generationIdempotencyKey.current,
-          features: { ebook: true, printed: false, audiobook: false },
-          expectedBookType: storyData.bookType,
-          ...getBookDetails(storyData),
-          analyticsContext,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        const details: unknown[] =
-          response.status === 400 && Array.isArray(errorData?.details) ? errorData.details : [];
-        const fieldMessages = details.flatMap((detail) => {
-          if (!detail || typeof detail !== 'object' || !('field' in detail) || !('code' in detail))
-            return [];
-          if (detail.field === 'customAuthor') {
-            return [
-              detail.code === 'too_long'
-                ? tStoryStepsStep5('alerts.authorNameTooLong')
-                : tStoryStepsStep5('alerts.authorNameInvalid'),
-            ];
-          }
-          if (detail.field === 'dedicationMessage') {
-            return [
-              detail.code === 'too_long'
-                ? tStoryStepsStep5('alerts.dedicationTooLong')
-                : tStoryStepsStep5('alerts.dedicationInvalid'),
-            ];
-          }
-          return [];
-        });
-        setEditStoryDetails(fieldMessages.length > 0);
-        setError(
-          fieldMessages.length
-            ? [...new Set(fieldMessages)].join(' ')
-            : response.status === 422 &&
-                typeof errorData?.error === 'string' &&
-                (errorData.error.startsWith('book_type_') ||
-                  errorData.error === 'invalid_book_format' ||
-                  errorData.error === 'incompatible_book_features')
-              ? tBook('reviewFormat')
-              : response.status === 409
-                ? tStoryStepsStep5('alerts.insufficientCreditsError')
-                : tStoryStepsStep5('alerts.failedToCompleteStory'),
-        );
-        return;
-      }
-
-      const result = await response.json();
-      console.log('Story generation started:', result);
-      setUserCredits(result.remainingCredits);
-      if (typeof result?.adEventId === 'string' && result.adEventId) {
-        const runId = typeof result.runId === 'string' ? result.runId : '';
-        trackOpenAiAdsEvent({ ...conversions.storyLead(runId), eventId: result.adEventId });
-      }
-
-      if (userId) forgetWhispererDraft(userId, currentStoryId, true);
-
-      // Show the progress component instead of navigating to next step
-      setStoryGenerationStarted(true);
-    } catch (error) {
-      console.error('Error completing story:', error);
-      setError(tStoryStepsStep5('alerts.failedToCompleteStory'));
-    } finally {
-      setSubmitting(false);
-    }
+    await checkout.purchase({
+      kind: 'ebook',
+      storyId: currentStoryId,
+      body: {
+        features: { ebook: true, printed: false, audiobook: false },
+        expectedBookType: storyData.bookType,
+        ...getBookDetails(storyData),
+      },
+    });
   };
 
   if (loading && (!recoveryOrderId || currentStoryId)) {
@@ -406,8 +226,8 @@ function Step5Page({
               storyId={currentStoryId!}
               storyTitle={storyData?.title}
               premiumBook={isPremiumBook}
-              paymentHistoryUrl={directPayments ? `/${locale}/credits-and-payments` : undefined}
-              retryUrl={directPayments ? bookReviewPath(locale, currentStoryId!) : undefined}
+              paymentHistoryUrl={'/' + locale + '/credits-and-payments'}
+              retryUrl={bookReviewPath(locale, currentStoryId!)}
             />
           </div>
         ) : (
@@ -422,14 +242,6 @@ function Step5Page({
               {error && (
                 <div className="alert alert-error mb-4" role="alert">
                   <span>{error}</span>
-                  {editStoryDetails && (
-                    <Link
-                      className="link"
-                      href={`/${locale}/tell-your-story/step-1?returnTo=review`}
-                    >
-                      {tStoryStepsStep5('alerts.editStoryDetails')}
-                    </Link>
-                  )}
                 </div>
               )}
 
@@ -517,60 +329,11 @@ function Step5Page({
                     </p>
                   </section>
 
-                  {directPayments ? (
-                    <CheckoutPrice {...checkout} />
-                  ) : (
-                    (ebookPricing || userCredits !== null) && (
-                      <div className={styles.credits}>
-                        {ebookPricing && (
-                          <p className={styles.cost}>
-                            {tStoryStepsStep5('confirmation.digitalBook', {
-                              count: ebookPricing.cost,
-                            })}
-                          </p>
-                        )}
-                        {userCredits !== null && (
-                          <p className={styles.balance}>
-                            {tStoryStepsStep5('confirmation.currentBalance')}{' '}
-                            <strong
-                              className={
-                                hasInsufficientCredits ? styles.lowBalance : styles.availableBalance
-                              }
-                            >
-                              {tStoryStepsStep5('confirmation.balanceCredits', {
-                                count: userCredits,
-                              })}
-                            </strong>
-                          </p>
-                        )}
-                      </div>
-                    )
-                  )}
+                  <CheckoutPrice {...checkout} />
 
                   {needsFormatCorrection && (
                     <div role="alert" className="alert alert-warning mt-4">
                       {tBook('correctFormat')}
-                    </div>
-                  )}
-
-                  {!directPayments && hasInsufficientCredits && (
-                    <div className="alert alert-warning mt-4" role="status">
-                      <div className="flex flex-col items-center">
-                        <span className="font-semibold text-gray-800">
-                          {tStoryStepsStep5('insufficientCreditsTitle')}
-                        </span>
-                        <span className="mt-2 text-sm text-gray-700">
-                          {tStoryStepsStep5('needMoreCredits', {
-                            count: creditShortfall,
-                          })}
-                        </span>
-                        <a
-                          href={`/${locale}/pricing#buy-credits`}
-                          className="btn btn-outline btn-sm mt-2"
-                        >
-                          {tStoryStepsStep5('getMoreCredits')}
-                        </a>
-                      </div>
                     </div>
                   )}
                 </>
@@ -593,26 +356,20 @@ function Step5Page({
                         : '/tell-your-story/step-4'
                   }
                   nextDisabled={
-                    !storyData ||
-                    submitting ||
-                    checkout.busy ||
-                    !canGenerate ||
-                    needsFormatCorrection
+                    !storyData || checkout.busy || !canGenerate || needsFormatCorrection
                   }
-                  busy={submitting || checkout.busy}
+                  busy={checkout.busy}
                   onNext={storyData ? handleCompleteStory : undefined}
                   prevLabel={tStoryStepsStep5('confirmation.back')}
                   nextLabel={
-                    submitting || checkout.busy ? (
+                    checkout.busy ? (
                       tStoryStepsStep5('startingGeneration')
-                    ) : directPayments ? (
+                    ) : (
                       <CheckoutActionLabel
                         quote={checkout.quote}
                         fallback={tStoryStepsStep5('generateMyStory')}
                         generate
                       />
-                    ) : (
-                      tStoryStepsStep5('generateMyStory')
                     )
                   }
                   inline

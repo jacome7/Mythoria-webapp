@@ -7,20 +7,33 @@
       "help": "Para manter tudo próximo e pessoal, diga-nos como prefere ser chamado.",
       "label": "O seu nome preferido"
     },
-    "tailor": { "section": "Ajude-nos a personalizar a sua experiência (Opcional)" },
-    "gender": { "label": "Género" },
-    "literaryAge": { "label": "Faixa de idade" },
+    "tailor": {
+      "section": "Ajude-nos a personalizar a sua experiência (Opcional)"
+    },
+    "gender": {
+      "label": "Género"
+    },
+    "literaryAge": {
+      "label": "Faixa de idade"
+    },
     "primaryGoal": {
       "label": "Quais são os seus principais objetivos?",
       "otherPlaceholder": "(Opcional) Diga-nos mais"
     },
-    "audience": { "label": "Para quem costuma criar histórias?" },
-    "interests": { "label": "Que tipo de histórias gosta?" },
+    "audience": {
+      "label": "Para quem costuma criar histórias?"
+    },
+    "interests": {
+      "label": "Que tipo de histórias gosta?"
+    },
     "pickOne": "Escolha uma",
     "gift": {
       "section": "Um presente para começar!",
-      "copy": "A criatividade merece um empurrão. Oferecemos-lhe {credits} créditos gratuitos para usar na sua primeira história, sem compromisso.",
-      "button": { "claimed": "Já recebeu os seus créditos", "start": "Comece a sua história" }
+      "copy": "O seu primeiro eBook ilustrado completo é gratuito. Pode lê-lo online e partilhá-lo.",
+      "button": {
+        "claimed": "O seu eBook gratuito já está disponível",
+        "start": "Comece a sua história"
+      }
     },
     "ideas": {
       "section": "O que pode criar? Algumas ideias:",

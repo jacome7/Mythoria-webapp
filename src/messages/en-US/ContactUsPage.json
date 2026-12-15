@@ -8,17 +8,17 @@
       "featureIdeas": "Feature Ideas",
       "reportBug": "Report a Bug",
       "delivery": "Printed Book Delivery",
-      "credits": "Credits & Payments",
       "general": "General Support",
-      "businessPartnership": "Business Partnership"
+      "businessPartnership": "Business Partnership",
+      "balanceAndPayments": "Balance and payments"
     },
     "categoriesShort": {
       "featureIdeas": "Feature Ideas",
       "reportBug": "Report a Bug",
       "delivery": "Printed Book Delivery",
-      "credits": "Credits & Payments",
       "businessPartnership": "Business Partnership",
-      "general": "General Support"
+      "general": "General Support",
+      "balanceAndPayments": "Balance and payments"
     },
     "form": {
       "title": "Contact Form",
@@ -42,8 +42,8 @@
     },
     "bonus": {
       "title": "Help Improve Mythoria",
-      "content": "If you report a valid bug or suggest a feature that helps other storytellers, we may thank you with bonus credits.",
-      "disclaimer": "(*) Bonus credits are reviewed by the Mythoria team and awarded at our discretion.",
+      "content": "Share a reproducible bug or an idea that would help other storytellers. The team may thank you with a reward.",
+      "disclaimer": "The team reviews reports and awards rewards at its discretion.",
       "closing": "Thank you for helping us write Mythoria's next chapter."
     },
     "faqTitle": "Frequently Asked Questions"

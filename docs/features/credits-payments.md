@@ -1,8 +1,10 @@
-# Credits & Payments
+# Legacy credit orders and payment history
+
+The current purchase and balance contract is the [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md). The sections below document legacy payment history and the original cart for troubleshooting saved links and callbacks. Do not use these old prices or routes for new commerce. Current APIs return integer euro cents and separate gift and edit counts.
 
 ## Overview
 
-Mythoria uses a credit-based economy for paid services such as e-books, printed books, audiobook generation, and AI-assisted editing. Credits are purchased in bundles and spent when users trigger billable actions.
+Before 15 December 2026 Mythoria used a credit-based economy for paid services such as e-books, printed books, audiobook generation, and AI-assisted editing. Credits are purchased in bundles and spent when users trigger billable actions.
 
 ## End-User Experience
 

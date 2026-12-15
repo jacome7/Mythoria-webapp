@@ -1,7 +1,7 @@
 {
   "DeleteAccount": {
     "title": "Eliminar cuenta",
-    "subtitle": "Elimina tu cuenta y todos tus datos asociados de Mythoria de forma permanente",
+    "subtitle": "Elimina tu cuenta y tu contenido personal de forma permanente.",
     "notLoggedIn": {
       "title": "Instrucciones para eliminar la cuenta",
       "description": "Inicia sesión en la cuenta de Mythoria que quieres eliminar. Volverás a esta página después de iniciar sesión.",
@@ -9,7 +9,7 @@
       "steps": {
         "title": "Después de iniciar sesión",
         "step1": "Selecciona «{deleteButton}».",
-        "step2": "Introduce el correo electrónico de tu cuenta y selecciona «{confirmButton}» para confirmar."
+        "step2": "Revisa el saldo restante, introduce tu correo electrónico y selecciona «{confirmButton}»."
       },
       "contact": "Si no puedes iniciar sesión, escribe a <email></email> para obtener ayuda con tu solicitud de eliminación."
     },
@@ -20,7 +20,7 @@
         "title": "Se eliminará:",
         "item1": "Tu perfil e información personal",
         "item2": "Todos tus libros e historias creados",
-        "item3": "Cualquier crédito pendiente en tu cuenta",
+        "item3": "Tu saldo restante y las ediciones sin usar",
         "item4": "Tu historial y preferencias"
       },
       "deleteButton": "Eliminar mi cuenta"
@@ -32,22 +32,25 @@
       "emailMismatch": "El correo no coincide con el de tu cuenta",
       "cancel": "Cancelar",
       "confirmDelete": "Eliminar cuenta",
-      "deleting": "Eliminando..."
+      "deleting": "Eliminando...",
+      "forfeit": "Entiendo que al cerrar mi cuenta perderé definitivamente mi saldo de {amount}."
     },
     "warning": {
       "title": "Advertencia: esta acción es irreversible",
-      "description": "Una vez eliminada tu cuenta, todos tus datos, incluidos los libros creados, créditos pendientes e información personal, se borrarán definitivamente y no se podrán recuperar."
+      "description": "Tus libros y tu perfil se eliminarán de forma permanente. Conservamos los registros financieros necesarios para la contabilidad y los reembolsos."
     },
     "legal": {
-      "title": "Cumplimiento legal",
-      "description": "Este proceso cumple con el RGPD Artículo 17 (derecho de supresión) y la sección 3(d)(i) de los Términos de la Plataforma de Facebook, garantizando tu derecho a eliminar tus datos personales."
+      "title": "Tus derechos",
+      "description": "Cerrar tu cuenta no afecta a tus derechos legales de reembolso. Si tienes dudas sobre un pago, contacta con atención al cliente."
     },
     "errors": {
       "deletionFailed": "No se pudo eliminar la cuenta. Inténtalo de nuevo o contacta con soporte si el problema persiste.",
       "networkError": "Error de red. Comprueba tu conexión e inténtalo de nuevo.",
       "failedToDeleteAccount": "No se pudo eliminar la cuenta. Inténtalo más tarde.",
       "deletionError": "Se produjo un error al eliminar tu cuenta. Contacta con soporte para recibir ayuda.",
-      "deletionAlert": "Se produjo un error al eliminar tu cuenta. Inténtalo de nuevo o contacta con soporte."
+      "deletionAlert": "Se produjo un error al eliminar tu cuenta. Inténtalo de nuevo o contacta con soporte.",
+      "changed": "Tu saldo ha cambiado. Revisa el nuevo importe antes de confirmar.",
+      "pending": "Hay un pago, reembolso o pedido en curso. Espera a que termine o contacta con soporte antes de eliminar tu cuenta."
     }
   }
 }

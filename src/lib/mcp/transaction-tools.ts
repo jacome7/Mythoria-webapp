@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { DEFAULT_CURRENCY } from '@/config/currency';
-import { creditPackagesService, paymentService } from '@/db/services';
+import { paymentService } from '@/db/services';
 import { type McpAuthContext, requireAuthor } from './auth';
 import { executeTool } from './tool-execution';
 import { resolveToolRequiredScopes, TOOL_NAMES } from './tool-metadata';
@@ -48,12 +47,7 @@ export function registerTransactionTools(server: McpServer, authContext: McpAuth
             currency: tx.currency,
             status: tx.status,
             provider: tx.provider,
-            ...(process.env.DIRECT_PAYMENTS_ENABLED === 'true'
-              ? {
-                  service:
-                    (tx.creditBundle as { directProduct?: string })?.directProduct ?? 'legacy',
-                }
-              : { creditBundle: tx.creditBundle }),
+            service: (tx.creditBundle as { directProduct?: string })?.directProduct ?? 'legacy',
             fiscalDocument: tx.fiscalDocument,
             invoiceId: tx.fiscalDocument?.fullDocNumber ?? tx.stripeInvoiceId,
             invoiceHostedUrl: tx.fiscalDocument?.pdfUrl ?? tx.stripeInvoiceHostedUrl,
@@ -64,40 +58,6 @@ export function registerTransactionTools(server: McpServer, authContext: McpAuth
           })),
           guidance:
             'Use this to summarize purchase history and reconcile payments. Mention status (e.g., paid, pending, failed).',
-        };
-
-        return toJsonContent(payload);
-      }),
-  );
-
-  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') return;
-  server.registerTool(
-    TOOL_NAMES.catalogCreditPackages,
-    {
-      description:
-        'Use this when users ask which credit bundles are available. Does not require authentication.',
-      annotations: {
-        readOnlyHint: true,
-      },
-    },
-    async () =>
-      executeTool(TOOL_NAMES.catalogCreditPackages, authContext, undefined, async () => {
-        const packages = await creditPackagesService.getActiveCreditPackages();
-
-        const payload = {
-          total: packages.length,
-          options: packages.map((pkg) => ({
-            id: pkg.id,
-            key: pkg.key,
-            credits: pkg.credits,
-            price: pkg.price,
-            currency: DEFAULT_CURRENCY,
-            bestValue: pkg.bestValue,
-            popular: pkg.popular,
-            icon: pkg.icon,
-          })),
-          guidance:
-            'Recommend a package by credits/price. If the user is logged in, combine with account payment and credit usage tools to tailor suggestions.',
         };
 
         return toJsonContent(payload);

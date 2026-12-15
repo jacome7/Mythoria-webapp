@@ -1,13 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import {
-  authorCreditBalances,
-  creditLedger,
-  directEntitlementLedger,
-  directOrders,
-  printFulfillments,
-  printRequests,
-} from '@/db/schema';
+import { creditLedger, directOrders, printFulfillments, printRequests } from '@/db/schema';
 import {
   applyWalletEntry,
   lockDirectAuthor,
@@ -113,7 +106,7 @@ export async function requestPrintCancellation(authorId: string, printRequestId:
   });
 }
 
-async function refundLegacyPrint(tx: DirectTransaction, order: Order, at: Date) {
+async function refundLegacyPrint(tx: DirectTransaction, order: Order) {
   const { authorId, creditsSpent } = order.fulfillment;
   if (!creditsSpent) return { creditsReturned: 0, walletCentsReturned: 0 };
   const [debit] = await tx
@@ -135,48 +128,17 @@ async function refundLegacyPrint(tx: DirectTransaction, order: Order, at: Date) 
     );
   }
 
-  const [cutover] = await tx
-    .select({ id: directEntitlementLedger.authorId })
-    .from(directEntitlementLedger)
-    .where(
-      and(
-        eq(directEntitlementLedger.kind, 'grant'),
-        eq(directEntitlementLedger.actionId, 'registration'),
-        eq(directEntitlementLedger.product, 'legacy_migration'),
-      ),
-    )
-    .limit(1);
   const idempotencyKey = `print_cancellation:${order.request.id}`;
-  if (cutover) {
-    const walletCentsReturned = creditsSpent * 100;
-    await lockDirectAuthor(tx, authorId);
-    await applyWalletEntry(tx, {
-      authorId,
-      kind: 'refund_to_balance',
-      amountCents: walletCentsReturned,
-      idempotencyKey,
-    });
-    return { creditsReturned: 0, walletCentsReturned };
-  }
 
-  await tx.insert(creditLedger).values({
+  const walletCentsReturned = creditsSpent * 100;
+  await lockDirectAuthor(tx, authorId);
+  await applyWalletEntry(tx, {
     authorId,
-    amount: creditsSpent,
-    creditEventType: 'refund',
-    storyId: order.request.storyId,
+    kind: 'refund_to_balance',
+    amountCents: walletCentsReturned,
     idempotencyKey,
   });
-  const [balance] = await tx
-    .update(authorCreditBalances)
-    .set({
-      totalCredits: sql`${authorCreditBalances.totalCredits} + ${creditsSpent}`,
-      lastUpdated: at,
-    })
-    .where(eq(authorCreditBalances.authorId, authorId))
-    .returning({ authorId: authorCreditBalances.authorId });
-  if (!balance)
-    throw new PrintError('print_refund_unverified', 'The purchaser credit balance is missing.');
-  return { creditsReturned: creditsSpent, walletCentsReturned: 0 };
+  return { creditsReturned: 0, walletCentsReturned };
 }
 
 async function refundDirectPrint(
@@ -224,12 +186,6 @@ export async function cancelPrintBeforeDispatch(previous: Order, reason: string,
   const directOrderId = readDirectPrintOrderId(previous.request.printingOptions);
   return db
     .transaction(async (tx) => {
-      // The cutover takes conflicting table locks before reading or copying legacy balances.
-      if (!directOrderId && previous.fulfillment.creditsSpent > 0) {
-        await tx.execute(
-          sql`lock table credit_ledger, author_credit_balances in row exclusive mode`,
-        );
-      }
       // Keep payment locks ahead of fulfillment locks, as supplier release and refunds do.
       const payment = directOrderId
         ? await lockDirectOrder(tx, previous.fulfillment.authorId, directOrderId)
@@ -248,7 +204,7 @@ export async function cancelPrintBeforeDispatch(previous: Order, reason: string,
       const at = nextUpdateTime(order);
       const refund = directOrderId
         ? await refundDirectPrint(tx, order, payment, actor, at)
-        : await refundLegacyPrint(tx, order, at);
+        : await refundLegacyPrint(tx, order);
       const notifyPurchaser = Boolean(directOrderId || order.fulfillment.creditsSpent > 0);
       const [fulfillment] = await tx
         .update(printFulfillments)

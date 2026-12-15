@@ -9,7 +9,7 @@
     "loading": "Traitement...",
     "errors": {
       "enterRequest": "Veuillez saisir votre demande d'édition",
-      "unableToCheckCredits": "Impossible de vérifier les crédits. Veuillez réessayer.",
+      "unableToCheckCredits": "Impossible de charger vos modifications disponibles. Réessayez.",
       "failedToEdit": "N'a pas réussi à modifier l'histoire. Veuillez réessayer."
     },
     "editScopeLabel": "Modifier la portée",
@@ -21,20 +21,10 @@
     "fullStoryExplanation": {
       "title": "Comment fonctionne l'édition complète",
       "item1": "AI appliquera votre demande à tous les chapitres de l'histoire",
-      "item2": "Chaque modification du chapitre compte comme une modification de votre utilisation de crédit",
+      "item2": "Chaque chapitre modifié avec succès utilise une modification de texte.",
       "item3": "Toutes les modifications réussies seront automatiquement enregistrées",
       "item4": "Vous pouvez consulter les modifications une fois la modification terminée",
       "item5": "Si certains chapitres ne parviennent pas à modifier, ceux qui réussissent seront toujours enregistrés"
-    },
-    "costEstimation": {
-      "title": "Estimation des coûts",
-      "freeEdit": "Cette modification est gratuite!",
-      "costEdit": "Cette modification coûtera {credits} crédit{plural}",
-      "currentBalance": "• Crédits actuels: {credits}",
-      "editCount": "• Nombre d'éditions: {count} (seuil suivant: {threshold})",
-      "freeChapterEdits": "• {count} modifications de chapitre gratuit",
-      "paidChapterEdits": "• {count} modifications du chapitre payant",
-      "message": "• {message}"
     }
   }
 }

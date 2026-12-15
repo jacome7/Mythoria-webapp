@@ -141,6 +141,7 @@ export default async function EuroHistory({
     })[p.status];
   const matched = new Set(orders.map(({ order }) => order.paymentOrderId));
   const movements = {
+    forfeit: d('forfeited'),
     legacy_migration: d('migrationEntry'),
     grant: d('grantEntry'),
     reserve: d('reserveEntry'),

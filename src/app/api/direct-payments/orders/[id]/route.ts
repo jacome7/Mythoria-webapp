@@ -8,6 +8,7 @@ import {
   publicDirectOrder,
 } from '@/lib/direct-payments/orders';
 import { syncDirectStripeOrder } from '@/lib/direct-payments/stripe';
+import { getDirectBalance } from '@/lib/direct-payments/entitlements';
 import { db } from '@/db';
 import { readDirectPrintCheckout } from '@/lib/print/direct-checkout';
 
@@ -27,6 +28,7 @@ async function checkoutStatus(params: Context['params'], allowCreate = false) {
       ? await readDirectPrintCheckout(db, author.authorId, id)
       : [];
   return privateJson({
+    balanceCents: (await getDirectBalance(author.authorId)).balanceCents,
     order: {
       ...publicDirectOrder(updated.order),
       dispatchPending: await directOrderNeedsDispatch(updated.order),

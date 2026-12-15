@@ -1,7 +1,7 @@
 {
   "ProfilePage": {
     "title": "Your Profile & Preferences",
-    "intro": "Welcome to your personal dashboard. Here you can manage your information, view your credits, and track your creative journey. Let's make your experience uniquely yours!",
+    "intro": "Manage your details, balance and purchases.",
     "signInPrompt": "Please sign in to view your profile. We're excited to have you!",
     "details": {
       "title": "Your Profile Details",
@@ -26,8 +26,7 @@
       "title": "Your billing account",
       "vatNumber": "Your VAT Number",
       "vatPlaceholder": "e.g., PT123456789",
-      "historyHint": "Click on your balance to view your transaction history.",
-      "addCredits": "Add Credits"
+      "historyHint": "Click on your balance to view your transaction history."
     },
     "journey": {
       "title": "Your Creative Journey",

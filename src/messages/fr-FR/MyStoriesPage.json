@@ -55,7 +55,7 @@
   },
   "signedOut": {
     "welcome": "Bienvenue dans mes histoires",
-    "needSignIn": "Chaque conteur a besoin d'un compte pour assurer la sécurité de ses crédits magiques!",
+    "needSignIn": "Connecte-toi pour retrouver tes livres et tes paiements.",
     "signIn": "Se connecter",
     "createAccount": "Créer un compte"
   },

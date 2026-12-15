@@ -1,6 +1,5 @@
 'use client';
 
-import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import {
   Baby,
   BookOpen,
@@ -165,7 +164,7 @@ const FadeInSection = ({
 export default function OnboardingProfilePage() {
   const t = useTranslations('OnboardingProfile');
   const tDirect = useTranslations('DirectPayments');
-  const directPayments = useDirectPayments();
+
   const tVoucher = useTranslations('Voucher');
   const locale = useLocale();
   const { user } = useUser();
@@ -680,9 +679,7 @@ export default function OnboardingProfilePage() {
               <div className="card-body items-center text-center">
                 <Gift className="text-4xl mb-4" />
                 <h2 className="card-title text-2xl">{t('gift.section')}</h2>
-                <p>
-                  {directPayments ? tDirect('onboardingGift') : t.rich('gift.copy', { credits: 5 })}
-                </p>
+                <p>{tDirect('onboardingGift')}</p>
                 <div className="card-actions justify-center mt-4">
                   <Link href={`/${locale}/tell-your-story`} className="btn btn-secondary btn-wide">
                     {t('gift.button.start')}

@@ -23,12 +23,12 @@
       "dragDropOrClick": "Ziehe ein Bild hierher oder klicke, um eines auszuwählen",
       "selectImage": "Bild auswählen",
       "processing": "Wird verarbeitet...",
-      "editUsesCredit": "Verbraucht 1 Bild-Credit"
+      "editUsesCredit": "Verwendet eine KI-Bildbearbeitung"
     },
     "radio": {
       "legend": "Wie sollen wir dein Foto verwenden?",
       "asIs": "Foto unverändert verwenden (kostenlos)",
-      "convert": "Foto in den Stil {style} umwandeln und bearbeiten (verbraucht 1 Credit)",
+      "convert": "Wandle dein Foto mit einer Bildbearbeitung in den Stil {style} um",
       "defaultStyle": "ausgewählt"
     },
     "placeholders": {
@@ -42,7 +42,7 @@
     },
     "errors": {
       "describeChanges": "Bitte beschreibe, welche Änderungen du am Bild vornehmen möchtest",
-      "unableToCheckCredits": "Credits konnten nicht überprüft werden. Bitte versuche es noch einmal.",
+      "unableToCheckCredits": "Verfügbare Bearbeitungen konnten nicht geladen werden. Versuch es erneut.",
       "failedToGenerate": "Neues Bild konnte nicht erstellt werden. Bitte versuche es noch einmal.",
       "failedToReplace": "Bild konnte nicht ersetzt werden. Bitte versuche es noch einmal."
     },

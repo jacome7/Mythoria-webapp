@@ -30,10 +30,10 @@ const CategoryGrid = ({ onCategoryClick }: CategoryGridProps) => {
       label: tContactUsPage('categories.delivery'),
     },
     {
-      key: 'credits',
+      key: 'balance_and_payments',
       icon: Coins,
       color: 'text-accent',
-      label: tContactUsPage('categories.credits'),
+      label: tContactUsPage('categories.balanceAndPayments'),
     },
     {
       key: 'business_partnership',

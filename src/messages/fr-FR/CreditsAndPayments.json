@@ -1,14 +1,8 @@
 {
-  "title": "Crédits et Paiements",
   "subtitle": "Gère ton solde et consulte l'historique de tes transactions",
   "currentBalance": "Solde Actuel",
-  "creditsAvailable": "Crédits disponibles",
-  "needMore": "Tu manques de crédits ?",
-  "checkPricing": "Découvre nos forfaits",
   "historyTitle": "Historique des Transactions",
   "paymentHistoryTitle": "Historique des Paiements",
-  "credits": "crédits",
-  "buyCredits": "Acheter des Crédits",
   "table": {
     "date": "Date",
     "event": "Événement",

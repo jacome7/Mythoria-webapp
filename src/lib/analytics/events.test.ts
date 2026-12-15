@@ -1,6 +1,20 @@
 import { sanitizeAnalyticsEventParams } from './events';
 
 describe('GA4 runtime event contract', () => {
+  it('identifies direct print requests without counting another purchase', () => {
+    const params = {
+      action_type: 'print_order',
+      number_of_copies: 2,
+      funding_source: 'direct_payment',
+    };
+    expect(
+      sanitizeAnalyticsEventParams('print_order_requested', {
+        ...params,
+        value: 45,
+        currency: 'EUR',
+      }),
+    ).toEqual(params);
+  });
   it('requires recommended auth and commerce parameters', () => {
     expect(sanitizeAnalyticsEventParams('sign_up', { method: 'google' })).toEqual({
       method: 'google',

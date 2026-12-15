@@ -16,9 +16,9 @@
       "featureIdeas": "Feature Ideas & Suggestions",
       "reportBug": "Report a Bug",
       "delivery": "Printing & Delivery",
-      "credits": "Credits & Billing",
       "businessPartnership": "Business Partnership",
-      "general": "General Questions"
+      "general": "General Questions",
+      "balanceAndPayments": "Balance and payments"
     },
     "errors": {
       "fillRequired": "Please fill in all required fields",

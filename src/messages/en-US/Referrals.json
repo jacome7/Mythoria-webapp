@@ -80,7 +80,7 @@
     },
     "purchases": {
       "q": "Do existing customers and repeat purchases count?",
-      "a": "Yes. Eligible EUR credit-pack purchases made after association count, including repeat purchases. Earlier purchases and later spending of credits do not create commissions."
+      "a": "Eligible euro payments made after association can earn commission, including repeat purchases. Only newly captured external payments count. Spending a balance does not count again."
     },
     "rate": {
       "q": "What is my rate and how is commission calculated?",
@@ -88,7 +88,7 @@
     },
     "discount": {
       "q": "Does my code give the customer a discount?",
-      "a": "A referral code attributes purchases to you. It does not automatically give discounts or free credits. Promotional codes are separate."
+      "a": "A referral code identifies the partner who referred the customer. Any discount or reward comes from a separate promotion."
     },
     "change": {
       "q": "What if a customer changes referral code?",

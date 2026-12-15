@@ -6,6 +6,7 @@ import { AlertTriangle, Settings, Trash2, User } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useUser } from '@clerk/nextjs';
+import { directBalance, formatEuros } from '@/components/direct-payments/checkout-client';
 import { useState } from 'react';
 
 export default function DeleteAccountPage() {
@@ -14,9 +15,29 @@ export default function DeleteAccountPage() {
   const { user, isLoaded } = useUser();
   const [emailConfirmation, setEmailConfirmation] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-
+  const [review, setReview] = useState<{ userId: string; balance: number }>();
+  const balance = review?.userId === user?.id ? review?.balance : undefined;
+  const [confirmed, setConfirmed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const reviewClosure = async () => {
+    if (!user || loading || isDeleting) return;
+    setLoading(true);
+    setConfirmed(false);
+    setEmailConfirmation('');
+    setReview(undefined);
+    try {
+      const current = await directBalance();
+      if (!Number.isSafeInteger(current.balanceCents) || current.balanceCents < 0)
+        throw new Error('Invalid balance');
+      setReview({ userId: user.id, balance: current.balanceCents });
+    } catch {
+      alert(tDeleteAccount('errors.deletionAlert'));
+    } finally {
+      setLoading(false);
+    }
+  };
   const handleDeleteAccount = async () => {
+    if (!review || isDeleting || balance === undefined || (balance > 0 && !confirmed)) return;
     if (!user || emailConfirmation !== user.primaryEmailAddress?.emailAddress) {
       return;
     }
@@ -25,11 +46,29 @@ export default function DeleteAccountPage() {
     try {
       const response = await fetch('/api/user/delete-account', {
         method: 'DELETE',
+        body: JSON.stringify({
+          expectedUserId: review.userId,
+          expectedBalanceCents: balance,
+          confirmForfeit: true,
+        }),
         headers: {
           'Content-Type': 'application/json',
         },
       });
 
+      if (response.status === 409) {
+        const body = await response.json();
+        alert(
+          tDeleteAccount(
+            body.error === 'balance_changed'
+              ? 'errors.changed'
+              : body.error === 'pending_activity'
+                ? 'errors.pending'
+                : 'errors.deletionAlert',
+          ),
+        );
+        return;
+      }
       if (response.ok) {
         // Redirect to homepage or logout page
         // Intentional full page load so all client-side session state is discarded.
@@ -43,7 +82,7 @@ export default function DeleteAccountPage() {
       alert(tDeleteAccount('errors.deletionAlert'));
     } finally {
       setIsDeleting(false);
-      setIsDialogOpen(false);
+      setReview(undefined);
     }
   };
 
@@ -163,30 +202,63 @@ export default function DeleteAccountPage() {
               </div>
             </div>
 
-            <button onClick={() => setIsDialogOpen(true)} className="btn btn-error btn-lg w-full">
+            <button
+              onClick={reviewClosure}
+              disabled={loading}
+              className="btn btn-error btn-lg w-full"
+            >
               <Trash2 className="h-5 w-5" />
               {tDeleteAccount('loggedIn.deleteButton')}
             </button>
 
             {/* Modal Dialog */}
-            {isDialogOpen && (
+            {balance !== undefined && (
               <ModalPortal>
                 <div className="modal modal-open">
-                  <div className="modal-box">
-                    <h3 className="font-bold text-lg text-error mb-4">
+                  <div
+                    className="modal-box"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="close-account-title"
+                  >
+                    <h3 id="close-account-title" className="font-bold text-lg text-error mb-4">
                       {tDeleteAccount('confirmation.title')}
                     </h3>
                     <p className="text-gray-700 mb-6">
                       {tDeleteAccount('confirmation.description')}
                     </p>
 
+                    {balance > 0 && (
+                      <label className="alert alert-warning mb-5 flex items-start">
+                        <input
+                          type="checkbox"
+                          className="checkbox"
+                          checked={confirmed}
+                          onChange={(e) => setConfirmed(e.target.checked)}
+                        />
+                        <span>
+                          {tDeleteAccount('confirmation.forfeit', {
+                            amount: formatEuros(balance, locale),
+                          })}
+                        </span>
+                      </label>
+                    )}
+                    {balance > 0 && (
+                      <p className="mb-5 text-sm">
+                        {tDeleteAccount('legal.description')}{' '}
+                        <a href="mailto:support@mythoria.pt" className="link link-primary">
+                          support@mythoria.pt
+                        </a>
+                      </p>
+                    )}
                     <div className="form-control mb-6">
-                      <label className="label">
+                      <label className="label" htmlFor="closure-email">
                         <span className="label-text font-medium">
                           {tDeleteAccount('confirmation.emailLabel')}
                         </span>
                       </label>
                       <input
+                        id="closure-email"
                         type="email"
                         value={emailConfirmation}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
@@ -207,16 +279,17 @@ export default function DeleteAccountPage() {
                     <div className="modal-action">
                       <button
                         onClick={() => {
-                          setIsDialogOpen(false);
+                          setReview(undefined);
                           setEmailConfirmation('');
                         }}
+                        disabled={isDeleting}
                         className="btn btn-ghost"
                       >
                         {tDeleteAccount('confirmation.cancel')}
                       </button>
                       <button
                         onClick={handleDeleteAccount}
-                        disabled={!isEmailValid || isDeleting}
+                        disabled={!isEmailValid || isDeleting || (balance > 0 && !confirmed)}
                         className="btn btn-error"
                       >
                         {isDeleting ? (

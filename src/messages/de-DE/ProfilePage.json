@@ -1,7 +1,7 @@
 {
   "ProfilePage": {
     "title": "Dein Profil & deine Einstellungen",
-    "intro": "Willkommen in deinem persönlichen Dashboard. Hier kannst du deine Angaben verwalten, deine Credits ansehen und deine kreative Reise verfolgen. Machen wir dieses Erlebnis ganz zu deinem eigenen!",
+    "intro": "Verwalte deine Daten, dein Guthaben und deine Käufe.",
     "signInPrompt": "Melde dich an, um dein Profil zu sehen. Wir freuen uns auf dich!",
     "details": {
       "title": "Deine Profildetails",
@@ -26,8 +26,7 @@
       "title": "Dein Abrechnungskonto",
       "vatNumber": "Deine USt-IdNr.",
       "vatPlaceholder": "z. B. DE123456789",
-      "historyHint": "Klick auf dein Guthaben, um deine Transaktionshistorie zu sehen.",
-      "addCredits": "Credits aufladen"
+      "historyHint": "Klick auf dein Guthaben, um deine Transaktionshistorie zu sehen."
     },
     "journey": {
       "title": "Deine kreative Reise",

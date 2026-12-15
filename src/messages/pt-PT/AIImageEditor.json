@@ -23,12 +23,12 @@
       "dragDropOrClick": "Arraste e largue ou clique para selecionar uma imagem",
       "selectImage": "Selecionar Imagem",
       "processing": "A processar...",
-      "editUsesCredit": "Usa 1 crédito de imagem"
+      "editUsesCredit": "Usa uma edição de imagem com IA"
     },
     "radio": {
       "legend": "Como devemos usar a sua foto?",
       "asIs": "Usar a foto como está, sem alterações (grátis)",
-      "convert": "Converter e editar a foto para o estilo {style} (usa 1 crédito)",
+      "convert": "Converter a fotografia para o estilo {style} com uma edição de imagem",
       "defaultStyle": "selecionado"
     },
     "placeholders": {
@@ -42,7 +42,7 @@
     },
     "errors": {
       "describeChanges": "Por favor, descreva as alterações que quer fazer à imagem",
-      "unableToCheckCredits": "Não foi possível verificar os créditos. Tente novamente.",
+      "unableToCheckCredits": "Não foi possível carregar as edições disponíveis. Tente novamente.",
       "failedToGenerate": "Falha ao gerar nova imagem. Tente novamente.",
       "failedToReplace": "Falha ao substituir imagem. Tente novamente."
     },

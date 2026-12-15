@@ -56,6 +56,7 @@ export interface DirectOrder extends Omit<DirectQuote, 'balanceCents'> {
 }
 
 export interface CheckoutStatus {
+  balanceCents?: number;
   order: DirectOrder;
   checkoutUrl: string | null;
 }

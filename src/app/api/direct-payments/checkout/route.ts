@@ -2,7 +2,6 @@ import type { NextRequest } from 'next/server';
 import { privateJson, requireSameOrigin } from '@/lib/referrals/http';
 import { prepareDirectCheckout } from '@/lib/direct-purchase';
 import { readEmailCampaignAttribution } from '@/lib/email-campaign-attribution';
-import { requireDirectPayments } from '@/lib/direct-payments/flags';
 import { directHttpError, directReturnUrl, requireDirectAuthor } from '@/lib/direct-payments/http';
 import { checkoutLocale, directCheckoutInput } from '@/lib/direct-payments/order-input';
 import { publicDirectOrder, reserveDirectOrder } from '@/lib/direct-payments/orders';
@@ -12,7 +11,6 @@ export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
   try {
-    requireDirectPayments();
     requireSameOrigin(request);
     const author = await requireDirectAuthor();
     const body = await request.json();

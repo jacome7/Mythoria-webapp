@@ -208,22 +208,25 @@ class NotificationClient {
   /**
    * Send credits added notification
    */
-  async sendCreditsAddedNotification(params: {
-    email: string;
-    name: string;
-    credits: number;
-    preferredLocale?: string | null;
-    authorId?: string;
-    source?: string; // e.g. 'voucher', 'stripe'
-    entityId: string;
-  }): Promise<NotificationResponse> {
+  async sendCreditsAddedNotification(
+    params: {
+      email: string;
+      name: string;
+      preferredLocale?: string | null;
+      authorId?: string;
+      source?: string; // e.g. 'voucher', 'stripe'
+      entityId: string;
+    } & ({ credits: number; walletCents?: never } | { walletCents: number; credits?: never }),
+  ): Promise<NotificationResponse> {
     const language = this.mapLocale(params.preferredLocale);
     return this.sendTemplatedEmail({
       templateId: 'credits-added',
       recipients: [{ email: params.email, name: params.name, language }],
       variables: {
         name: params.name,
-        credits: params.credits,
+        ...(params.walletCents === undefined
+          ? { credits: params.credits }
+          : { walletCents: params.walletCents }),
       },
       priority: 'normal',
       metadata: {

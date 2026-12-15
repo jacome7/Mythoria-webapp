@@ -6,17 +6,9 @@
     "duplicateLabel": "Crear una copia traducida",
     "duplicateOff": "La traducción sustituirá el texto del libro original.",
     "duplicateOn": "El libro original se mantendrá intacto.",
-    "cost": {
-      "title": "Costo estimado",
-      "freeEdits": "• {count} ediciones gratuitas de capítulos",
-      "paidEdits": "• {count} ediciones de capítulos de pago",
-      "balance": "• Saldo actual: {credits} créditos",
-      "total": "{count, plural, one {# capítulo} other {# capítulos}} · {credits, plural, one {# crédito} other {# créditos}}"
-    },
     "cancel": "Cancelar",
     "translate": "Traducir una copia",
     "processing": "Iniciando...",
-    "buyCredits": "Comprar créditos",
     "errors": {
       "unableToCheckCredits": "No se ha podido comprobar el coste de la traducción. Vuelve a intentarlo.",
       "selectDifferentLanguage": "Por favor, selecciona un idioma diferente.",

@@ -1,14 +1,8 @@
 {
-  "title": "Credits and Payments",
   "subtitle": "Manage your balance and view your transaction history",
   "currentBalance": "Current Balance",
-  "creditsAvailable": "Credits available for use",
-  "needMore": "Running low?",
-  "checkPricing": "Check our packages",
   "historyTitle": "Transaction History",
   "paymentHistoryTitle": "Payment History",
-  "credits": "credits",
-  "buyCredits": "Buy Credits",
   "table": {
     "date": "Date",
     "event": "Event",

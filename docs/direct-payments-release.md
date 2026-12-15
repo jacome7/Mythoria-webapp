@@ -1,5 +1,7 @@
 # Euro payments release checklist
 
+The 15 December opening conversion is complete. Preserve the cutover evidence below and use the [current payment runbook](../../docs/DIRECT_PAYMENTS.md) for subsequent releases. Keep new checkout paused on direct-compatible revisions if verification fails. Keep callbacks, refunds and recovery available. Do not run original migration or conversion commands again as part of this release. Complete legal review of account closure and terms before serving those changes.
+
 Use this checklist for the first release. Schema installation, service deployment and the financial conversion are separate operations. Record the responsible operator, UTC times, revision IDs and outcomes in a restricted release log. Keep credentials, customer IDs and exclusion files out of Git.
 
 ## Before changing production

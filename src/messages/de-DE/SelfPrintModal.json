@@ -8,18 +8,10 @@
     },
     "errors": {
       "loadFailed": "Die Druck-Anfrage konnte nicht geladen werden. Bitte schließe das Fenster und versuche es erneut.",
-      "insufficientCredits": "Du brauchst {shortfall} weitere Credits für dieses PDF.",
       "authRequired": "Melde dich erneut an, um fortzufahren.",
       "generic": "Etwas ist schiefgelaufen. Versuch es gleich nochmal.",
-      "workflowQueueFailed": "Wir konnten die PDF-Erstellung nicht starten. Deine Credits wurden zurückgebucht.",
+      "workflowQueueFailed": "Wir konnten die PDF-Erstellung nicht starten. Versuche es in deiner Bestellübersicht erneut.",
       "invalidEmails": "Einige E-Mail-Adressen sehen falsch aus: {emails}."
-    },
-    "costSection": {
-      "required": "Kosten in Credits",
-      "credits": "Credits",
-      "youHave": "Du hast",
-      "needMore": "Fehlen dir ein paar Credits?",
-      "needMoreDescription": "Lade {shortfall} Credits auf, um die PDFs anzufordern."
     },
     "emailSection": {
       "label": "CC-Empfänger hinzufügen",
@@ -35,11 +27,9 @@
       "support": "Falls die E-Mail nicht in ein paar Minuten da ist, check mal den Spam-Ordner. Ansonsten schreib uns einfach an <email>support@mythoria.pt</email>"
     },
     "actions": {
-      "buyCredits": "Credits kaufen",
       "cancel": "Abbrechen",
       "confirm": "PDFs per E-Mail anfordern",
-      "close": "Schließen",
-      "buyMoreCredits": "Mehr Credits hinzufügen"
+      "close": "Schließen"
     },
     "success": {
       "title": "PDF-Anfrage erhalten",

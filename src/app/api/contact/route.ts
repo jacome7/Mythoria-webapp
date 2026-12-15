@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeContactCategory } from '@/lib/contact-category';
 import { z } from 'zod';
 import { getEnvironmentConfig } from '@/config/environment';
 import { db } from '@/db';
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
       bug_report: 'Bug',
       technical_issues: 'Story failure',
       delivery: 'Delivery',
-      credits: 'Credits',
+      balance_and_payments: 'Balance and payments',
       business_partnership: 'Business partner',
       general: 'General',
     };
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
         category: 'contact',
         email: email,
         name: name,
-        type: categoryMapping[category || ''] || 'General',
+        type: categoryMapping[normalizeContactCategory(category || '')] || 'General',
         message: message,
         // Note: userId will be null for anonymous contacts - this is handled in the API
       }),

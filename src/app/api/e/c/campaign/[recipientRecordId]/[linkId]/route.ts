@@ -17,7 +17,8 @@ const DESTINATIONS: Record<string, string> = {
   'sign-up': 'sign-up',
   termsAndConditions: 'termsAndConditions',
   'tell-your-story': 'tell-your-story',
-  'buy-credits': 'buy-credits',
+  'buy-credits': 'pricing',
+  pricing: 'pricing',
 };
 /** Survey invitation emails: destination depends on the signed token in `?t=`. */
 const SURVEY_LINK_ID = 'survey';

@@ -335,8 +335,10 @@ function OrderDetail({
               <dt className="text-sm text-base-content/75">{deliveryLabel('title')}</dt>
               <dd>
                 {deliveryLabel(order.deliveryPriority ?? 'normal')}
-                {order.fasterDeliveryCredits > 0 &&
-                  ` (${deliveryLabel('extraCredits', { count: order.fasterDeliveryCredits })})`}
+                {order.fasterDeliveryCents
+                  ? ' (+' + formatEuros(locale, order.fasterDeliveryCents) + ')'
+                  : order.fasterDeliveryCredits > 0 &&
+                    ` (${deliveryLabel('extraCredits', { count: order.fasterDeliveryCredits })})`}
               </dd>
             </div>
             <div>

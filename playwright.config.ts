@@ -4,6 +4,7 @@ import fs from 'fs';
 // Central location for the authenticated storage state produced by the auth setup project.
 // This file is added to .gitignore so it never leaves the developer machine/CI runtime.
 const authFile = 'tests/playwright/.auth/user.json';
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
 const auditOnly = process.env.RUN_ANALYTICS_NETWORK_AUDIT === '1';
 const skipAuthSetup = process.env.SKIP_AUTH_SETUP === '1' || auditOnly;
 const loopbackAudit =
@@ -20,7 +21,8 @@ const chromium = {
             ...(!loopbackAudit
               ? [
                   '--proxy-server=http://127.0.0.1:1',
-                  `--proxy-bypass-list=<-loopback>;${process.env.PLAYWRIGHT_BASE_URL}`,
+                  // Bypass the fixture's single host and port for both HTTP and the dev WebSocket.
+                  `--proxy-bypass-list=<-loopback>;${new URL(baseURL).host}`,
                   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
                 ]
               : []),
@@ -92,7 +94,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000',
+    baseURL,
     trace: 'on-first-retry',
     locale: 'en-US',
   },

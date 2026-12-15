@@ -7,6 +7,7 @@ import {
   authorCreditBalances,
   authors,
   creditLedger,
+  paymentReviews,
   stories,
   storyGenerationRequests,
 } from '@/db/schema';
@@ -115,13 +116,19 @@ const target = process.env.PRINT_TEST_DATABASE_URL;
       return {
         request,
         book,
+        reviews: (
+          await mockDatabase
+            .select()
+            .from(paymentReviews)
+            .where(eq(paymentReviews.authorId, story.authorId))
+        ).length,
         balance: balance.totalCredits,
         refunds: refunds.map((row) => row.amount),
       };
     }
 
     it.each([true, false])(
-      'refunds one unclaimed exhausted delivery on concurrent attempts (premium=%s)',
+      'queues a single review for an exhausted legacy delivery on concurrent attempts (premium=%s)',
       async (premium) => {
         const job = await fixture(premium);
         await Promise.all([
@@ -129,9 +136,10 @@ const target = process.env.PRINT_TEST_DATABASE_URL;
           compensateGeneration(job.runId, job.failure),
         ]);
         expect(await readState(job)).toMatchObject({
-          request: { status: 'delivery_failed', compensatedAt: expect.any(Date) },
-          balance: 10,
-          refunds: [3],
+          request: { status: 'delivery_failed', compensatedAt: null, terminalAt: expect.any(Date) },
+          balance: 7,
+          reviews: 1,
+          refunds: [],
           book: {
             status: 'draft',
             features: premium
@@ -142,7 +150,7 @@ const target = process.env.PRINT_TEST_DATABASE_URL;
       },
     );
 
-    it('repairs a delivery failure recorded before its refund and never compensates it twice', async () => {
+    it('records the terminal failure once without inventing a refund', async () => {
       const job = await fixture(true);
       await mockDatabase
         .update(storyGenerationRequests)
@@ -151,12 +159,40 @@ const target = process.env.PRINT_TEST_DATABASE_URL;
       await compensateGeneration(job.runId);
       await compensateGeneration(job.runId);
       expect(await readState(job)).toMatchObject({
-        request: { status: 'delivery_failed', compensatedAt: expect.any(Date) },
-        balance: 10,
-        refunds: [3],
+        request: { status: 'delivery_failed', compensatedAt: null, terminalAt: expect.any(Date) },
+        balance: 7,
+        reviews: 1,
+        refunds: [],
       });
     });
 
+    it.each([true, false])(
+      'requires evidence of both debit and prior refund (reversed %s)',
+      async (reversed) => {
+        const job = await fixture(false);
+        const reference = { authorId: job.story.authorId, storyId: job.story.storyId };
+        await mockDatabase.insert(creditLedger).values({
+          ...reference,
+          amount: -3,
+          creditEventType: 'eBookGeneration',
+          idempotencyKey: 'story_generation:' + job.runId + ':eBookGeneration',
+        });
+        if (reversed)
+          await mockDatabase.insert(creditLedger).values({
+            ...reference,
+            amount: 3,
+            creditEventType: 'refund',
+            idempotencyKey: 'story_generation_refund:' + job.runId,
+          });
+        await compensateGeneration(job.runId, job.failure);
+        await compensateGeneration(job.runId, job.failure);
+        const state = await readState(job);
+        expect(state.reviews).toBe(reversed ? 0 : 1);
+        expect(state.request.compensatedAt).toEqual(reversed ? expect.any(Date) : null);
+        expect(state.balance).toBe(7);
+        expect(state.refunds.sort()).toEqual(reversed ? [-3, 3] : [-3]);
+      },
+    );
     it('preserves a premium run when the worker owns the story before the final broker error', async () => {
       const job = await fixture(true);
       let pending!: Promise<void>;

@@ -13,6 +13,7 @@ const mockTransaction = jest.fn();
 const mockFetch = jest.fn();
 const mockQuoteLuluOrderOptions = jest.fn();
 const mockOrderNumberLookup = jest.fn();
+const mockConsumeDirectOrder = jest.fn();
 
 function mockBuilder() {
   const builder: unknown = new Proxy(
@@ -39,6 +40,14 @@ jest.mock('@/db', () => ({
 }));
 jest.mock('@/lib/premium-children-book/storage', () => ({
   loadPublishedPremiumBook: (...args: unknown[]) => mockLoadManifest(...args),
+}));
+jest.mock('@/lib/direct-payments', () => ({
+  ...jest.requireActual('@/lib/direct-payments'),
+  consumeDirectOrder: (...args: unknown[]) => mockConsumeDirectOrder(...args),
+}));
+jest.mock('@/lib/direct-payments/orders', () => ({
+  ...jest.requireActual('@/lib/direct-payments/orders'),
+  hasOpenDirectRefund: jest.fn().mockResolvedValue(false),
 }));
 jest.mock('@/lib/lulu/client', () => ({
   ...jest.requireActual('@/lib/lulu/client'),
@@ -73,6 +82,7 @@ const shippingId = '8d9f18f9-6a1f-4acd-ac13-a4da2b998cee';
 const intentId = 'bac88002-1d44-4451-9285-d4bd2485a4ec';
 const orderId = 'e3c00abe-c343-428e-9b0e-138fe8e3d3a0';
 const ticketId = 'b53517fe-a406-493b-bda7-9cad123bd371';
+const directOrderId = 'c63517fe-a406-493b-bda7-9cad123bd372';
 const revision = 'b63517fe-a406-493b-bda7-9cad123bd372';
 const premiumBook = {
   version: 1,
@@ -93,12 +103,6 @@ const squareStory = {
   chapterCount: 9,
   features: { premiumBook },
 };
-const fees = [
-  { serviceCode: 'shippingCost', credits: 3 },
-  { serviceCode: 'extraBookCopy', credits: 4 },
-];
-const hardcoverRate = { serviceCode: 'printedHardCover', credits: 12, active: true };
-const fasterDeliveryRate = { serviceCode: 'printedFasterDelivery', credits: 9, active: true };
 
 describe('paid print checkout recovery', () => {
   beforeEach(() => {
@@ -113,6 +117,7 @@ describe('paid print checkout recovery', () => {
     mockStatements.length = 0;
     delete process.env.LULU_PREMIUM_SQUARE_CUSTOMER_COUNTRIES;
     mockOrderNumberLookup.mockResolvedValue([]);
+    mockConsumeDirectOrder.mockResolvedValue({ id: directOrderId, priceCents: 2700 });
     mockLoadManifest.mockResolvedValue({ format: { pageCount: 32 } });
     mockTransaction.mockImplementation(async (callback) =>
       callback({
@@ -166,10 +171,14 @@ describe('paid print checkout recovery', () => {
     async (defaultProvider, approved) => {
       configureSquare(approved, defaultProvider === 'none' ? 'manual' : 'sandbox');
       mockStatements.push(
-        [{ defaultProvider, maxEurPerCopy: defaultProvider === 'none' ? '0' : '25' }],
-        [hardcoverRate],
+        [
+          {
+            defaultProvider,
+            maxEurPerCopy: defaultProvider === 'none' ? '0' : '25',
+            hardcoverEnabled: true,
+          },
+        ],
         [squareStory],
-        fees,
       );
       await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toEqual({
         proofReviewHours: 24,
@@ -177,7 +186,7 @@ describe('paid print checkout recovery', () => {
         paperbackAvailable: false,
         hardcoverAvailable: approved,
         luluDefault: defaultProvider === 'lulu',
-        fasterDeliveryCredits: null,
+        fasterDeliveryCents: null,
         squareEditionRevision: approved ? revision : undefined,
         squareLuluCustomerCountries: [],
       });
@@ -189,10 +198,8 @@ describe('paid print checkout recovery', () => {
     configureSquare(true, 'sandbox');
     for (const defaultProvider of ['lulu', 'none']) {
       mockStatements.push(
-        [{ defaultProvider, maxEurPerCopy: '25' }],
-        [hardcoverRate],
+        [{ defaultProvider, maxEurPerCopy: '25', hardcoverEnabled: true }],
         [squareStory],
-        fees,
       );
       await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toMatchObject({
         luluDefault: defaultProvider === 'lulu',
@@ -209,7 +216,7 @@ describe('paid print checkout recovery', () => {
   ])(
     'uses the automation switch only when %s is the current default',
     async (provider, flag, expected) => {
-      mockStatements.push([{ defaultProvider: provider, automaticLuluRelease: flag }], []);
+      mockStatements.push([{ defaultProvider: provider, automaticLuluRelease: flag }]);
       await expect(getPrintSettings()).resolves.toMatchObject({ automaticLuluRelease: expected });
     },
   );
@@ -218,10 +225,8 @@ describe('paid print checkout recovery', () => {
     configureSquare(true, 'sandbox');
     process.env.LULU_PREMIUM_SQUARE_CUSTOMER_COUNTRIES = 'PT,ES,DE';
     mockStatements.push(
-      [{ defaultProvider: 'none', maxEurPerCopy: '25' }],
-      [hardcoverRate],
+      [{ defaultProvider: 'none', maxEurPerCopy: '25', hardcoverEnabled: true }],
       [squareStory],
-      fees,
       [{ availableCountries: ['PT', 'FR'] }, { availableCountries: ['DE'] }],
     );
     await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toMatchObject({
@@ -236,8 +241,7 @@ describe('paid print checkout recovery', () => {
     async (approval) => {
       configureSquare(true, approval);
       mockStatements.push(
-        [{ defaultProvider: 'lulu', maxEurPerCopy: '25' }],
-        [hardcoverRate],
+        [{ defaultProvider: 'lulu', maxEurPerCopy: '25', hardcoverEnabled: true }],
         [squareStory],
       );
       await expect(getPublicPrintOptions({ storyId, authorId: 'author' })).resolves.toMatchObject({
@@ -252,7 +256,7 @@ describe('paid print checkout recovery', () => {
     storyId,
     shippingId,
     intentId,
-    totalCost: 19,
+    directOrderId,
     numberOfCopies: 2,
     printingOption: { serviceCode: 'printedHardCover' as const, editionRevision: revision },
     recipient: {
@@ -267,7 +271,6 @@ describe('paid print checkout recovery', () => {
     deliveryPriority: 'faster' as const,
     printingOption: { serviceCode: 'printedSoftCover' as const },
     numberOfCopies: 3,
-    totalCost: 36,
   };
   const economy = {
     shippingLevel: 'MAIL',
@@ -305,15 +308,9 @@ describe('paid print checkout recovery', () => {
     );
   }
 
-  function stageFasterCheckout({ defaultProvider = 'lulu', rate = 9 } = {}) {
+  function stageFasterCheckout(defaultProvider = 'lulu') {
     mockStatements.push([]);
     stageA5Selection(defaultProvider);
-    mockStatements.push([
-      { serviceCode: 'printedSoftCover', credits: 10 },
-      { serviceCode: 'extraChapterCost', credits: 1 },
-      ...fees,
-      ...(rate ? [{ ...fasterDeliveryRate, credits: rate }] : []),
-    ]);
   }
 
   it('returns the saved destination and fulfillment mode for an eligible UK order', async () => {
@@ -341,25 +338,22 @@ describe('paid print checkout recovery', () => {
     ).resolves.toEqual({ country: 'GB', providerMode: 'manual' });
   });
 
-  it('only advertises an active Faster rate where Lulu checkout is configured', async () => {
+  it('advertises Faster in cents when availability and Lulu checkout are both enabled', async () => {
     configureA5Lulu();
     mockStatements.push(
-      [{ defaultProvider: 'lulu', maxEurPerCopy: '30' }],
-      [fasterDeliveryRate],
-      [{ defaultProvider: 'none', maxEurPerCopy: '30' }],
-      [fasterDeliveryRate],
-      [{ defaultProvider: 'lulu', maxEurPerCopy: '30' }],
-      [{ ...fasterDeliveryRate, active: false }],
+      [{ defaultProvider: 'lulu', maxEurPerCopy: '30', groundEnabled: true }],
+      [{ defaultProvider: 'none', maxEurPerCopy: '30', groundEnabled: true }],
+      [{ defaultProvider: 'lulu', maxEurPerCopy: '30', groundEnabled: false }],
     );
-    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: 9 });
-    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: null });
-    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCredits: null });
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCents: 900 });
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCents: null });
+    await expect(getPublicPrintOptions()).resolves.toMatchObject({ fasterDeliveryCents: null });
     expect(mockQuoteLuluOrderOptions).not.toHaveBeenCalled();
   });
 
   it('preflights the selected copy count, address and A5 package without reserving or debiting', async () => {
     configureA5Lulu();
-    mockStatements.push([{ defaultProvider: 'lulu', maxEurPerCopy: '30' }], [fasterDeliveryRate]);
+    mockStatements.push([{ defaultProvider: 'lulu', maxEurPerCopy: '30', groundEnabled: true }]);
     stageA5Selection();
     mockQuoteLuluOrderOptions.mockResolvedValueOnce({
       cheapest: economy,
@@ -367,7 +361,7 @@ describe('paid print checkout recovery', () => {
     });
 
     await expect(getCheckoutDeliveryOptions(fasterForm, buyer)).resolves.toEqual({
-      fasterDeliveryCredits: 9,
+      fasterDeliveryCents: 900,
     });
     expect(mockQuoteLuluOrderOptions).toHaveBeenCalledWith({
       podPackageId: LULU_SKUS.paperback,
@@ -414,43 +408,43 @@ describe('paid print checkout recovery', () => {
     },
   );
 
-  it.each([
-    [{ defaultProvider: 'none' }, 'faster_delivery_unavailable'],
-    [{ rate: 0 }, 'faster_delivery_unavailable'],
-    [{ rate: 10 }, 'pricing_changed'],
-  ] as const)(
-    'rejects a stale Faster offer %j without contacting Lulu or debiting',
-    async (setting, code) => {
-      configureA5Lulu();
-      stageFasterCheckout(setting);
-
-      await expect(startPrintCheckout(fasterForm, buyer)).rejects.toMatchObject({ code });
-      expect(mockQuoteLuluOrderOptions).not.toHaveBeenCalled();
-      expect(mockInserts).not.toHaveBeenCalled();
-      expect(mockFetch).not.toHaveBeenCalled();
-    },
-  );
+  it('rejects a new Faster selection when the independent availability is disabled', async () => {
+    configureA5Lulu();
+    stageA5Selection();
+    mockStatements.push([{ defaultProvider: 'lulu', maxEurPerCopy: '30', groundEnabled: false }]);
+    await expect(
+      validateDirectPrintSelection(fasterForm, buyer, storyId, {
+        format: 'softcover',
+        copies: 3,
+        delivery: 'ground',
+      }),
+    ).rejects.toMatchObject({ code: 'delivery_unavailable' });
+    expect(mockQuoteLuluOrderOptions).not.toHaveBeenCalled();
+    expect(mockInserts).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 
   it('freezes and recovers Faster checkout, charging the addon once across three copies', async () => {
     configureA5Lulu();
     stageFasterCheckout();
+    mockConsumeDirectOrder.mockResolvedValueOnce({ id: directOrderId, priceCents: 7800 });
     const request = {
       id: orderId,
       storyId,
       shippingId,
       requestedAt: new Date(),
-      printingOptions: { deliveryPriority: 'faster', fasterDeliveryCredits: 9 },
+      printingOptions: { deliveryPriority: 'faster', fasterDeliveryCents: 900, directOrderId },
     };
     const staged = {
       status: 'awaiting_ticket',
       authorId: buyer.authorId,
-      creditsSpent: 36,
+      creditsSpent: 0,
       copies: 3,
       binding: 'paperback',
       shippingSnapshot: { addressId: shippingId, buyerRecipient: fasterForm.recipient },
     };
     const paid = { ...staged, status: 'pending', ticketId };
-    mockStatements.push([{ totalCredits: 40 }], [request], [staged]);
+    mockStatements.push([request], [staged], undefined);
     mockQuoteLuluOrderOptions.mockResolvedValueOnce({
       cheapest: economy,
       options: [economy, ground],
@@ -465,8 +459,9 @@ describe('paid print checkout recovery', () => {
       expect.objectContaining({
         printingOptions: expect.objectContaining({
           deliveryPriority: 'faster',
-          fasterDeliveryCredits: 9,
-          totalCost: 36,
+          fasterDeliveryCents: 900,
+          directOrderId,
+          paidAmountCents: 7800,
         }),
       }),
     );
@@ -483,8 +478,7 @@ describe('paid print checkout recovery', () => {
     mockStatements.push(
       [{ request, fulfillment: staged }],
       [staged],
-      [{ totalCredits: 4 }],
-      undefined,
+      [{ id: directOrderId }],
       [paid],
     );
     mockFetch.mockResolvedValueOnce(
@@ -493,12 +487,14 @@ describe('paid print checkout recovery', () => {
     await expect(
       recoverPrintCheckout({ storyId, intentId }, buyer.authorId),
     ).resolves.toMatchObject({ request, fulfillment: paid });
-    expect(mockValues.mock.calls.filter(([table]) => table === creditLedger)).toEqual([
-      [
-        creditLedger,
-        expect.objectContaining({ amount: -36, idempotencyKey: `print_order:${orderId}` }),
-      ],
-    ]);
+    expect(mockConsumeDirectOrder).toHaveBeenCalledTimes(1);
+    expect(mockConsumeDirectOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: directOrderId,
+        options: { format: 'softcover', copies: 3, delivery: 'ground' },
+      }),
+      expect.anything(),
+    );
     expect(mockQuoteLuluOrderOptions).toHaveBeenCalledTimes(1);
   });
 
@@ -520,13 +516,7 @@ describe('paid print checkout recovery', () => {
         },
       ],
       [{ id: 'provider', availableCountries: [country] }],
-      [{ defaultProvider, maxEurPerCopy }],
-      [
-        { serviceCode: 'printedHardCover', credits: 12 },
-        { serviceCode: 'extraChapterCost', credits: 99 },
-        ...fees,
-      ],
-      [{ totalCredits: 25 }],
+      [{ defaultProvider, maxEurPerCopy, hardcoverEnabled: true }],
     );
   }
 
@@ -548,10 +538,17 @@ describe('paid print checkout recovery', () => {
       }
       mockLoadManifest.mockResolvedValue({ format: { pageCount } });
       stageSquareCheckout();
-      const request = { id: orderId, storyId, shippingId, requestedAt: new Date() };
+      const request = {
+        id: orderId,
+        storyId,
+        shippingId,
+        requestedAt: new Date(),
+        printingOptions: { directOrderId },
+      };
+      mockConsumeDirectOrder.mockResolvedValueOnce({ id: directOrderId, priceCents: 6700 });
       const staged = {
         authorId: buyer.authorId,
-        creditsSpent: 19,
+        creditsSpent: 0,
         status: 'awaiting_ticket',
         binding: 'hardcover',
       };
@@ -561,8 +558,7 @@ describe('paid print checkout recovery', () => {
         [staged],
         undefined,
         [staged],
-        [{ totalCredits: 6 }],
-        undefined,
+        [{ id: directOrderId }],
         [paid],
       );
       mockFetch.mockResolvedValueOnce(
@@ -575,7 +571,7 @@ describe('paid print checkout recovery', () => {
         printRequests,
         expect.objectContaining({
           printingOptions: expect.objectContaining({
-            totalCost: 19,
+            paidAmountCents: 6700,
             extraChapters: 0,
             premiumEdition: {
               profile: 'premium_square_casewrap',
@@ -590,12 +586,15 @@ describe('paid print checkout recovery', () => {
         expect.objectContaining({
           provider: 'manual',
           binding: 'hardcover',
-          creditsSpent: 19,
+          creditsSpent: 0,
         }),
       );
-      expect(mockValues).toHaveBeenCalledWith(
-        creditLedger,
-        expect.objectContaining({ amount: -19, idempotencyKey: `print_order:${orderId}` }),
+      expect(mockConsumeDirectOrder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderId: directOrderId,
+          options: { format: 'square', copies: 2, delivery: 'mail' },
+        }),
+        expect.anything(),
       );
     },
   );
@@ -685,7 +684,7 @@ describe('paid print checkout recovery', () => {
     [{}, { phone_number: '+351' + '2'.repeat(17) }, '8 to 20 characters'],
     [{ country: 'ES', stateRegion: '' }, {}, 'province name or short code'],
   ])(
-    'rejects invalid Lulu shipping before reserving or deducting credits',
+    'rejects invalid Lulu shipping before creating a print order',
     async (address, recipient, message) => {
       process.env.LULU_PAPERBACK_POD_PACKAGE_ID = LULU_SKUS.paperback;
       process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
@@ -708,7 +707,6 @@ describe('paid print checkout recovery', () => {
         ],
         [{ id: 'provider', availableCountries: [country] }],
         [{ defaultProvider: 'lulu' }],
-        [{ serviceCode: 'printedSoftCover', credits: 10 }],
       );
 
       await expect(
@@ -717,7 +715,7 @@ describe('paid print checkout recovery', () => {
             storyId,
             shippingId,
             intentId,
-            totalCost: 10,
+            directOrderId,
             numberOfCopies: 1,
             printingOption: { serviceCode: 'printedSoftCover' },
             recipient: {
@@ -756,7 +754,7 @@ describe('paid print checkout recovery', () => {
             storyId,
             shippingId,
             intentId,
-            totalCost: 10,
+            directOrderId,
             numberOfCopies: 1,
             printingOption: { serviceCode: 'printedSoftCover' },
             ...(recipientName && {
@@ -777,11 +775,17 @@ describe('paid print checkout recovery', () => {
   );
 
   it('reuses the same order ID after Admin loses a ticket response and charges once after retry', async () => {
-    const request = { id: orderId, storyId, shippingId, requestedAt: new Date() };
+    const request = {
+      id: orderId,
+      storyId,
+      shippingId,
+      requestedAt: new Date(),
+      printingOptions: { directOrderId },
+    };
     const staged = {
       status: 'awaiting_ticket',
       authorId: 'author',
-      creditsSpent: 10,
+      creditsSpent: 0,
       copies: 1,
       binding: 'paperback',
       shippingSnapshot: { addressId: shippingId },
@@ -792,7 +796,7 @@ describe('paid print checkout recovery', () => {
       storyId,
       shippingId,
       intentId,
-      totalCost: 10,
+      directOrderId,
       numberOfCopies: 1,
       printingOption: { serviceCode: 'printedSoftCover' as const },
     };
@@ -810,8 +814,6 @@ describe('paid print checkout recovery', () => {
       ],
       [{ id: 'provider', availableCountries: ['PT'] }],
       [],
-      [{ serviceCode: 'printedSoftCover', credits: 10 }],
-      [{ totalCredits: 20 }],
       [request],
       [staged],
     );
@@ -844,8 +846,7 @@ describe('paid print checkout recovery', () => {
     mockStatements.push(
       [{ request, fulfillment: staged }],
       [staged],
-      [{ totalCredits: 10 }],
-      undefined,
+      [{ id: directOrderId }],
       [paid],
     );
     mockFetch.mockResolvedValueOnce(
@@ -863,17 +864,23 @@ describe('paid print checkout recovery', () => {
         orderDetails: { fulfillmentVersion: 1, printRequestId: orderId },
       })),
     );
-    expect(mockInserts.mock.calls.flat().filter((table) => table === creditLedger)).toHaveLength(1);
+    expect(mockConsumeDirectOrder).toHaveBeenCalledTimes(1);
 
     mockStatements.push([{ request, fulfillment: paid }]);
     await expect(startPrintCheckout(form, author)).resolves.toMatchObject({ duplicate: true });
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    expect(mockInserts.mock.calls.flat().filter((table) => table === creditLedger)).toHaveLength(1);
+    expect(mockConsumeDirectOrder).toHaveBeenCalledTimes(1);
     expect(mockUpdates.mock.calls.flat()).not.toContain(authors);
   });
 
   it('populates missing author mobilePhone on reservation from recipient phone even if ticket creation fails, and does not repeat on retry', async () => {
-    const request = { id: orderId, storyId, shippingId, requestedAt: new Date() };
+    const request = {
+      id: orderId,
+      storyId,
+      shippingId,
+      requestedAt: new Date(),
+      printingOptions: { directOrderId },
+    };
     const recipient = {
       name: 'Name',
       email: 'author@example.test',
@@ -882,7 +889,7 @@ describe('paid print checkout recovery', () => {
     const staged = {
       status: 'awaiting_ticket',
       authorId: 'author',
-      creditsSpent: 10,
+      creditsSpent: 0,
       copies: 1,
       binding: 'paperback',
       shippingSnapshot: {
@@ -896,7 +903,7 @@ describe('paid print checkout recovery', () => {
       storyId,
       shippingId,
       intentId,
-      totalCost: 10,
+      directOrderId,
       numberOfCopies: 1,
       printingOption: { serviceCode: 'printedSoftCover' as const },
       recipient: { ...recipient, phone_number: '+351912345678' },
@@ -907,8 +914,6 @@ describe('paid print checkout recovery', () => {
       [{ addressId: shippingId, country: 'PT', line1: 'Rua 1', city: 'Lisboa' }],
       [{ id: 'provider', availableCountries: ['PT'] }],
       [],
-      [{ serviceCode: 'printedSoftCover', credits: 10 }],
-      [{ totalCredits: 20 }],
       [request],
       [staged],
       undefined,
@@ -924,8 +929,7 @@ describe('paid print checkout recovery', () => {
     mockStatements.push(
       [{ request, fulfillment: staged }],
       [staged],
-      [{ totalCredits: 10 }],
-      undefined,
+      [{ id: directOrderId }],
       [paid],
     );
     mockFetch.mockResolvedValueOnce(
@@ -936,11 +940,17 @@ describe('paid print checkout recovery', () => {
   });
 
   it('populates missing author mobilePhone on reservation from shipping address phone when recipient is omitted', async () => {
-    const request = { id: orderId, storyId, shippingId, requestedAt: new Date() };
+    const request = {
+      id: orderId,
+      storyId,
+      shippingId,
+      requestedAt: new Date(),
+      printingOptions: { directOrderId },
+    };
     const staged = {
       status: 'awaiting_ticket',
       authorId: 'author',
-      creditsSpent: 10,
+      creditsSpent: 0,
       copies: 1,
       binding: 'paperback',
       shippingSnapshot: { addressId: shippingId },
@@ -951,7 +961,7 @@ describe('paid print checkout recovery', () => {
       storyId,
       shippingId,
       intentId,
-      totalCost: 10,
+      directOrderId,
       numberOfCopies: 1,
       printingOption: { serviceCode: 'printedSoftCover' as const },
     };
@@ -969,14 +979,11 @@ describe('paid print checkout recovery', () => {
       ],
       [{ id: 'provider', availableCountries: ['PT'] }],
       [],
-      [{ serviceCode: 'printedSoftCover', credits: 10 }],
-      [{ totalCredits: 20 }],
       [request],
       [staged],
       undefined,
       [staged],
-      [{ totalCredits: 10 }],
-      undefined,
+      [{ id: directOrderId }],
       [paid],
     );
     mockFetch.mockResolvedValueOnce(

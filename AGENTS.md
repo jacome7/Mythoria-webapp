@@ -65,7 +65,7 @@ Following Next.js recommendations for CSS management:
 - `npm run db:reset` drops application tables and enums; `npm run db:setup` performs a reset followed by a push. Use cautiously.
 - `npm run db:studio` launches the Drizzle Studio inspector. `npm run db:seed` is currently a no-op placeholder; keep it updated if a real seed workflow is introduced.
 - Services under `src/db/services` should be covered by Jest tests co-located in the same directory.
-- Paid audiobook and self-print starts must go through `src/lib/product-generation.ts`; it owns the durable request, idempotent credit ledger keys, queue-confirmed requested event, and compensation contract.
+- Paid audiobook and self-print starts must go through `src/lib/product-generation.ts`; it owns the durable request, direct order binding, reward entitlements, queue-confirmed requested event, and compensation contract.
 
 IMPORTANT: We currently only have ONE database instance, used on both development and production. Any changes to the development also affects productions. Alert user if any migration can delete or drop any data or make the production environment with errors.
 
@@ -178,13 +178,13 @@ The reviewed rollout windows, first-party assignment contract, and D7/D30 readou
 
 ## Print order recovery
 
-WebApp owns physical order intents, immutable shipping snapshots and the credit debit. Customer checkout can resume a reserved order after a lost response. Keep proof preparation and supplier release separate. Coordinate changes to Admin create/recover commands and held-address corrections with the [print runbook](docs/PRINT_FULFILLMENT.md#order-recovery-and-address-preflight).
+WebApp owns physical order intents, immutable shipping snapshots and direct order consumption. Customer checkout can resume a reserved order after a lost response. Keep proof preparation and supplier release separate. Coordinate changes to Admin create/recover commands and held-address corrections with the [print runbook](docs/PRINT_FULFILLMENT.md#order-recovery-and-address-preflight).
 
 ## Direct payments
 
 Stripe-funded orders require an explicit product tax code before reservation. Direct invoices require Stripe VAT evidence. Never apply the historical credit fallback to these orders. See the [release checklist](docs/direct-payments-release.md) for manual refund review and scheduler activation.
 
-The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
+WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation. Pausing checkout preserves existing payment callbacks, paid work, refunds and reconciliation. Legacy balance writes remain retired. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). Migration `0066_euro_final_adjustments` adds payment reviews, independent print switches and cent-denominated promotions. Follow the [editorial release guide](docs/euro-editorial-release.md) for guarded FAQ and blog publication. The implementation and this documentation do not authorize a production migration, deployment or activation.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

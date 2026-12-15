@@ -15,7 +15,6 @@ import { usePrintOrderNavigation } from '@/components/print-order/PrintOrderNavi
 import { printOrdersPath } from '@/lib/print/order-links';
 import styles from './Header.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
-import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 
 function MobileNavigation({ showPartners }: { showPartners: boolean }) {
   const t = useTranslations('Header');
@@ -147,7 +146,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
   const tCommonHeader = useTranslations('Header');
   const tPrintOrder = useTranslations('PrintOrder');
   const tDirect = useTranslations('DirectPayments');
-  const directPayments = useDirectPayments();
+
   const { hasPrintOrders } = usePrintOrderNavigation();
   const { isLoaded, isSignedIn, user } = useUser();
   const [referralUserId, setReferralUserId] = useState<string | null>(null);
@@ -333,11 +332,7 @@ const Header = ({ compactWizard = false }: { compactWizard?: boolean }) => {
                 labelIcon={<Feather className="w-4 h-4" />}
               />
               <UserButton.Link
-                label={
-                  directPayments
-                    ? tDirect('paymentHistory')
-                    : tCommonHeader('navigation.creditsAndPayments')
-                }
+                label={tDirect('paymentHistory')}
                 href={`/${locale}/credits-and-payments`}
                 labelIcon={<WalletCards className="w-4 h-4" />}
               />

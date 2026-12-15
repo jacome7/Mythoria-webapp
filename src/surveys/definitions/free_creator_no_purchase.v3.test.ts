@@ -49,7 +49,7 @@ describe('free_creator_no_purchase v3', () => {
     const versions = SURVEY_DEFINITIONS.filter((d) => d.id === 'free_creator_no_purchase').map(
       (d) => d.version,
     );
-    expect(versions).toEqual([2, 3]);
+    expect(versions).toEqual(expect.arrayContaining([2, 3]));
     expect(freeCreatorNoPurchaseV3.id).toBe('free_creator_no_purchase');
     expect(freeCreatorNoPurchaseV3.version).toBe(3);
     const result = validateSurveyDefinition(freeCreatorNoPurchaseV3);

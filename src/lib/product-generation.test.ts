@@ -35,6 +35,7 @@ const consent = {
 };
 
 const input = {
+  directOrderId: 'order-1',
   actionType: 'audiobook_generation' as const,
   authorId: 'author-1',
   userId: 'clerk-1',
@@ -48,7 +49,7 @@ const input = {
 describe('product generation requests', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('creates the credit debit and durable request in one locked transaction', async () => {
+  it('consumes the paid order and saves the durable request in one locked transaction', async () => {
     const selectRows = [[], [], [{ totalCredits: 10 }]];
     const insertedRequest = {
       runId: 'run-1',
@@ -71,7 +72,12 @@ describe('product generation requests', () => {
       execute: jest.fn().mockResolvedValue(undefined),
       select: jest.fn(() => ({
         from: jest.fn(() => ({
-          where: jest.fn().mockResolvedValue(selectRows.shift() || []),
+          where: () => {
+            const result = selectRows.shift() ?? [];
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          },
         })),
       })),
       insert: jest.fn(() => ({ values: insertValues })),
@@ -83,22 +89,19 @@ describe('product generation requests', () => {
 
     await expect(startProductGeneration(input)).resolves.toMatchObject({
       request: { runId: 'run-1' },
-      remainingCredits: 5,
+      remainingCredits: 0,
       duplicate: false,
     });
     expect(tx.execute).toHaveBeenCalledTimes(1);
-    expect(insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        amount: -5,
-        creditEventType: 'audioBookGeneration',
-        idempotencyKey: expect.stringMatching(/^product_generation:/),
-      }),
+    expect(consumeDirectOrderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: input.directOrderId, product: 'audiobook' }),
+      tx,
     );
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({
         actionType: 'audiobook_generation',
-        idempotencyKey: 'request-1',
-        creditsSpent: 5,
+        idempotencyKey: expect.stringMatching(/^direct:order-1:/),
+        creditsSpent: 0,
       }),
     );
   });
@@ -107,7 +110,16 @@ describe('product generation requests', () => {
     const selectRows = [[], [], [{ totalCredits: 10 }]];
     const tx = {
       execute: jest.fn(),
-      select: () => ({ from: () => ({ where: async () => selectRows.shift() }) }),
+      select: () => ({
+        from: () => ({
+          where: () => {
+            const result = selectRows.shift() ?? [];
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          },
+        }),
+      }),
       insert: jest.fn(),
       update: jest.fn(),
     };
@@ -173,7 +185,7 @@ describe('product generation requests', () => {
     expect(started.request.runId).not.toBe(failed.runId);
     expect(started).toMatchObject({
       duplicate: false,
-      remainingCredits: 1,
+      remainingCredits: 0,
       request: { creditsSpent: 0, fundingSource: 'direct_payment' },
     });
     expect(tx.insert).toHaveBeenCalledTimes(1);
@@ -253,6 +265,9 @@ describe('product generation requests', () => {
 
   it('returns an existing request without a second debit', async () => {
     const existing = {
+      fundingSource: 'direct_payment',
+      idempotencyKey:
+        'direct:order-1:run-existing:' + createHash('sha256').update('{}').digest('hex'),
       runId: 'run-existing',
       status: 'queued',
       authorId: 'author-1',
@@ -264,7 +279,12 @@ describe('product generation requests', () => {
       execute: jest.fn().mockResolvedValue(undefined),
       select: jest.fn(() => ({
         from: jest.fn(() => ({
-          where: jest.fn().mockResolvedValue(selectRows.shift() || []),
+          where: () => {
+            const result = selectRows.shift() ?? [];
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          },
         })),
       })),
       insert: jest.fn(),
@@ -274,7 +294,7 @@ describe('product generation requests', () => {
 
     await expect(startProductGeneration(input)).resolves.toMatchObject({
       request: { runId: 'run-existing' },
-      remainingCredits: 5,
+      remainingCredits: 0,
       duplicate: true,
     });
     expect(tx.insert).not.toHaveBeenCalled();
@@ -334,7 +354,7 @@ describe('product generation requests', () => {
     expect(JSON.stringify(insertValues.mock.calls)).not.toContain('run_id');
   });
 
-  it('stores the sanitized ad context on a credit-funded request', async () => {
+  it('stores the sanitized ad context on a direct request', async () => {
     const selectRows = [[], [], [{ totalCredits: 10 }]];
     const insertValues = jest.fn((values: Record<string, unknown>) => ({
       returning: jest
@@ -345,7 +365,12 @@ describe('product generation requests', () => {
       execute: jest.fn().mockResolvedValue(undefined),
       select: jest.fn(() => ({
         from: jest.fn(() => ({
-          where: jest.fn().mockResolvedValue(selectRows.shift() || []),
+          where: () => {
+            const result = selectRows.shift() ?? [];
+            return Object.assign(Promise.resolve(result), {
+              orderBy: () => ({ limit: async () => result }),
+            });
+          },
         })),
       })),
       insert: jest.fn(() => ({ values: insertValues })),
@@ -578,7 +603,7 @@ describe('survey reward funded product generation', () => {
 
     await expect(startProductGeneration(rewardInput)).resolves.toMatchObject({
       request: { runId: expect.any(String) },
-      remainingCredits: 3,
+      remainingCredits: 0,
       duplicate: false,
     });
 

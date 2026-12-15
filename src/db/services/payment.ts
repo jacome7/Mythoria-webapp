@@ -14,7 +14,7 @@ import {
   growthMeasurementEnabled,
   snapshotShareFirstPayment,
 } from '@/lib/growth/measurement-server';
-import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '../index';
 import {
@@ -24,8 +24,8 @@ import {
   paymentMethods,
   paymentOrders,
   analyticsOutbox,
-  authorCreditBalances,
   creditLedger,
+  directWalletLedger,
   type AnalyticsConsent,
   type NewAnalyticsOutboxEntry,
   type PaymentOrder,
@@ -275,7 +275,13 @@ export function buildDirectOrderConversionInput(
 ): CreditPackageConversionInput | undefined {
   const product = (order.creditBundle as { directProduct?: string })?.directProduct;
   const item = product && directEcommerceItem(product);
-  if (!item) return undefined;
+  if (
+    !item ||
+    order.currency.toUpperCase() !== 'EUR' ||
+    !Number.isSafeInteger(order.amount) ||
+    order.amount <= 0
+  )
+    return undefined;
   return {
     orderId: order.orderId,
     amountCents: order.amount,
@@ -284,6 +290,21 @@ export function buildDirectOrderConversionInput(
     packageName: item.item_name,
     credits: 0,
   };
+}
+
+function isDirectOrderPayment(order: PaymentOrder) {
+  return Boolean(order.creditBundle && Object.hasOwn(order.creditBundle, 'directProduct'));
+}
+
+// A stale failure/expiry or asynchronous "processing" callback may race a paid event.
+// Check the persisted state in the UPDATE itself, including historical completions.
+function unsettledLegacyOrder(orderId: string) {
+  return and(
+    eq(paymentOrders.orderId, orderId),
+    ne(paymentOrders.status, 'completed'),
+    isNull(paymentOrders.completedAt),
+    sql`not (${paymentOrders.creditBundle} ? 'directProduct')`,
+  );
 }
 
 type IssuedAllocation = Pick<
@@ -337,6 +358,55 @@ function creditTax(
   return tax;
 }
 
+/** Deliver one notice per legacy order using the wallet or credit entry actually posted. */
+export async function sendLegacyPaymentNotification(order: PaymentOrder) {
+  if (order.status !== 'completed' || isDirectOrderPayment(order)) {
+    return;
+  }
+  const [author] = await db.select().from(authors).where(eq(authors.authorId, order.authorId));
+  if (!author || author.accountClosedAt) return;
+  const [walletEntry] = await db
+    .select({ amountCents: directWalletLedger.amountCents })
+    .from(directWalletLedger)
+    .where(
+      and(
+        eq(directWalletLedger.authorId, order.authorId),
+        eq(directWalletLedger.idempotencyKey, `legacy-payment:${order.orderId}`),
+        eq(directWalletLedger.kind, 'grant'),
+      ),
+    );
+  const [legacyEntry] = walletEntry
+    ? []
+    : await db
+        .select({ credits: creditLedger.amount })
+        .from(creditLedger)
+        .where(
+          and(
+            eq(creditLedger.authorId, order.authorId),
+            eq(creditLedger.purchaseId, order.orderId),
+            eq(creditLedger.creditEventType, 'creditPurchase'),
+          ),
+        )
+        .limit(1);
+  const funding =
+    walletEntry && walletEntry.amountCents > 0
+      ? { walletCents: walletEntry.amountCents }
+      : legacyEntry && legacyEntry.credits > 0
+        ? legacyEntry
+        : undefined;
+  if (!funding) throw new Error('Legacy payment notice funding could not be verified');
+  const result = await notificationClient.sendCreditsAddedNotification({
+    email: author.email,
+    name: author.displayName,
+    preferredLocale: author.preferredLocale,
+    authorId: author.authorId,
+    source: order.provider,
+    entityId: order.orderId,
+    ...funding,
+  });
+  if (!result.success) throw new Error('Legacy payment notice was not accepted');
+}
+
 /** Use the issued credit invoice or the captured direct-payment allocation. */
 export function buildPaymentOrderPurchasePayload(
   order: PaymentOrder,
@@ -347,7 +417,8 @@ export function buildPaymentOrderPurchasePayload(
   const creditBundle = order.creditBundle as { credits: number; price: number };
   const grossAmountCents = metadata?.stripe?.amountTotal;
   const direct = (order.creditBundle as { directProduct?: string })?.directProduct;
-  const tax = direct
+  const directOrder = isDirectOrderPayment(order);
+  const tax = directOrder
     ? metadata?.stripe?.totalDetails?.amount_tax
     : creditTax(order, invoice, grossAmountCents, metadata?.stripe?.totalDetails?.amount_discount);
   const shipping = metadata?.stripe?.totalDetails?.amount_shipping;
@@ -362,8 +433,8 @@ export function buildPaymentOrderPurchasePayload(
   ) {
     return undefined;
   }
-  if (direct) {
-    const item = directEcommerceItem(direct);
+  if (directOrder) {
+    const item = typeof direct === 'string' && directEcommerceItem(direct);
     if (!item || order.currency.toUpperCase() !== 'EUR' || grossAmountCents !== order.amount) {
       return undefined;
     }
@@ -378,7 +449,6 @@ export function buildPaymentOrderPurchasePayload(
       value,
       tax: tax / 100,
       ...(shipping > 0 && { shipping: shipping / 100 }),
-      credits_purchased: 0,
       customer_type: customerType,
       items: [{ ...item, price: value }],
     };
@@ -474,7 +544,7 @@ export function buildPurchaseAnalyticsOutboxEntry(
   customerType?: 'new' | 'returning',
 ): NewAnalyticsOutboxEntry | undefined {
   if (!order.completedAt) return undefined;
-  if (!(order.creditBundle as { directProduct?: string })?.directProduct) {
+  if (!isDirectOrderPayment(order)) {
     return buildOrderAnalyticsEvent(order, 'purchase', order.orderId, order.completedAt, {
       transaction_id: order.orderId,
       awaiting_invoice: true,
@@ -491,19 +561,46 @@ export function buildPurchaseAnalyticsOutboxEntry(
 export function buildCheckoutAnalyticsOutboxEntry(order: PaymentOrder, occurredAt: Date) {
   const metadata = order.metadata as StripeCheckoutMetadata | null;
   const product = (order.creditBundle as { directProduct?: string })?.directProduct;
-  const direct = product && directEcommerceItem(product);
+  const direct = typeof product === 'string' && directEcommerceItem(product);
+  const directOrder = isDirectOrderPayment(order);
   const orderTotals = metadata?.orderTotals;
-  const items = direct
-    ? [direct]
+  const items = directOrder
+    ? direct
+      ? [direct]
+      : undefined
     : orderTotals && buildCheckoutPayload(orderTotals, order.currency).items;
   if (!items?.length || order.amount <= 0) return undefined;
   return buildOrderAnalyticsEvent(order, 'begin_checkout', order.orderId, occurredAt, {
     transaction_id: order.orderId,
     currency: order.currency.toUpperCase(),
-    credits_purchased: orderTotals?.totalCredits ?? 0,
+    ...(!directOrder && { credits_purchased: orderTotals?.totalCredits ?? 0 }),
     // Tax depends on the later Stripe Checkout session. Only send the selection at this stage.
     items: items.map(({ item_id, item_brand, quantity }) => ({ item_id, item_brand, quantity })),
   });
+}
+
+export function buildDirectPurchaseAdInput(order: PaymentOrder) {
+  const metadata = order.metadata as StripeCheckoutMetadata | null;
+  if (
+    order.status !== 'completed' ||
+    !order.completedAt ||
+    metadata?.stripe?.livemode !== true ||
+    metadata.stripe.amountTotal !== order.amount
+  )
+    return undefined;
+
+  const consent = buildOrderAnalyticsEvent(
+    order,
+    'purchase',
+    order.orderId,
+    order.completedAt,
+    {},
+  )?.consent;
+  const adContext = sanitizeAdContext(metadata.ads);
+  const input = buildDirectOrderConversionInput(order);
+  if (consent?.adUserData !== 'granted' || adContext?.adConsent !== 'granted' || !input)
+    return undefined;
+  return { conversion: conversions.orderCreated(input), adContext, occurredAt: order.completedAt };
 }
 
 type AnalyticsTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -534,7 +631,10 @@ export async function enqueueCheckoutAnalytics(
   await enqueuePaymentAnalytics(tx, entry);
   const adContext = sanitizeAdContext((order.metadata as StripeCheckoutMetadata | null)?.ads);
   if (entry?.consent?.adUserData !== 'granted' || adContext?.adConsent !== 'granted') return;
-  const input = buildDirectOrderConversionInput(order) ?? buildCreditOrderConversionInput(order);
+  const input = isDirectOrderPayment(order)
+    ? buildDirectOrderConversionInput(order)
+    : buildCreditOrderConversionInput(order);
+  if (!input) return;
   try {
     await enqueueAdConversion(tx, {
       conversion: conversions.checkoutStarted(input),
@@ -621,8 +721,7 @@ export function settledStripeRefundEvidence(
       ...allocation,
     },
     analytics:
-      !(order.creditBundle as { directProduct?: string })?.directProduct &&
-      stripe?.amountTotal === charge.amount
+      !isDirectOrderPayment(order) && stripe?.amountTotal === charge.amount
         ? buildOrderAnalyticsEvent(order, 'refund', refund.id, occurredAt, {
             transaction_id: order.orderId,
             awaiting_invoice: true,
@@ -1211,7 +1310,7 @@ export const paymentService = {
   },
 
   async handleStripeCheckoutCompleted(
-    sessionEvent: Stripe.Checkout.Session,
+    sessionEvent: Pick<Stripe.Checkout.Session, 'id'>,
     stripeEventId?: string,
   ) {
     const session = await retrieveExpandedCheckoutSession(sessionEvent.id);
@@ -1219,6 +1318,22 @@ export const paymentService = {
     if (!order) {
       throw new Error(`Stripe order not found: ${session.id}`);
     }
+    if (order.status === 'completed' || order.completedAt || isDirectOrderPayment(order)) return;
+    if (
+      session.mode !== 'payment' ||
+      session.currency?.toUpperCase() !== order.currency.toUpperCase() ||
+      (session.client_reference_id && session.client_reference_id !== order.orderId) ||
+      (session.metadata?.mythoriaOrderId && session.metadata.mythoriaOrderId !== order.orderId) ||
+      (session.metadata?.mythoriaAuthorId &&
+        session.metadata.mythoriaAuthorId !== order.authorId) ||
+      (session.payment_status === 'paid' &&
+        (session.status !== 'complete' ||
+          !getStripeId(session.payment_intent) ||
+          !isKnownCents(session.amount_total) ||
+          session.amount_total <= 0 ||
+          session.amount_subtotal !== order.amount))
+    )
+      throw new Error('Stripe checkout requires reconciliation');
 
     await db.insert(paymentEvents).values({
       orderId: order.orderId,
@@ -1263,7 +1378,7 @@ export const paymentService = {
           metadata,
           updatedAt: new Date(),
         })
-        .where(eq(paymentOrders.orderId, order.orderId));
+        .where(unsettledLegacyOrder(order.orderId));
 
       return;
     }
@@ -1327,10 +1442,11 @@ export const paymentService = {
         metadata,
         updatedAt: new Date(),
       })
-      .where(eq(paymentOrders.orderId, order.orderId))
+      .where(unsettledLegacyOrder(order.orderId))
       .returning();
 
-    await this.completeOrder(updatedOrder || order, {
+    if (!updatedOrder) return;
+    await this.completeOrder(updatedOrder, {
       source: 'stripe',
       paymentMethodData,
     });
@@ -1366,7 +1482,7 @@ export const paymentService = {
         metadata,
         updatedAt: new Date(),
       })
-      .where(eq(paymentOrders.orderId, order.orderId));
+      .where(unsettledLegacyOrder(order.orderId));
 
     await db.insert(paymentEvents).values({
       orderId: order.orderId,
@@ -1398,7 +1514,7 @@ export const paymentService = {
         metadata,
         updatedAt: new Date(),
       })
-      .where(eq(paymentOrders.orderId, order.orderId));
+      .where(unsettledLegacyOrder(order.orderId));
 
     await db.insert(paymentEvents).values({
       orderId: order.orderId,
@@ -1428,10 +1544,20 @@ export const paymentService = {
     if (!order || order.status === 'completed') return;
 
     if (order.providerOrderId) {
-      const session = await retrieveExpandedCheckoutSession(order.providerOrderId);
-      await this.handleStripeCheckoutCompleted(session, stripeEventId);
+      await this.handleStripeCheckoutCompleted({ id: order.providerOrderId }, stripeEventId);
       return;
     }
+
+    if (
+      paymentIntent.status !== 'succeeded' ||
+      paymentIntent.currency.toUpperCase() !== order.currency.toUpperCase() ||
+      paymentIntent.amount_received !== order.amount ||
+      order.amount <= 0 ||
+      (order.providerPublicId && order.providerPublicId !== paymentIntent.id) ||
+      (paymentIntent.metadata?.mythoriaAuthorId &&
+        paymentIntent.metadata.mythoriaAuthorId !== order.authorId)
+    )
+      throw new Error('Stripe intent requires reconciliation');
 
     const metadata = mergeMetadata(order.metadata, {
       stripe: {
@@ -1451,10 +1577,11 @@ export const paymentService = {
         metadata,
         updatedAt: new Date(),
       })
-      .where(eq(paymentOrders.orderId, order.orderId))
+      .where(unsettledLegacyOrder(order.orderId))
       .returning();
 
-    await this.completeOrder(updatedOrder || order, {
+    if (!updatedOrder) return;
+    await this.completeOrder(updatedOrder, {
       source: 'stripe',
     });
   },
@@ -1490,7 +1617,7 @@ export const paymentService = {
         metadata,
         updatedAt: new Date(),
       })
-      .where(eq(paymentOrders.orderId, order.orderId));
+      .where(unsettledLegacyOrder(order.orderId));
 
     await db.insert(paymentEvents).values({
       orderId: order.orderId,
@@ -1628,7 +1755,7 @@ export const paymentService = {
       paymentMethodData?: Record<string, unknown>;
     },
   ) {
-    if ((order.creditBundle as { directProduct?: string })?.directProduct)
+    if (isDirectOrderPayment(order))
       throw new Error('Direct orders must use verified direct settlement');
     if (order.status === 'completed') {
       return;
@@ -1638,6 +1765,9 @@ export const paymentService = {
     const completedAt = new Date();
 
     await db.transaction(async (tx) => {
+      const { lockDirectAuthor, applyWalletEntry } =
+        await import('@/lib/direct-payments/entitlements');
+      await lockDirectAuthor(tx, order.authorId);
       await referralLock(tx, `customer:${order.authorId}`);
       const [updatedOrder] = await tx
         .update(paymentOrders)
@@ -1646,7 +1776,7 @@ export const paymentService = {
           completedAt,
           updatedAt: new Date(),
         })
-        .where(and(eq(paymentOrders.orderId, order.orderId), ne(paymentOrders.status, 'completed')))
+        .where(unsettledLegacyOrder(order.orderId))
         .returning();
 
       if (!updatedOrder) {
@@ -1686,64 +1816,34 @@ export const paymentService = {
         updatedOrder.currency,
       );
 
-      const creditBundle = updatedOrder.creditBundle as { credits: number; price: number };
-      if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-        // A legacy session opened before cutover can complete after the snapshot.
-        const { lockDirectAuthor, applyWalletEntry } =
-          await import('@/lib/direct-payments/entitlements');
-        await lockDirectAuthor(tx, updatedOrder.authorId);
-        await applyWalletEntry(tx, {
-          authorId: updatedOrder.authorId,
-          amountCents: creditBundle.credits * 100,
-          kind: 'grant',
-          idempotencyKey: 'legacy-payment:' + updatedOrder.orderId,
-        });
-        await tx.insert(paymentEvents).values({
-          orderId: updatedOrder.orderId,
-          eventType: 'payment_completed',
-          data: { provider: options.source, walletCents: creditBundle.credits * 100 },
-        });
-      } else {
-        await tx.insert(creditLedger).values({
-          authorId: updatedOrder.authorId,
-          amount: creditBundle.credits,
-          creditEventType: 'creditPurchase',
-          purchaseId: updatedOrder.orderId,
-          idempotencyKey: `purchase:${updatedOrder.orderId}`,
-        });
-        await tx
-          .insert(authorCreditBalances)
-          .values({
-            authorId: updatedOrder.authorId,
-            totalCredits: creditBundle.credits,
-            lastUpdated: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: authorCreditBalances.authorId,
-            set: {
-              totalCredits: sql`${authorCreditBalances.totalCredits} + ${creditBundle.credits}`,
-              lastUpdated: new Date(),
-            },
-          });
-
-        await tx.insert(paymentEvents).values([
-          {
-            orderId: updatedOrder.orderId,
-            eventType: 'payment_completed',
-            data: {
-              provider: options.source,
-            },
-          },
-          {
-            orderId: updatedOrder.orderId,
-            eventType: 'credits_added',
-            data: {
-              credits: creditBundle.credits,
-              provider: options.source,
-            },
-          },
-        ]);
+      // Old sessions can still settle while new checkout is paused.
+      const { credits } = updatedOrder.creditBundle as { credits: number };
+      const walletCents = credits * 100;
+      if (!Number.isSafeInteger(walletCents) || walletCents <= 0) {
+        throw new Error('Legacy payment bundle requires reconciliation');
       }
+      const [legacyGrant] = await tx
+        .select({ id: creditLedger.id })
+        .from(creditLedger)
+        .where(
+          and(
+            eq(creditLedger.purchaseId, updatedOrder.orderId),
+            eq(creditLedger.creditEventType, 'creditPurchase'),
+          ),
+        )
+        .limit(1);
+      if (legacyGrant) throw new Error('Legacy payment already credited. Reconciliation required.');
+      await applyWalletEntry(tx, {
+        authorId: updatedOrder.authorId,
+        amountCents: walletCents,
+        kind: 'grant',
+        idempotencyKey: 'legacy-payment:' + updatedOrder.orderId,
+      });
+      await tx.insert(paymentEvents).values({
+        orderId: updatedOrder.orderId,
+        eventType: 'payment_completed',
+        data: { provider: options.source, walletCents },
+      });
       const metadata = updatedOrder.metadata as StripeCheckoutMetadata | null;
       const analytics = metadata?.analytics;
       const eligiblePurchase = buildPurchaseAnalyticsOutboxEntry(updatedOrder);
@@ -1796,23 +1896,7 @@ export const paymentService = {
     }
 
     try {
-      const [author] = await db
-        .select()
-        .from(authors)
-        .where(eq(authors.authorId, completedOrder.authorId));
-
-      if (author && !author.accountClosedAt) {
-        const creditBundle = completedOrder.creditBundle as { credits: number; price: number };
-        await notificationClient.sendCreditsAddedNotification({
-          email: author.email,
-          name: author.displayName,
-          credits: creditBundle.credits,
-          preferredLocale: author.preferredLocale,
-          authorId: author.authorId,
-          source: options.source,
-          entityId: completedOrder.orderId,
-        });
-      }
+      await sendLegacyPaymentNotification(completedOrder);
     } catch (error) {
       console.error('Failed to send credits added notification', {
         error: error instanceof Error ? error.name : 'unknown',

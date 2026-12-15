@@ -260,7 +260,9 @@ describe('premium edition editing', () => {
     'retries the same quoted premium correction after %s',
     async (error) => {
       updateFetch
-        .mockResolvedValueOnce(Response.json({ canEdit: true, requiredCredits: 2 }))
+        .mockResolvedValueOnce(
+          Response.json({ freeImageEdits: 1, purchasedImageEdits: 1, balanceCents: 0 }),
+        )
         .mockResolvedValueOnce(Response.json({ error }, { status: 503 }))
         .mockResolvedValueOnce(Response.json({ revision: 'new-revision' }));
       const onEditionChanged = jest.fn().mockResolvedValue(undefined);
@@ -276,7 +278,7 @@ describe('premium edition editing', () => {
       fireEvent.click(screen.getByRole('button', { name: 'editIllustration pagePair 6 7' }));
       const modal = within(screen.getByRole('dialog', { name: 'title pagePair 6 7' }));
       expect(modal.queryByRole('tab')).toBeNull();
-      expect(await modal.findByText('editCost 2')).toBeInTheDocument();
+      expect(await modal.findByText('imageEditsUse 1 2')).toBeInTheDocument();
       fireEvent.change(modal.getByRole('textbox'), { target: { value: 'Make the moon brighter' } });
       fireEvent.click(modal.getByRole('button', { name: 'editApply' }));
       expect(await modal.findByRole('alert')).toHaveTextContent('editRetryLater');
@@ -289,7 +291,7 @@ describe('premium edition editing', () => {
       expect(JSON.parse(updateFetch.mock.calls[1][1].body)).toMatchObject({
         expectedRevision: legacy.revision,
         correctionId: expect.any(String),
-        maximumCredits: 2,
+
         spreadId: 'spread-1',
         artworkInstructions: 'Make the moon brighter',
       });

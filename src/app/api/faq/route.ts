@@ -7,7 +7,6 @@ import remarkRehype from 'remark-rehype';
 import rehypeSlug from 'rehype-slug';
 import rehypeAutolinkHeadings from 'rehype-autolink-headings';
 import rehypeStringify from 'rehype-stringify';
-import { prepareFaqMarkdown } from './faq-content';
 
 // Mark this route as dynamic since it uses searchParams
 export const dynamic = 'force-dynamic';
@@ -40,7 +39,7 @@ async function compileFaqSections(sections: Awaited<ReturnType<typeof faqService
       ...section,
       entries: await Promise.all(
         section.entries.map(async (entry) => {
-          const contentMdx = prepareFaqMarkdown({ ...entry, sectionKey: section.sectionKey });
+          const { contentMdx } = entry;
           try {
             const contentHtml = await compileMarkdownToHtml(contentMdx);
             return { ...entry, contentMdx, contentHtml };
@@ -70,9 +69,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // If search query is provided, use full-text search
+    // Search the same content returned by the listing and deep links.
     if (search && search.trim()) {
-      const searchResults = await faqService.searchFaqs(locale, search);
+      const searchResults = await faqService.searchFaqs(locale, search, section);
       return NextResponse.json(
         {
           success: true,
@@ -89,7 +88,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Otherwise, get structured FAQ data by section
-    const faqData = await faqService.getFaqData(locale, section, search);
+    const faqData = await faqService.getFaqData(locale, section);
     const compiledFaqData = await compileFaqSections(faqData);
 
     return NextResponse.json(

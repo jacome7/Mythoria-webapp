@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeContactCategory } from '@/lib/contact-category';
 import ModalPortal from '@/components/ModalPortal';
 import { Suspense, useEffect, useState } from 'react';
 import { Ticket } from 'lucide-react';
@@ -37,7 +38,7 @@ function ContactFormContent({ className = '' }: ContactFormProps) {
     if (categoryParam) {
       setFormData((prev) => ({
         ...prev,
-        category: categoryParam,
+        category: normalizeContactCategory(categoryParam),
       }));
     }
   }, [searchParams]);
@@ -207,7 +208,9 @@ function ContactFormContent({ className = '' }: ContactFormProps) {
               <option value="feature_ideas">{tContactForm('categoriesShort.featureIdeas')}</option>
               <option value="bug_report">{tContactForm('categoriesShort.reportBug')}</option>
               <option value="delivery">{tContactForm('categoriesShort.delivery')}</option>
-              <option value="credits">{tContactForm('categoriesShort.credits')}</option>
+              <option value="balance_and_payments">
+                {tContactForm('categoriesShort.balanceAndPayments')}
+              </option>
               <option value="business_partnership">
                 {tContactForm('categoriesShort.businessPartnership')}
               </option>

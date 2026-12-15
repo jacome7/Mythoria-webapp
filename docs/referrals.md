@@ -46,7 +46,7 @@ Opening a URL alone does not count as a recorded visit. Rejected consent, disabl
 | Rule                | Implemented behavior                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Default commission  | 10%, stored as 1,000 basis points. Rates can be negotiated per owner.                                                                                   |
-| Eligible purchase   | EUR credit-pack purchases, both first and repeat purchases, with an eligible referral snapshot.                                                         |
+| Eligible purchase   | Positive external euro payments, both first and repeat purchases, with an eligible referral snapshot.                                                   |
 | Commission basis    | Authoritative Stripe Checkout `amount_total`: total paid after discounts, including applicable tax/shipping, without deducting payment fees.            |
 | Rounding            | Integer cent arithmetic, rounded to the nearest cent. Example: EUR 49.99 at 10% produces EUR 5.00 commission.                                           |
 | Anonymous window    | 90 days after the latest valid consented link. A later valid consented link can replace anonymous attribution.                                          |
@@ -193,7 +193,7 @@ Partner reports use owner-specific pseudonymous customer references. They do not
 
 At checkout creation, the WebApp checks the account assignment, owner/code status and validity, effective terms, self-referral exclusion, feature flags and live allowlist. It captures the owner, code, rate, mode, customer reference and terms version on the order **before** Stripe Checkout is created. Enabling commissions after an order was created does not retrofit that order's snapshot.
 
-Payment completion uses the final Stripe total and atomically commits credit delivery, one commission per payment order, and durable follow-up work. Stable checkout-attempt IDs and database uniqueness prevent duplicate commissions when payment callbacks/webhooks retry. Missing final totals produce blocked/unvalued records rather than guessed amounts.
+Payment completion uses the final Stripe total and atomically commits the external receipt, one commission per payment order, and durable follow-up work. Stable checkout-attempt IDs and database uniqueness prevent duplicate commissions when payment callbacks/webhooks retry. Missing final totals produce blocked/unvalued records rather than guessed amounts.
 
 Stripe webhook deliveries and reconciliation share a five-minute inbox lease. When a retry claims an expired lease, only the new attempt can record success or failure. The superseded attempt returns a retryable failure. A delivery for an already processed event succeeds without dispatching it again.
 
@@ -243,7 +243,7 @@ Notification Engine renders `referral-invitation`, `referral-statement` and `ref
 
 Saving a new owner through Admin UI or MCP atomically creates its code, terms, memberships and one `referral-invitation` outbox item per distinct normalized invited email. Contact-only addresses are not recipients. A rolled-back creation sends nothing. The expanded invitation is the welcome email: first sign-in does not send a second welcome. Additional member invitations and explicit resends use the same template; repeating a resend request ID is idempotent.
 
-The five-language HTML/plain-text email contains the referral link/code, assigned percentage, a €100 example, dashboard access/reporting instructions and eight FAQ topics. Commission is based on the full payment including VAT and charged costs without deductions. The small margin note describes the calculation basis; it does not claim commission exceeds Mythoria's gross margin. The email reports credit-pack purchase counts and monetary amounts, not a new purchased-credit quantity metric.
+The five-language HTML/plain-text email contains the referral link/code, assigned percentage, a €100 example, dashboard access/reporting instructions and eight FAQ topics. Commission is based on the full payment including VAT and charged costs without deductions. The small margin note describes the calculation basis; it does not claim commission exceeds Mythoria's gross margin. The email reports eligible payment counts and captured euro amounts. Wallet reuse creates no new commission.
 
 Delivery reads the current code and currently effective terms (not a future scheduled rate), formats the negotiated rate with up to two fractional percentage digits, and derives policy values from `REFERRAL_POLICY`. Links use `NEXT_PUBLIC_BASE_URL`'s origin: `/r/{code}`, `/{locale}/referrals` and its `#referral-faq` anchor. No new environment variables or migrations are required.
 

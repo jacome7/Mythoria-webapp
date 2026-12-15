@@ -29,10 +29,14 @@ jest.mock('@/lib/openai-ads/context', () => ({
 
 import { POST } from './route';
 
-const request = () =>
+const request = (
+  origin = process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt',
+  code: unknown = 'promo10',
+) =>
   new NextRequest('https://mythoria.pt/api/codes/redeem', {
     method: 'POST',
-    body: JSON.stringify({ code: 'promo10' }),
+    headers: { origin: new URL(origin).origin },
+    body: JSON.stringify({ code }),
   });
 
 describe('POST /api/codes/redeem', () => {
@@ -45,8 +49,8 @@ describe('POST /api/codes/redeem', () => {
     mockRedeem.mockResolvedValue({
       ok: true,
       code: 'PROMO10',
-      creditsGranted: 10,
-      balance: 20,
+      amountCents: 250,
+      balanceCents: 1250,
       redemptionId: 'redemption-1',
     });
 
@@ -54,8 +58,10 @@ describe('POST /api/codes/redeem', () => {
 
     expect(await response.json()).toEqual({
       code: 'PROMO10',
-      creditsGranted: 10,
-      newBalance: 20,
+      amountCents: 250,
+      ok: true,
+      redemptionId: 'redemption-1',
+      balanceCents: 1250,
       adEventId: 'promo_redemption-1',
     });
     expect(mockEnqueueAdConversion).toHaveBeenCalledWith(mockDb, {
@@ -66,6 +72,26 @@ describe('POST /api/codes/redeem', () => {
       authorId: 'author-1',
       adContext: mockAdContext,
     });
+  });
+
+  it('rejects foreign origins and malformed codes before redemption', async () => {
+    expect((await POST(request('https://unrelated.example'))).status).toBe(403);
+    expect((await POST(request(undefined, { code: 'test' }))).status).toBe(400);
+    expect(mockRedeem).not.toHaveBeenCalled();
+  });
+
+  it('preserves the euro receipt after a measurement failure', async () => {
+    mockRedeem.mockResolvedValue({
+      ok: true,
+      redemptionId: 'redemption-2',
+      amountCents: 250,
+      balanceCents: 750,
+    });
+    mockEnqueueAdConversion.mockRejectedValueOnce(new Error('unavailable'));
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ amountCents: 250, balanceCents: 750 });
+    expect(mockRedeem).toHaveBeenCalledTimes(1);
   });
 
   it('enqueues nothing for an invalid code', async () => {

@@ -23,7 +23,8 @@ async function main() {
     REFERRAL_MODE: 'shadow',
   });
   const { db } = await import('../src/db');
-  const { authors, paymentOrders, creditLedger } = await import('../src/db/schema');
+  const { authors, paymentOrders, creditLedger, directWalletLedger } =
+    await import('../src/db/schema');
   const { referralCommissions } = await import('../src/db/schema/referrals');
   const { referralService, captureOrderReferral } = await import('../src/db/services/referrals');
   const { eq } = await import('drizzle-orm');
@@ -149,8 +150,14 @@ async function main() {
   assert.equal(commission.originalCommissionCents, 400);
   assert.equal(
     (await db.select().from(creditLedger).where(eq(creditLedger.purchaseId, order.orderId))).length,
-    1,
+    0,
   );
+  const walletGrants = await db
+    .select()
+    .from(directWalletLedger)
+    .where(eq(directWalletLedger.idempotencyKey, `legacy-payment:${order.orderId}`));
+  assert.equal(walletGrants.length, 1);
+  assert.equal(walletGrants[0]?.amountCents, 10000);
   await stripe.refunds.create({ payment_intent: intent.id, amount: 1000 });
   const chargeId =
     typeof intent.latest_charge === 'string' ? intent.latest_charge : intent.latest_charge!.id;
@@ -172,7 +179,7 @@ async function main() {
   assert.equal(full.netCommissionCents, 0);
   await stripe.checkout.sessions.expire(checkout.id);
   console.info(
-    'Stripe sandbox passed: unpaid Checkout safety, successful separate test PaymentIntent, signed local webhook replay, fixture domain completion with exactly-once credits/commission, partial/full provider refunds. Hosted Checkout completion and external delivery remain separate tests.',
+    'Stripe sandbox passed: unpaid Checkout safety, successful separate test PaymentIntent, signed local webhook replay, one euro wallet grant and commission for the legacy-order fixture, partial/full provider refunds. Hosted Checkout completion and external delivery remain separate tests.',
   );
 }
 main()

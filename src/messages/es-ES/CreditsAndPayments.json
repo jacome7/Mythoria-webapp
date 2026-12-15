@@ -1,14 +1,8 @@
 {
-  "title": "Créditos y Pagos",
   "subtitle": "Gestiona tu saldo y consulta tu historial de transacciones",
   "currentBalance": "Saldo Actual",
-  "creditsAvailable": "Créditos disponibles para usar",
-  "needMore": "¿Te estás quedando sin créditos?",
-  "checkPricing": "Consulta nuestros paquetes",
   "historyTitle": "Historial de Transacciones",
   "paymentHistoryTitle": "Historial de Pagos",
-  "credits": "créditos",
-  "buyCredits": "Comprar Créditos",
   "table": {
     "date": "Fecha",
     "event": "Evento",

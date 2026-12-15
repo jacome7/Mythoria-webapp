@@ -1,3 +1,4 @@
+import { reviewLegacyFailure } from '@/lib/direct-payments/review';
 import { createHash, randomUUID } from 'crypto';
 import {
   and,
@@ -18,8 +19,6 @@ import { restoreDirectOrder } from '@/lib/direct-payments';
 import {
   analyticsOutbox,
   analyticsAttributions,
-  authorCreditBalances,
-  creditLedger,
   fiscalDocuments,
   paymentOrders,
   qualifiedShareOpens,
@@ -742,6 +741,7 @@ export async function compensateGeneration(
       .for('update');
     if (!request) return;
 
+    let compensated = true;
     if (request.creditsSpent > 0 || request.directOrderId) {
       const [unclaimed] = await tx
         .update(stories)
@@ -787,28 +787,7 @@ export async function compensateGeneration(
           tx,
         );
       } else {
-        const refundKey = `story_generation_refund:${runId}`;
-        const [refund] = await tx
-          .insert(creditLedger)
-          .values({
-            authorId: request.authorId,
-            amount: request.creditsSpent,
-            creditEventType: 'refund',
-            storyId: request.storyId,
-            idempotencyKey: refundKey,
-          })
-          .onConflictDoNothing({ target: creditLedger.idempotencyKey })
-          .returning();
-
-        if (refund) {
-          await tx
-            .update(authorCreditBalances)
-            .set({
-              totalCredits: sql`${authorCreditBalances.totalCredits} + ${request.creditsSpent}`,
-              lastUpdated: new Date(),
-            })
-            .where(eq(authorCreditBalances.authorId, request.authorId));
-        }
+        compensated = await reviewLegacyFailure(tx, 'story', request);
       }
     } else {
       // Admin/MCP restarts spend no credits. Preserve the last published story
@@ -827,7 +806,7 @@ export async function compensateGeneration(
           publishAttempts: publishFailure.attempts,
           lastError: publishFailure.message,
         }),
-        compensatedAt: new Date(),
+        compensatedAt: compensated ? new Date() : null,
         terminalAt: new Date(),
         updatedAt: new Date(),
       })

@@ -7,6 +7,7 @@ import { readPrintCancellation } from './cancellation-state';
 import {
   emailVariablesSchema,
   printReceiptPolicySchema,
+  readDirectPrintOrderId,
   readPrintDeliveryPriority,
 } from './contracts';
 
@@ -20,6 +21,18 @@ const recipientAndReceipt = emailVariablesSchema.pick({
   CreditCost: true,
   PaidAmountCents: true,
 });
+
+export function printEmailPaymentAmounts(
+  printingOptions: unknown,
+  amount: Pick<z.infer<typeof recipientAndReceipt>, 'CreditCost' | 'PaidAmountCents'>,
+) {
+  if (readDirectPrintOrderId(printingOptions) && amount.PaidAmountCents === undefined) {
+    throw new Error('direct_print_email_amount_unavailable');
+  }
+  return amount.PaidAmountCents === undefined
+    ? { CreditCost: amount.CreditCost }
+    : { PaidAmountCents: amount.PaidAmountCents };
+}
 
 export async function sendDuePrintReceipt(printRequestId: string) {
   const now = new Date();
@@ -51,9 +64,17 @@ export async function sendDuePrintReceipt(printRequestId: string) {
           .receiptPolicy,
         ...readPrintDeliveryPriority(order?.options),
         recipient,
-        variables: recipientAndReceipt
-          .omit({ email: true, name: true, language: true })
-          .parse(claim.variables),
+        variables: {
+          ...recipientAndReceipt
+            .pick({ OrderNumber: true, storyTitle: true, numberOfCopies: true })
+            .parse(claim.variables),
+          ...printEmailPaymentAmounts(
+            order?.options,
+            recipientAndReceipt
+              .pick({ CreditCost: true, PaidAmountCents: true })
+              .parse(claim.variables),
+          ),
+        },
       };
   const { notification } = getEnvironmentConfig();
   const response = await fetch(new URL(`/email/${endpoint}`, notification.engineUrl), {

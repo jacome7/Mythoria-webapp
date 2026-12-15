@@ -1,7 +1,7 @@
 {
   "ProfilePage": {
     "title": "O seu perfil e preferências",
-    "intro": "Bem-vindo ao seu painel pessoal. Aqui pode gerir as suas informações, ver os seus créditos e acompanhar a sua jornada criativa. Vamos tornar a sua experiência única!",
+    "intro": "Faça a gestão dos seus dados, saldo e compras.",
     "signInPrompt": "Por favor, inicie sessão para ver o seu perfil. Estamos entusiasmados por tê-lo connosco!",
     "details": {
       "title": "Detalhes do seu perfil",
@@ -26,8 +26,7 @@
       "title": "A sua conta de faturação",
       "vatNumber": "O seu número de contribuinte",
       "vatPlaceholder": "ex: PT123456789",
-      "historyHint": "Clique no seu saldo para ver o seu histórico de transações.",
-      "addCredits": "Adicionar créditos"
+      "historyHint": "Clique no seu saldo para ver o seu histórico de transações."
     },
     "journey": {
       "title": "A sua jornada criativa",

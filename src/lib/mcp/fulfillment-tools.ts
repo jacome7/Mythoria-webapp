@@ -1,28 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import crypto from 'crypto';
 import { z } from 'zod';
-import {
-  chapterService,
-  creditService,
-  pricingService,
-  printRequestService,
-  storyService,
-} from '@/db/services';
-import {
-  compensateProductGeneration,
-  markProductGenerationQueued,
-  startProductGeneration,
-} from '@/lib/product-generation';
-import { publishAudiobookRequest } from '@/lib/pubsub';
+import { chapterService, printRequestService, storyService } from '@/db/services';
 import { hasPremiumBookMarker } from '@/lib/premium-children-book/contract';
 import { getCurrentPremiumAudiobook } from '@/lib/premium-children-book/audiobook';
-import {
-  getAvailableVoices,
-  getDefaultVoice,
-  getRecommendedVoice,
-  getTTSProvider,
-  isValidVoice,
-} from '@/lib/voice-options';
+import { getAvailableVoices, getDefaultVoice, getTTSProvider } from '@/lib/voice-options';
 import {
   APP_BASE_URL,
   resolveAuthorStoryListenUrl,
@@ -112,7 +93,7 @@ type StoryListeningCopy = {
   generationPreview: string;
   generationQueued: string;
   generationInProgress: string;
-  insufficientCredits: string;
+
   privateAuthRequired: string;
   guidance: string;
 };
@@ -134,7 +115,7 @@ const STORY_LISTENING_COPY: Record<string, StoryListeningCopy> = {
     generationPreview: 'Audiobook generation is ready for confirmation.',
     generationQueued: 'Audiobook generation was queued successfully.',
     generationInProgress: 'Audiobook generation is already in progress.',
-    insufficientCredits: 'Not enough credits to generate audiobook.',
+
     privateAuthRequired: 'Authentication is required to access private story audio.',
     guidance: 'Use audio_status, audio_chapter, and narration_request to manage listening flow.',
   },
@@ -146,7 +127,7 @@ const STORY_LISTENING_COPY: Record<string, StoryListeningCopy> = {
     generationPreview: 'A geracao do audiobook esta pronta para confirmacao.',
     generationQueued: 'A geracao do audiobook foi colocada em fila.',
     generationInProgress: 'A geracao do audiobook ja esta em curso.',
-    insufficientCredits: 'Nao ha creditos suficientes para gerar audiobook.',
+
     privateAuthRequired: 'E necessaria autenticacao para aceder ao audio privado.',
     guidance: 'Use audio_status, audio_chapter e narration_request para gerir o fluxo de audio.',
   },
@@ -158,7 +139,7 @@ const STORY_LISTENING_COPY: Record<string, StoryListeningCopy> = {
     generationPreview: 'La generacion de audiobook esta lista para confirmacion.',
     generationQueued: 'La generacion de audiobook se ha encolado correctamente.',
     generationInProgress: 'La generacion de audiobook ya esta en curso.',
-    insufficientCredits: 'No hay creditos suficientes para generar audiobook.',
+
     privateAuthRequired: 'Se requiere autenticacion para acceder al audio privado.',
     guidance:
       'Usa audio_status, audio_chapter y narration_request para gestionar el flujo de audio.',
@@ -171,7 +152,7 @@ const STORY_LISTENING_COPY: Record<string, StoryListeningCopy> = {
     generationPreview: "La generation d'audiobook est prete pour confirmation.",
     generationQueued: "La generation d'audiobook a ete mise en file d'attente.",
     generationInProgress: "La generation d'audiobook est deja en cours.",
-    insufficientCredits: "Credits insuffisants pour generer l'audiobook.",
+
     privateAuthRequired: "Une authentification est requise pour l'audio prive.",
     guidance: "Utilisez audio_status, audio_chapter et narration_request pour gerer l'ecoute.",
   },
@@ -183,7 +164,7 @@ const STORY_LISTENING_COPY: Record<string, StoryListeningCopy> = {
     generationPreview: 'Audiobook-Generierung ist zur Bestatigung bereit.',
     generationQueued: 'Audiobook-Generierung wurde in die Warteschlange gestellt.',
     generationInProgress: 'Audiobook-Generierung lauft bereits.',
-    insufficientCredits: 'Nicht genug Credits fur die Audiobook-Generierung.',
+
     privateAuthRequired: 'Authentifizierung ist fur private Story-Audio erforderlich.',
     guidance: 'Nutze audio_status, audio_chapter und narration_request fur den Audio-Ablauf.',
   },
@@ -598,20 +579,6 @@ function resolveJobNextAction(type: TrackedJobType, state: TrackedJobState): str
   return 'Confirm with the user if they want to wait or run a status refresh now.';
 }
 
-function createJobPayload(
-  type: TrackedJobType,
-  storyId: string,
-  options?: Record<string, unknown>,
-) {
-  const descriptor = createTrackedJobDescriptor(type, storyId);
-  return {
-    ...descriptor,
-    state: 'queued' as const,
-    options,
-    guidance: `Return jobId and offer mythoria.jobs.status for follow-up tracking.`,
-  };
-}
-
 export function registerFulfillmentTools(server: McpServer, authContext: McpAuthContext) {
   const storyIdSchema = z
     .string()
@@ -669,7 +636,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
     confirmStart: z
       .boolean()
       .optional()
-      .describe('Must be true to confirm and enqueue narration generation.'),
+      .describe('Accepted for compatibility. The customer confirms in the listener.'),
     forceRegenerate: z
       .boolean()
       .optional()
@@ -1048,7 +1015,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
           guidance:
             hasAudio || audioStatus === 'generating'
               ? copy.guidance
-              : 'Offer narration_request with confirmStart=true after user confirmation.',
+              : 'Offer narration_request to open the listener for checkout.',
           recommendedNextTools: hasAudio
             ? [TOOL_NAMES.storyAudioChapter]
             : [TOOL_NAMES.storyVoiceCatalog, TOOL_NAMES.storyNarrationRequest],
@@ -1150,8 +1117,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
   server.registerTool(
     TOOL_NAMES.storyExportRequest,
     {
-      description:
-        'Use this when the user wants a downloadable export (PDF/EPUB). Requires authentication and returns a queued job id.',
+      description: 'Open the reader to choose a print-ready PDF. Requires authentication.',
       inputSchema: downloadInputSchema,
       annotations: {
         readOnlyHint: false,
@@ -1169,12 +1135,16 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
           ensureStoryOwnership(await storyService.getStoryById(storyId), author.authorId),
         );
 
-        const payload = createJobPayload('export', storyId, { format });
-        return toStructuredToolResult('Story export request queued.', {
-          ...payload,
+        const path =
+          '/' + resolveLocale(author.preferredLocale ?? undefined) + '/stories/read/' + storyId;
+        return toStructuredToolResult('Open the story reader for download options.', {
+          storyId,
+          status: 'open_reader',
+          readerPath: path,
           guidance:
-            'Tell the user the export is queued and call mythoria.jobs.status with the returned jobId for updates.',
-          recommendedNextTools: [TOOL_NAMES.jobsStatus],
+            format === 'pdf'
+              ? 'Choose print-ready PDF in the reader to review the price and confirm.'
+              : 'No EPUB export was started. Check the reader for available formats.',
         });
       }),
   );
@@ -1183,7 +1153,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
     TOOL_NAMES.storyPrintRequest,
     {
       description:
-        'Use this when the user asks for print-ready output. Requires authentication and returns a queued job id.',
+        'Open the print checkout to review copies, delivery, and price. Requires authentication.',
       inputSchema: printInputSchema,
       annotations: {
         readOnlyHint: false,
@@ -1193,7 +1163,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
     },
     async (input: z.infer<typeof printInputSchema>) =>
       executeTool(TOOL_NAMES.storyPrintRequest, authContext, input, async () => {
-        const { storyId, deliveryNotes } = input;
+        const { storyId } = input;
         const author = requireAuthor(
           authContext,
           resolveToolRequiredScopes(TOOL_NAMES.storyPrintRequest),
@@ -1201,11 +1171,11 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
         ensureChapterBook(
           ensureStoryOwnership(await storyService.getStoryById(storyId), author.authorId),
         );
-        const payload = createJobPayload('print', storyId, { deliveryNotes });
-        return toStructuredToolResult('Story print request queued.', {
-          ...payload,
-          guidance: 'Share the jobId and use mythoria.jobs.status to track print progress.',
-          recommendedNextTools: [TOOL_NAMES.jobsStatus],
+        return toStructuredToolResult('Review and confirm the print order on Mythoria.', {
+          storyId,
+          status: 'open_checkout',
+          checkoutPath:
+            '/' + resolveLocale(author.preferredLocale ?? undefined) + '/stories/print/' + storyId,
         });
       }),
   );
@@ -1213,8 +1183,7 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
   server.registerTool(
     TOOL_NAMES.storyNarrationRequest,
     {
-      description:
-        'Use this to review pricing and request audiobook generation. Requires authentication.',
+      description: 'Open the audiobook listener for pricing and checkout. Requires authentication.',
       inputSchema: narrateInputSchema,
       annotations: {
         readOnlyHint: false,
@@ -1238,177 +1207,12 @@ export function registerFulfillmentTools(server: McpServer, authContext: McpAuth
         if (story.status !== 'published') {
           throw new McpToolUserError('Story must be published before audiobook generation.');
         }
-        if (
-          process.env.DIRECT_PAYMENTS_ENABLED === 'true' ||
-          hasPremiumBookMarker(story.features)
-        ) {
-          return toStructuredToolResult(copy.generationPreview, {
-            locale: resolvedLocale,
-            status: 'open_listener',
-            storyId: story.storyId,
-            listenUrl: resolveAuthorStoryListenUrl(resolvedLocale, story.storyId),
-            guidance: 'Choose the narrator and confirm the total in the Mythoria listener.',
-          });
-        }
-
-        if (story.audiobookStatus === 'generating') {
-          return toStructuredToolResult(copy.generationInProgress, {
-            locale: resolvedLocale,
-            status: 'already_generating',
-            storyId: story.storyId,
-            audiobookStatus: story.audiobookStatus,
-            guidance: 'Wait for completion and then call mythoria.story.audio_status.',
-          });
-        }
-
-        const provider = getTTSProvider();
-        const defaultVoice = getRecommendedVoice(provider, story.targetAudience);
-        const selectedVoice = input.voiceId?.trim() || defaultVoice;
-        if (!isValidVoice(selectedVoice, provider)) {
-          throw new McpToolUserError(
-            `Invalid voiceId "${selectedVoice}" for provider "${provider}".`,
-          );
-        }
-
-        const includeBackgroundMusic = input.includeBackgroundMusic ?? true;
-        const dryRun = input.dryRun ?? false;
-        const confirmStart = input.confirmStart ?? false;
-        const forceRegenerate = input.forceRegenerate ?? false;
-
-        if (
-          (story.hasAudio || story.audiobookStatus === 'completed') &&
-          !forceRegenerate &&
-          !dryRun
-        ) {
-          return toStructuredToolResult(copy.chapterReady, {
-            locale: resolvedLocale,
-            status: 'already_available',
-            storyId: story.storyId,
-            hasAudio: true,
-            guidance:
-              'Audio already exists. Call mythoria.story.audio_status or set forceRegenerate=true to replace narration.',
-          });
-        }
-
-        const audiobookPricing =
-          await pricingService.getPricingByServiceCode('audioBookGeneration');
-        if (!audiobookPricing) {
-          throw new McpToolUserError('Audiobook pricing is not configured.');
-        }
-
-        const currentBalance = await creditService.getAuthorCreditBalance(author.authorId);
-        const requiredCredits = audiobookPricing.credits;
-        const hasEnoughCredits = currentBalance >= requiredCredits;
-
-        const previewPayload = {
+        return toStructuredToolResult(copy.generationPreview, {
           locale: resolvedLocale,
-          status: hasEnoughCredits
-            ? confirmStart
-              ? 'ready'
-              : 'confirmation_required'
-            : 'insufficient_credits',
+          status: 'open_listener',
           storyId: story.storyId,
-          voice: {
-            provider,
-            selected: selectedVoice,
-            includeBackgroundMusic,
-          },
-          creditCheck: {
-            required: requiredCredits,
-            available: currentBalance,
-            shortfall: Math.max(0, requiredCredits - currentBalance),
-            serviceCode: 'audioBookGeneration',
-          },
-          guidance: !hasEnoughCredits
-            ? copy.insufficientCredits
-            : !confirmStart
-              ? copy.generationPreview
-              : 'Ready to queue audiobook generation.',
-        };
-
-        if (!hasEnoughCredits || dryRun || !confirmStart) {
-          return toStructuredToolResult(
-            !hasEnoughCredits
-              ? copy.insufficientCredits
-              : !confirmStart
-                ? copy.generationPreview
-                : 'Narration readiness check completed.',
-            previewPayload,
-          );
-        }
-
-        const started = await startProductGeneration({
-          actionType: 'audiobook_generation',
-          authorId: author.authorId,
-          userId: author.clerkUserId,
-          storyId: story.storyId,
-          idempotencyKey: `mcp:audiobook:${author.authorId}:${story.storyId}:${crypto.randomUUID()}`,
-          creditsSpent: requiredCredits,
-          creditEventType: 'audioBookGeneration',
-        });
-        const runId = started.request.runId;
-
-        if (started.request.status === 'pending') {
-          await storyService.updateStory(story.storyId, {
-            audiobookStatus: 'generating',
-          });
-
-          let messageId: string;
-          try {
-            messageId = String(
-              await publishAudiobookRequest({
-                storyId: story.storyId,
-                runId,
-                voice: selectedVoice,
-                includeBackgroundMusic,
-                language: input.language ?? story.storyLanguage,
-                timestamp: new Date().toISOString(),
-              }),
-            );
-          } catch (error) {
-            console.error('Failed to publish audiobook request from MCP tool:', error);
-            await storyService.updateStory(story.storyId, {
-              audiobookStatus: null,
-            });
-            await compensateProductGeneration(runId, 'queue', 'pubsub_publish_failed');
-            throw new McpToolUserError('Failed to queue audiobook generation workflow.');
-          }
-          await markProductGenerationQueued(runId, messageId);
-        }
-
-        const refreshedStory = ensureStoryOwnership(
-          await storyService.getStoryById(story.storyId),
-          author.authorId,
-        );
-        const newBalance = started.remainingCredits;
-        const job = createTrackedJobDescriptor('audiobook_generation', story.storyId, { runId });
-
-        return toStructuredToolResult(copy.generationQueued, {
-          locale: resolvedLocale,
-          status: 'queued',
-          runId,
-          job,
-          storyId: story.storyId,
-          audiobookStatus: refreshedStory.audiobookStatus ?? 'generating',
-          voice: {
-            provider,
-            selected: selectedVoice,
-            includeBackgroundMusic,
-          },
-          creditUsage: {
-            deducted: requiredCredits,
-            previousBalance: currentBalance,
-            newBalance,
-          },
-          generationExpectations: {
-            expectedWaitSeconds: 240,
-            nextActions: [
-              'Call mythoria.jobs.status with the jobId to check progress.',
-              'When ready, call mythoria.story.audio_chapter to retrieve chapter streams.',
-            ],
-          },
-          guidance: copy.guidance,
-          recommendedNextTools: [TOOL_NAMES.jobsStatus, TOOL_NAMES.storyAudioStatus],
+          listenUrl: resolveAuthorStoryListenUrl(resolvedLocale, story.storyId),
+          guidance: 'Choose the narrator and confirm the total in the Mythoria listener.',
         });
       }),
   );

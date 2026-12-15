@@ -22,7 +22,12 @@ export function AccountBalance({
   useEffect(() => {
     const controller = new AbortController();
     void directBalance(controller.signal)
-      .then(setBalance)
+      .then((next) => {
+        if (!controller.signal.aborted) {
+          setBalance(next);
+          setError(false);
+        }
+      })
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
@@ -62,7 +67,8 @@ export function AccountBalance({
       )}
       <PromotionCodeRedeemer
         compact
-        onRedeemed={() => {
+        onRedeemed={(_amount, balanceCents) => {
+          setBalance((current) => (current ? { ...current, balanceCents } : current));
           setError(false);
           setRevision((value) => value + 1);
         }}

@@ -21,6 +21,7 @@ import { checkoutSchema, recoverPrintCheckout, startPrintCheckout } from '@/lib/
 import {
   PrintError,
   printReceiptPolicySchema,
+  readDirectPrintOrderId,
   readPrintDeliveryPriority,
 } from '@/lib/print/contracts';
 import { sendDuePrintReceipt } from '@/lib/print/order-receipt';
@@ -151,6 +152,10 @@ export async function POST(request: NextRequest) {
         }
       });
     }
+    const direct = Boolean(readDirectPrintOrderId(order.request.printingOptions));
+    const { fasterDeliveryCredits, ...delivery } = readPrintDeliveryPriority(
+      order.request.printingOptions,
+    );
     const adConversion = conversions.printOrderRequested(id, order.fulfillment.copies);
     try {
       const analytics = await resolveServerAnalyticsContext({
@@ -164,7 +169,9 @@ export async function POST(request: NextRequest) {
         storyId,
         authorId: author.authorId,
         userId: author.clerkUserId,
-        creditsSpent: order.fulfillment.creditsSpent,
+        ...(direct
+          ? { fundingSource: 'direct_payment' as const }
+          : { creditsSpent: order.fulfillment.creditsSpent }),
         numberOfCopies: order.fulfillment.copies,
         occurredAt: requestedAt,
         attributionId: analytics.attributionId,
@@ -202,8 +209,12 @@ export async function POST(request: NextRequest) {
         status,
         requestedAt,
         copies: order.fulfillment.copies,
-        creditsSpent: order.fulfillment.creditsSpent,
-        ...readPrintDeliveryPriority(order.request.printingOptions),
+        ...delivery,
+        ...(direct
+          ? z
+              .object({ paidAmountCents: z.number().int().nonnegative() })
+              .safeParse(order.request.printingOptions).data
+          : { creditsSpent: order.fulfillment.creditsSpent, fasterDeliveryCredits }),
         timing: {
           usesLulu: order.fulfillment.provider === 'lulu',
           ...(policy && {

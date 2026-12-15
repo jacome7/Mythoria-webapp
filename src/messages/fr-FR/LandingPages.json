@@ -10,8 +10,8 @@
     "pricing": {
       "eyebrow": "Tarifs transparents",
       "title": "Consultez le coût avant de créer",
-      "body": "Le coût actuel en crédits est affiché avant chaque confirmation. Consultez le tableau pour comparer l’ebook, le livre audio, le PDF et l’impression.",
-      "cta": "Voir les tarifs et les crédits"
+      "body": "Avant de confirmer, vous voyez le total, la part couverte par votre solde et le montant à payer. Comparez les eBooks, livres audio, PDF prêts à imprimer et exemplaires imprimés.",
+      "cta": "Voir les tarifs"
     },
     "related": {
       "guideEyebrow": "Guide détaillé",

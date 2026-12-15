@@ -1,0 +1,12 @@
+{
+  "Voucher": {
+    "haveCode": "¿Tienes un código promocional?",
+    "placeholder": "Introduce tu código",
+    "apply": "Aplicar",
+    "invalid": "Código no válido o inactivo.",
+    "checking": "Comprobando…",
+    "sectionHeading": "Código promocional",
+    "sectionSubheading": "Introduce un código promocional para añadir su importe a tu saldo de Mythoria.",
+    "unavailable": "Ahora mismo no se pueden canjear códigos. Vuelve a intentarlo más tarde."
+  }
+}

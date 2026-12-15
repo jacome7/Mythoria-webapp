@@ -7,7 +7,9 @@
       "help": "Pour rester chaleureux et personnalisé, dites-nous comment vous préférez être appelé.",
       "label": "Votre prénom préféré"
     },
-    "tailor": { "section": "Aidez-nous à personnaliser votre expérience (Optionnel)" },
+    "tailor": {
+      "section": "Aidez-nous à personnaliser votre expérience (Optionnel)"
+    },
     "gender": {
       "label": "Genre"
     },
@@ -27,9 +29,9 @@
     "pickOne": "Choisissez-en un",
     "gift": {
       "section": "Un cadeau pour démarrer !",
-      "copy": "La créativité mérite un petit coup de pouce. Nous vous offrons {credits} crédits gratuits pour votre première histoire, sans engagement.",
+      "copy": "Ton premier livre numérique illustré complet est offert. Lis-le en ligne et partage-le.",
       "button": {
-        "claimed": "Vous avez déjà vos crédits",
+        "claimed": "Votre eBook gratuit est déjà disponible",
         "start": "Commencer votre histoire"
       }
     },

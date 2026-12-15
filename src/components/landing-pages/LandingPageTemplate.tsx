@@ -626,6 +626,11 @@ export default async function LandingPageTemplate({ page }: LandingPageTemplateP
                   {item.question}
                 </summary>
                 <p className="mt-3 leading-relaxed text-base-content/75">{item.answer}</p>
+                {item.link && (
+                  <Link className="link" href={item.link.href}>
+                    {item.link.label}
+                  </Link>
+                )}
               </details>
             ))}
           </div>

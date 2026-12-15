@@ -1,15 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import crypto from 'crypto';
 import { z } from 'zod';
 import {
   chapterService,
   characterService,
-  creditService,
-  pricingService,
   storyCharacterService,
   storyService,
 } from '@/db/services';
-import { startStoryGeneration } from '@/lib/story-generation';
 import { hasPremiumBookMarker, premiumBookType } from '@/lib/premium-children-book/contract';
 import {
   getCurrentPremiumAudiobook,
@@ -25,18 +21,12 @@ import {
   resolveStoryWebUrl,
 } from './app-links';
 import { type McpAuthContext, McpAuthError, requireAuthor } from './auth';
-import { createTrackedJobDescriptor } from './job-tracking';
 import {
   ensureChapterBook,
   ensureStoryOwnership,
   type StoryChapterRecord,
   type StoryRecord,
 } from './story-access';
-import {
-  getCreditServiceLabel,
-  hasAnyGenerationFeature,
-  normalizeGenerationFeatures,
-} from './story-generation-options';
 import { executeTool } from './tool-execution';
 import {
   normalizeSearchText,
@@ -304,9 +294,8 @@ type StoryCreationCopy = {
   draftUpdated: string;
   charactersUpdated: string;
   missingFields: string;
-  confirmationRequired: string;
+
   queued: string;
-  insufficientCredits: string;
 };
 
 const STORY_CREATION_COPY: Record<string, StoryCreationCopy> = {
@@ -315,47 +304,40 @@ const STORY_CREATION_COPY: Record<string, StoryCreationCopy> = {
     draftUpdated: 'Story draft updated.',
     charactersUpdated: 'Story characters updated.',
     missingFields: 'Collect the missing required fields before generation.',
-    confirmationRequired: 'Ask for confirmation before spending credits and starting generation.',
+
     queued: 'Story generation was queued successfully.',
-    insufficientCredits: 'Not enough credits to start generation.',
   },
   'pt-PT': {
     draftCreated: 'Rascunho da historia criado.',
     draftUpdated: 'Rascunho da historia atualizado.',
     charactersUpdated: 'Personagens da historia atualizados.',
     missingFields: 'Recolha os campos obrigatorios em falta antes da geracao.',
-    confirmationRequired: 'Peca confirmacao antes de gastar creditos e iniciar a geracao.',
+
     queued: 'A geracao da historia foi colocada em fila.',
-    insufficientCredits: 'Creditos insuficientes para iniciar a geracao.',
   },
   'es-ES': {
     draftCreated: 'Borrador de historia creado.',
     draftUpdated: 'Borrador de historia actualizado.',
     charactersUpdated: 'Personajes de la historia actualizados.',
     missingFields: 'Recoge los campos obligatorios pendientes antes de generar.',
-    confirmationRequired: 'Pide confirmacion antes de gastar creditos e iniciar la generacion.',
+
     queued: 'La generacion de la historia se ha encolado correctamente.',
-    insufficientCredits: 'No hay creditos suficientes para iniciar la generacion.',
   },
   'fr-FR': {
     draftCreated: "Brouillon d'histoire cree.",
     draftUpdated: "Brouillon d'histoire mis a jour.",
     charactersUpdated: "Personnages de l'histoire mis a jour.",
     missingFields: 'Collectez les champs obligatoires manquants avant la generation.',
-    confirmationRequired:
-      'Demandez une confirmation avant de depenser des credits et de lancer la generation.',
+
     queued: "La generation de l'histoire a ete mise en file d'attente.",
-    insufficientCredits: 'Credits insuffisants pour lancer la generation.',
   },
   'de-DE': {
     draftCreated: 'Story-Entwurf erstellt.',
     draftUpdated: 'Story-Entwurf aktualisiert.',
     charactersUpdated: 'Story-Figuren aktualisiert.',
     missingFields: 'Erganzte Pflichtfelder werden vor der Generierung benotigt.',
-    confirmationRequired:
-      'Bitte Bestatigung einholen, bevor Credits verbraucht und die Generierung gestartet wird.',
+
     queued: 'Die Story-Generierung wurde in die Warteschlange gestellt.',
-    insufficientCredits: 'Nicht genug Credits fur die Generierung.',
   },
 };
 
@@ -1303,7 +1285,7 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
     confirmStart: z
       .boolean()
       .optional()
-      .describe('Must be true to confirm and enqueue generation.'),
+      .describe('Accepted for compatibility. The customer confirms in the WebApp.'),
   });
 
   server.registerTool(
@@ -2219,8 +2201,7 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
   server.registerTool(
     TOOL_NAMES.storyStartGeneration,
     {
-      description:
-        'Use this to validate readiness, review pricing, and start story generation. Requires authentication.',
+      description: 'Open the story review page for pricing and checkout. Requires authentication.',
       inputSchema: startGenerationInput,
       annotations: {
         readOnlyHint: false,
@@ -2260,129 +2241,13 @@ export function registerStoryTools(server: McpServer, authContext: McpAuthContex
           });
         }
 
-        if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-          return toStructuredToolResult('Review the total and confirm on Mythoria.', {
-            status: 'open_checkout',
-            storyId: story.storyId,
-            checkoutPath: '/' + resolvedLocale + '/tell-your-story/step-5?edit=' + story.storyId,
-            guidance:
-              'The web checkout applies your free eBook or euro balance before collecting payment.',
-          });
-        }
-        const features = normalizeGenerationFeatures(input.features);
-        if (hasPremiumBookMarker(story.features)) {
-          throw new McpToolUserError(
-            'Review and start this illustrated book in the Mythoria web wizard.',
-          );
-        }
-        if (!hasAnyGenerationFeature(features)) {
-          throw new McpToolUserError(
-            'At least one generation feature must be enabled (ebook, printed, or audiobook).',
-          );
-        }
-
-        const draftState = buildStoryDraftState(story, resolvedLocale);
-        const pricing = await pricingService.calculateCreditsForFeatures(features);
-        const currentBalance = await creditService.getAuthorCreditBalance(author.authorId);
-        const hasEnoughCredits = currentBalance >= pricing.total;
-        const canStart = draftState.readyToGenerate && hasEnoughCredits;
-        const dryRun = input.dryRun ?? false;
-        const confirmStart = input.confirmStart ?? false;
-
-        const previewPayload = {
-          locale: resolvedLocale,
-          status: draftState.readyToGenerate
-            ? hasEnoughCredits
-              ? confirmStart
-                ? 'ready'
-                : 'confirmation_required'
-              : 'insufficient_credits'
-            : 'missing_required_fields',
-          canStart,
-          story: draftState,
-          features,
-          creditCheck: {
-            required: pricing.total,
-            available: currentBalance,
-            shortfall: Math.max(0, pricing.total - currentBalance),
-            breakdown: pricing.breakdown.map((item) => ({
-              serviceCode: item.serviceCode,
-              credits: item.credits,
-              label: getCreditServiceLabel(item.serviceCode),
-            })),
-          },
-          guidance: !draftState.readyToGenerate
-            ? copy.missingFields
-            : !hasEnoughCredits
-              ? copy.insufficientCredits
-              : !confirmStart
-                ? copy.confirmationRequired
-                : 'Ready to start.',
-        };
-
-        if (!draftState.readyToGenerate || !hasEnoughCredits || dryRun || !confirmStart) {
-          return toStructuredToolResult(
-            !draftState.readyToGenerate
-              ? copy.missingFields
-              : !hasEnoughCredits
-                ? copy.insufficientCredits
-                : !confirmStart
-                  ? copy.confirmationRequired
-                  : 'Generation readiness check completed.',
-            previewPayload,
-            {
-              story,
-            },
-          );
-        }
-
-        const generation = await startStoryGeneration({
-          authorId: author.authorId,
-          clerkUserId: author.clerkUserId,
+        return toStructuredToolResult('Review the total and confirm on Mythoria.', {
+          status: 'open_checkout',
           storyId: story.storyId,
-          idempotencyKey: crypto.randomUUID(),
-          features,
-          expectedBookType: 'standard',
-          deliveryAddress: input.deliveryAddress,
-          customAuthor: sanitizeOptionalText(input.customAuthor),
-          dedicationMessage: sanitizeOptionalText(input.dedicationMessage),
+          checkoutPath: '/' + resolvedLocale + '/tell-your-story/step-5?edit=' + story.storyId,
+          guidance:
+            'The web checkout applies your free eBook or euro balance before collecting payment.',
         });
-        const runId = generation.runId;
-
-        const refreshedStory = ensureStoryOwnership(
-          await storyService.getStoryById(story.storyId),
-          author.authorId,
-        );
-        const job = createTrackedJobDescriptor('story_generation', story.storyId, { runId });
-
-        return toStructuredToolResult(
-          copy.queued,
-          {
-            locale: resolvedLocale,
-            status: 'queued',
-            runId,
-            job,
-            story: buildStoryDraftState(refreshedStory, resolvedLocale),
-            features,
-            creditUsage: {
-              deducted: pricing.total,
-              transactions: [],
-              previousBalance: currentBalance,
-              newBalance: generation.remainingCredits,
-            },
-            generationExpectations: {
-              expectedWaitSeconds: 300,
-              nextActions: [
-                'Use mythoria.jobs.status with the jobId for status updates.',
-                'When complete, offer read/listen/export actions.',
-              ],
-            },
-            recommendedNextTools: [TOOL_NAMES.jobsStatus],
-          },
-          {
-            story: refreshedStory,
-          },
-        );
       }),
   );
 }

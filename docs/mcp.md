@@ -88,8 +88,6 @@ Resource metadata now includes:
   - FAQ question answering with ranked matches.
 - `mythoria.coach.story_guidance`
   - Writing coach with intent routing to FAQ, creation, or creative-coaching flows.
-- `mythoria.catalog.credit_packages`
-  - Active credit bundle catalog.
 - `mythoria.story.voice_catalog`
   - Narration voice options and default voice by configured TTS provider.
 
@@ -115,8 +113,6 @@ Notes:
 
 - `mythoria.account.story_list`
 - `mythoria.account.story_select`
-- `mythoria.account.credit_usage`
-- `mythoria.credits.check_eligibility`
 - `mythoria.account.payment_history`
 - `mythoria.story.share_state`
 - `mythoria.story.share_create_link`
@@ -128,7 +124,7 @@ Notes:
 - `mythoria.story.export_request`
 - `mythoria.story.print_request`
 - `mythoria.story.narration_request`
-  - Validates credits and queues real audiobook generation workflow.
+  - Returns the signed-in listener link for a published book.
 - `mythoria.jobs.status`
   - Normalized status tracking for story generation, audiobook generation, export, and print.
 
@@ -141,10 +137,7 @@ Notes:
 - `mythoria.story.add_characters`
   - Links existing characters and/or creates new characters and links them.
 - `mythoria.story.start_generation`
-  - Supports validation mode (`dryRun`) and explicit confirmation (`confirmStart`) before credit spend.
-  - Returns readiness + credit estimate when confirmation is missing.
-  - Deducts credits and queues workflow when confirmed.
-  - Returns a trackable Mythoria `jobId` for `mythoria.jobs.status`.
+  - Checks ownership and reports existing generation or publication where applicable. Otherwise it returns `open_checkout` with the localized `checkoutPath` for step 5. The customer reviews the gift, available euro balance and amount payable there.
 
 ### Story library notes
 
@@ -192,21 +185,11 @@ Notes:
   - Supports story lookup by `storyId` or public `slug`.
   - Returns private/public stream URLs per chapter when audio exists.
 - `mythoria.story.narration_request`
-  - Uses real credit checks (`audioBookGeneration`) and Pub/Sub queue publish.
-  - Supports dry-run and explicit confirmation (`confirmStart`) before credit spend.
-  - Supports `forceRegenerate` for replacing existing audio.
-  - Returns a trackable Mythoria `jobId` for `mythoria.jobs.status`.
+  - Returns `open_listener` and `listenUrl`. The author chooses the voice and confirms the amount in the listener.
 
-### Credits and eligibility notes
+### Payment handoff
 
-- `mythoria.credits.check_eligibility`
-  - Action-level eligibility checks for:
-    - `ebook`
-    - `audiobook`
-    - `print`
-    - `story_generation` (feature mix)
-  - Returns `eligible`, `requiredCredits`, `availableCredits`, `shortfall`, and pricing breakdown.
-  - Includes policy guidance to avoid in-chat digital credit purchases.
+The signed-in WebApp calculates the quote and asks for confirmation. Use the returned Mythoria destination and keep the original story ID. A handoff does not charge the author, start a job or prove a completed purchase. For general pricing use the localized help tools. For receipts use `mythoria.account.payment_history`. Do not request card information in chat.
 
 ### Story coaching notes
 
@@ -231,7 +214,7 @@ Notes:
     - `nextAction`
   - Uses existing story/print status signals as status sources.
 - `mythoria.story.export_request` and `mythoria.story.print_request`
-  - Return queued job descriptors and recommend follow-up with `mythoria.jobs.status`.
+  - Return `open_reader` with `readerPath` for download options or `open_checkout` with `checkoutPath` for print options. Only use job status for an actual job.
   - `mythoria.jobs.status` is widget-bound to `ui://mythoria/story-reader-v1.html`.
 
 ## Scope Mapping
@@ -239,7 +222,7 @@ Notes:
 - Mythoria MCP advertises Clerk-compatible scopes in protected-resource metadata.
 - All authenticated MCP tools request the Clerk `profile` scope.
 - Mixed-access reading/listening tools advertise `noauth` plus OAuth `profile`; `profile` is only required when the target story is private.
-- Fine-grained authorization is enforced in Mythoria handlers through author identity, ownership checks, credit/billing checks, and explicit confirmation flags.
+- Fine-grained authorization is enforced in Mythoria handlers through author identity, ownership checks, payment checks, and explicit confirmation flags.
 
 ## Example call
 

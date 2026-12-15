@@ -1,7 +1,9 @@
+import { accountAvailable } from '@/lib/direct-payments/account';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
 import {
+  authors,
   directEntitlementLedger,
   directEntitlements,
   directOrderRefunds,
@@ -38,6 +40,17 @@ export async function lockDirectAuthor(tx: DirectTransaction, authorId: string) 
     .from(directWallets)
     .where(eq(directWallets.authorId, authorId))
     .for('update');
+  return wallet;
+}
+
+// Serialize new spending with account closure. Recovery and refunds may still read closed accounts.
+export async function lockActiveDirectAuthor(tx: DirectTransaction, authorId: string) {
+  const wallet = await lockDirectAuthor(tx, authorId);
+  const [author] = await tx
+    .select({ available: accountAvailable() })
+    .from(authors)
+    .where(eq(authors.authorId, authorId));
+  if (!author || !author.available) throw new DirectPaymentError('account_unavailable');
   return wallet;
 }
 
@@ -185,7 +198,7 @@ export async function spendDirectEntitlement(
     throw new DirectPaymentError('invalid_edit_units', 400);
 
   const spend = async (transaction: DirectTransaction) => {
-    await lockDirectAuthor(transaction, input.authorId);
+    await lockActiveDirectAuthor(transaction, input.authorId);
     const previous = await transaction
       .select()
       .from(directEntitlementLedger)

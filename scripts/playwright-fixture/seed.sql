@@ -12,9 +12,9 @@ SELECT story_id, author_id, 1, 1, 'A new beginning',
  '<p>This is a disposable browser fixture story. The two friends followed a faded trail on the map, shared their picnic by the river and stopped to watch a flock of birds. By sunset, they had learned how to find their way home by following the old stone wall.</p>'
 FROM stories;
 INSERT INTO faq_sections (id, section_key, default_label)
-VALUES ('00000000-0000-4000-8000-000000000004', 'credits-pricing-and-payments', 'Pricing & Credits');
+VALUES ('00000000-0000-4000-8000-000000000004', 'credits-pricing-and-payments', 'Balance and payments');
 INSERT INTO faq_entries (section_id, faq_key, locale, title, content_mdx) VALUES
- ('00000000-0000-4000-8000-000000000004', 'how-credits-work', 'en-US', 'How do credits work?', 'Use your credits to create personalized stories.');
+ ('00000000-0000-4000-8000-000000000004', 'billing-and-credit-packs', 'en-US', 'How is my euro balance used at checkout?', 'Your available euro balance is applied automatically at checkout.');
 COMMIT;
 BEGIN;
 UPDATE stories SET story_language='pt-PT' WHERE slug='how-i-met-your-mother';
@@ -33,9 +33,13 @@ COMMIT;
 UPDATE stories SET is_featured=true WHERE slug='juventude-de-gaia-no-mundial-de-clubes';
 INSERT INTO pricing (service_code, credits) VALUES ('eBookGeneration', 10), ('printedSoftCover', 20), ('extraBookCopy', 15), ('shippingCost', 5);
 INSERT INTO pricing (service_code, credits) VALUES ('printedHardCover', 22);
-INSERT INTO author_credit_balances (author_id, total_credits)
-VALUES ('00000000-0000-4000-8000-000000000001', 100);
+INSERT INTO direct_wallets (author_id, balance_cents)
+VALUES ('00000000-0000-4000-8000-000000000001', 10000);
+INSERT INTO direct_wallet_ledger (author_id, amount_cents, kind, idempotency_key)
+VALUES ('00000000-0000-4000-8000-000000000001', 10000, 'promotion', 'playwright-fixture-opening-balance');
 INSERT INTO addresses (author_id, type, line1, city, postal_code, country, phone)
 VALUES ('00000000-0000-4000-8000-000000000001', 'delivery', 'Rua do Livro 10', 'Lisboa', '1000-001', 'PT', '+351210000000');
 INSERT INTO print_providers (name, company_name, email_address, address, city, country, prices, available_countries)
 VALUES ('Fixture printer', 'Fixture printer', 'print@fixture.invalid', 'Rua da Impressão 11', 'Lisboa', 'PT', '{}', '["PT"]');
+INSERT INTO print_fulfillment_settings (id, default_provider, hardcover_enabled, updated_by)
+VALUES ('global', 'none', true, 'playwright-fixture');

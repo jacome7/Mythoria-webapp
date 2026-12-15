@@ -1,7 +1,7 @@
 {
   "DeleteAccount": {
     "title": "Delete Account",
-    "subtitle": "Permanently remove your account and all associated data from Mythoria",
+    "subtitle": "Delete your account and personal content permanently.",
     "notLoggedIn": {
       "title": "Account Deletion Instructions",
       "description": "Sign in to the Mythoria account you want to delete. You’ll return to this page after signing in.",
@@ -9,7 +9,7 @@
       "steps": {
         "title": "After signing in",
         "step1": "Select “{deleteButton}”.",
-        "step2": "Enter your account email address and select “{confirmButton}” to confirm."
+        "step2": "Review any remaining balance, enter your email and select “{confirmButton}”."
       },
       "contact": "If you can’t sign in, email <email></email> for help with your deletion request."
     },
@@ -20,7 +20,7 @@
         "title": "What will be deleted:",
         "item1": "Your profile and personal information",
         "item2": "All your created books and stories",
-        "item3": "Any pending credits in your account",
+        "item3": "Your remaining balance and unused edits",
         "item4": "Your account history and preferences"
       },
       "deleteButton": "Delete My Account"
@@ -32,22 +32,25 @@
       "emailMismatch": "Email address does not match your account email",
       "cancel": "Cancel",
       "confirmDelete": "Delete Account",
-      "deleting": "Deleting..."
+      "deleting": "Deleting...",
+      "forfeit": "I understand that closing my account permanently forfeits my remaining balance of {amount}."
     },
     "warning": {
       "title": "Warning: This action is irreversible",
-      "description": "Once your account is deleted, all your data including created books, pending credits, and personal information will be permanently removed and cannot be recovered."
+      "description": "Your books and profile will be deleted permanently. We keep financial records required for accounting and refunds."
     },
     "legal": {
-      "title": "Legal Compliance",
-      "description": "This deletion process complies with GDPR Article 17 (Right to Erasure) and Facebook Platform Terms Section 3(d)(i), ensuring your right to have your personal data removed."
+      "title": "Your rights",
+      "description": "Closing your account does not affect your statutory refund rights. Contact support if you have questions about a payment."
     },
     "errors": {
       "deletionFailed": "Account deletion failed. Please try again or contact support if the problem persists.",
       "networkError": "Network error occurred. Please check your connection and try again.",
       "failedToDeleteAccount": "Failed to delete account. Please try again later.",
       "deletionError": "An error occurred while deleting your account. Please contact support for assistance.",
-      "deletionAlert": "An error occurred while deleting your account. Please try again or contact support."
+      "deletionAlert": "An error occurred while deleting your account. Please try again or contact support.",
+      "changed": "Your balance changed. Review the new amount before confirming.",
+      "pending": "You have an open payment, refund or order. Finish it or contact support before deleting your account."
     }
   }
 }

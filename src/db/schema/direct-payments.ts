@@ -75,6 +75,7 @@ export const directOrders = pgTable(
     actionId: uuid('action_id'),
     returnUrl: text('return_url'),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
     capturedAt: timestamp('captured_at', { withTimezone: true }),
     restoredAt: timestamp('restored_at', { withTimezone: true }),
     refundedCents: integer('refunded_cents').notNull().default(0),
@@ -117,7 +118,9 @@ export const directWalletLedger = pgTable(
     orderId: uuid('order_id').references(() => directOrders.id, { onDelete: 'restrict' }),
     amountCents: integer('amount_cents').notNull(),
     kind: text('kind')
-      .$type<'legacy_migration' | 'grant' | 'reserve' | 'release' | 'refund_to_balance'>()
+      .$type<
+        'legacy_migration' | 'grant' | 'reserve' | 'release' | 'refund_to_balance' | 'forfeit'
+      >()
       .notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -177,3 +180,12 @@ export const directOrderRefunds = pgTable(
     ),
   ],
 );
+
+/** Idempotent evidence for support. Does not authorize a payment or adjustment. */
+export const paymentReviews = pgTable('payment_reviews', {
+  key: text('key').primaryKey(),
+  authorId: uuid('author_id').notNull(),
+  reason: text('reason').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+});

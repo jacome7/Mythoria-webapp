@@ -26,12 +26,13 @@ export function DirectPrice({ quote, totalLabel }: { quote: DirectQuote; totalLa
             <dd className="whitespace-nowrap">−{euros(DIRECT_PRICES.ebook)}</dd>
           </div>
         )}
-        {quote.walletCents > 0 && (
-          <div className="flex justify-between gap-4">
-            <dt>{t('balanceApplied')}</dt>
-            <dd className="whitespace-nowrap">−{euros(quote.walletCents)}</dd>
-          </div>
-        )}
+        <div className="flex justify-between gap-4">
+          <dt>{t('balanceApplied')}</dt>
+          <dd className="whitespace-nowrap">
+            {quote.walletCents > 0 ? '−' : ''}
+            {euros(quote.walletCents)}
+          </dd>
+        </div>
         {settled && quote.stripeCents > 0 && (
           <div className="flex justify-between gap-4">
             <dt>{t('paymentReceived')}</dt>
@@ -42,6 +43,14 @@ export function DirectPrice({ quote, totalLabel }: { quote: DirectQuote; totalLa
           <dt>{t('dueToday')}</dt>
           <dd className="whitespace-nowrap">{euros(settled ? 0 : quote.stripeCents)}</dd>
         </div>
+        {Number.isSafeInteger(quote.balanceCents) && (
+          <div className="flex justify-between gap-4 text-base-content/75">
+            <dt>{t('remainingBalance')}</dt>
+            <dd className="whitespace-nowrap">
+              {euros(quote.id ? quote.balanceCents : quote.balanceCents - quote.walletCents)}
+            </dd>
+          </div>
+        )}
       </dl>
       {quote.priceCents > 0 && <p className="text-xs">{t('taxIncluded')}</p>}
       {quote.stripeCents > 0 && !settled && <p className="text-xs">{t('billingNotice')}</p>}

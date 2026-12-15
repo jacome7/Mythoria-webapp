@@ -8,17 +8,17 @@
       "featureIdeas": "Ideias para Novas Funcionalidades",
       "reportBug": "Reportar um Erro",
       "delivery": "Entrega de Livro Impresso",
-      "credits": "Créditos e Pagamentos",
       "general": "Suporte Geral",
-      "businessPartnership": "Parceria de Negócios"
+      "businessPartnership": "Parceria de Negócios",
+      "balanceAndPayments": "Saldo e pagamentos"
     },
     "categoriesShort": {
       "featureIdeas": "Ideias de Funcionalidades",
       "reportBug": "Reportar um Erro",
       "delivery": "Entrega de Livro Impresso",
-      "credits": "Créditos e Pagamentos",
       "businessPartnership": "Parceria de Negócios",
-      "general": "Suporte Geral"
+      "general": "Suporte Geral",
+      "balanceAndPayments": "Saldo e pagamentos"
     },
     "form": {
       "title": "Formulário de Contacto",
@@ -42,8 +42,8 @@
     },
     "bonus": {
       "title": "Ajude-nos a Melhorar a Mythoria",
-      "content": "Ao reportar um erro válido ou sugerir uma funcionalidade útil para outros contadores de histórias, poderá receber créditos bónus como agradecimento.",
-      "disclaimer": "(*) A atribuição de créditos bónus é avaliada pela equipa da Mythoria e feita ao nosso critério.",
+      "content": "Partilhe um erro reproduzível ou uma ideia que ajude quem cria histórias. A equipa pode agradecer-lhe com uma recompensa.",
+      "disclaimer": "A equipa analisa os relatos e atribui recompensas caso a caso.",
       "closing": "Obrigado por ajudar a escrever o próximo capítulo da Mythoria."
     },
     "faqTitle": "Perguntas Frequentes"

@@ -11,7 +11,7 @@
 - **Story Builder** – Guided creation flow where users describe protagonists, settings, and tones; server actions orchestrate calls to the Story Generation Workflows (SGW) service and stream progress updates.
 - **Illustration & Media Studio** – Upload, crop, and AI-enhance imagery via Google Cloud Storage backed pipelines, plus optional audio narration playback.
 - **Story Library** – Authenticated dashboard with filtering, quick previews, and export to PDF/audio for each generated narrative.
-- **Commerce & Credits** – Stripe Checkout integration for purchasing credits with cards, wallets, MB WAY, automatic tax, invoices, and usage analytics surfaced per locale.
+- **Payments and balance** – Direct euro quotes and Stripe Checkout for any external amount, with localized prices, reconciliation, and invoices.
 - **Inspiration Hub** – Public marketing surfaces (`/[locale]/get-inspired`, blog) that showcase featured tales, seasonal campaigns, and capture email signups.
 - **Partner Directory** – Public printers list at `/[locale]/partners/printers` with location filters and infinite scroll.
 
@@ -60,6 +60,6 @@ The repository's next-deployment defaults enable the program, capture, commissio
 
 Stripe-funded orders require an explicit product tax code before reservation. Direct invoices require Stripe VAT evidence. Never apply the historical credit fallback to these orders. See the [release checklist](docs/direct-payments-release.md) for manual refund review and scheduler activation.
 
-The local direct-payments implementation is disabled unless `DIRECT_PAYMENTS_ENABLED=true`. WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation; existing credit paths remain relevant while the switch is off. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
+WebApp owns euro orders, balances, entitlements, checkout, refunds and reconciliation. Pausing new direct purchases never resumes legacy credit spending. Coordinate cutover and recovery across services using the [shared direct-payments guide](../docs/DIRECT_PAYMENTS.md). The implementation and this documentation do not authorize a production migration, deployment or activation.
 
 Use the [euro payments release checklist](docs/direct-payments-release.md) for deployment order, financial conversion and acceptance checks.

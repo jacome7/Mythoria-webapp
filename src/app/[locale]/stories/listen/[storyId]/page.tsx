@@ -4,7 +4,7 @@ import RegistrationLink, { SignInLink } from '@/components/RegistrationLink';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ArrowLeft, BookOpen, Copy, CreditCard, Edit3, Share2, Volume2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Copy, Edit3, Share2, Volume2 } from 'lucide-react';
 import { Show } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 import { useParams } from 'next/navigation';
@@ -26,10 +26,6 @@ import { AudiobookProgressPanel } from '@/components/AudiobookGenerationProgress
 import { useAudiobookProgress } from '@/hooks/useAudiobookProgress';
 import { getAvailableVoices, getRecommendedVoice, getTTSProvider } from '@/lib/voice-options';
 import { TargetAudience } from '@/types/story-enums';
-import { getGoogleAnalyticsContext } from '@/lib/analytics';
-import { conversions } from '@/lib/openai-ads/events';
-import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
-import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import { CheckoutPrice } from '@/components/direct-payments/DirectPrice';
 import { useDirectCheckout } from '@/components/direct-payments/useDirectCheckout';
 import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
@@ -66,24 +62,6 @@ interface Chapter {
   version: number;
   createdAt: Date;
   updatedAt: Date;
-}
-
-interface UserCredits {
-  currentBalance: number;
-  creditHistory: Array<{
-    id: string;
-    amount: number;
-    description: string;
-    transactionType: string;
-    createdAt: string;
-    balanceAfter: number;
-  }>;
-}
-
-interface AudiobookCost {
-  credits: number;
-  name: string;
-  description: string;
 }
 
 interface VoiceSelectorProps {
@@ -142,13 +120,11 @@ export default function ListenStoryPage() {
   const tPublicStoryPage = useTranslations('PublicStoryPage');
   const tActions = useTranslations('Actions');
   const tRecovery = useTranslations('Recovery');
-  const tCreditsDisplay = useTranslations('CreditsDisplay');
 
-  const directPayments = useDirectPayments();
   const storyId = (params?.storyId as string | undefined) ?? '';
   const [story, setStory] = useState<Story | null>(null);
   const directCheckout = useDirectCheckout(
-    directPayments && story ? { product: 'audiobook', targetId: storyId } : null,
+    story ? { product: 'audiobook', targetId: storyId } : null,
   );
   const retryDispatch = directCheckout.quote?.dispatchPending === true;
 
@@ -157,8 +133,7 @@ export default function ListenStoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showSelfPrintModal, setShowSelfPrintModal] = useState(false);
-  const [userCredits, setUserCredits] = useState<UserCredits | null>(null);
-  const [audiobookCost, setAudiobookCost] = useState<AudiobookCost | null>(null);
+
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const {
     progress: audiobookProgress,
@@ -274,12 +249,7 @@ export default function ListenStoryPage() {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        // Fetch story, user credits, and audiobook pricing in parallel
-        const [storyResponse, creditsResponse, pricingResponse] = await Promise.all([
-          fetch(`/api/stories/${storyId}`),
-          directPayments ? null : fetch('/api/my-credits'),
-          directPayments ? null : fetch('/api/pricing'),
-        ]);
+        const storyResponse = await fetch('/api/stories/' + storyId);
 
         // Handle story
         if (storyResponse.ok) {
@@ -309,20 +279,6 @@ export default function ListenStoryPage() {
           setError(tErrors('failedToLoad'));
           return;
         }
-
-        // Handle credits
-        if (creditsResponse?.ok) {
-          const creditsData = await creditsResponse.json();
-          setUserCredits(creditsData);
-        }
-
-        // Handle pricing
-        if (pricingResponse?.ok) {
-          const pricingData = await pricingResponse.json();
-          if (pricingData.success && pricingData.deliveryOptions?.audiobook) {
-            setAudiobookCost(pricingData.deliveryOptions.audiobook);
-          }
-        }
       } catch (error) {
         console.error('Error fetching data:', error);
         setError(tErrors('failedToLoad'));
@@ -334,7 +290,7 @@ export default function ListenStoryPage() {
     if (storyId) {
       fetchInitialData();
     }
-  }, [directPayments, storyId, tErrors]);
+  }, [storyId, tErrors]);
 
   useEffect(() => {
     const status = audiobookProgress?.audiobookGenerationStatus;
@@ -359,81 +315,15 @@ export default function ListenStoryPage() {
     previousProgress.current = status;
   }, [audiobookProgress, storyId]);
   const handleGenerateAudiobook = async () => {
-    if (directPayments) {
-      await directCheckout.purchase({
-        kind: 'audiobook',
-        storyId,
-        body: {
-          voice: selectedVoice,
-          includeBackgroundMusic,
-          premiumRevision: story?.premiumRevision,
-        },
-      });
-      return;
-    }
-    try {
-      setIsGeneratingAudio(true);
-
-      audiobookIdempotencyKeyRef.current ||= crypto.randomUUID();
-      const analyticsContext = await getGoogleAnalyticsContext();
-      const response = await fetch(`/api/stories/${storyId}/generate-audiobook`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': audiobookIdempotencyKeyRef.current,
-        },
-        body: JSON.stringify({
-          voice: selectedVoice,
-          includeBackgroundMusic,
-          analyticsContext,
-          premiumRevision: story?.premiumRevision,
-        }),
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        if (typeof result?.adEventId === 'string' && result.adEventId) {
-          const runId = typeof result.runId === 'string' ? result.runId : '';
-          trackOpenAiAdsEvent({
-            ...conversions.audiobookRequested(runId),
-            eventId: result.adEventId,
-          });
-        }
-        previousProgress.current = 'generating';
-        await refreshProgress();
-
-        // Update user credits if provided
-        if (result.newBalance !== undefined && userCredits) {
-          setUserCredits((prev) => (prev ? { ...prev, currentBalance: result.newBalance } : prev));
-        }
-
-        // Start polling for updates
-      } else {
-        const errorData = await response.json();
-        audiobookIdempotencyKeyRef.current = null;
-        if (response.status === 402) {
-          // Insufficient credits
-          throw new Error(
-            tListenStory('needMoreCreditsGenerate', { shortfall: errorData.shortfall }),
-          );
-        } else if (errorData.error === 'premium_edition_unavailable') {
-          throw new Error(tErrors('storyNotAvailableYet'));
-        } else if (errorData.error === 'premium_audiobook_other_edition_running') {
-          throw new Error(tListenStory('tryAgainLater'));
-        } else {
-          throw new Error(errorData.error || tListenStory('generationFailed'));
-        }
-      }
-    } catch (error) {
-      console.error('Error generating audiobook:', error);
-      setIsGeneratingAudio(false);
-
-      if (error instanceof Error) {
-        toastError(tErrors('failedToStartAudiobook') + ': ' + error.message);
-      } else {
-        toastError(tErrors('failedToStartAudiobook') + '. ' + tListenStory('tryAgainLater'));
-      }
-    }
+    await directCheckout.purchase({
+      kind: 'audiobook',
+      storyId,
+      body: {
+        voice: selectedVoice,
+        includeBackgroundMusic,
+        premiumRevision: story?.premiumRevision,
+      },
+    });
   };
 
   const directAudiobookControls = (label: string, detail: string) => (
@@ -449,11 +339,7 @@ export default function ListenStoryPage() {
           (!retryDispatch && (!audiobookProgress || progressError))
         }
       >
-        {directPayments ? (
-          <CheckoutActionLabel quote={directCheckout.quote} fallback={label} />
-        ) : (
-          label
-        )}
+        <CheckoutActionLabel quote={directCheckout.quote} fallback={label} />
       </button>
       <p className="text-sm text-base-content/60">
         {retryDispatch ? tRecovery('dispatchReady') : detail}
@@ -471,10 +357,6 @@ export default function ListenStoryPage() {
 
   const navigateToPrint = () => {
     router.push(`/${locale}/stories/print/${storyId}`);
-  };
-
-  const navigateToPricing = () => {
-    router.push(`/${locale}/pricing#buy-credits`);
   };
 
   const handleDownload = () => {
@@ -693,128 +575,41 @@ export default function ListenStoryPage() {
                                 {tListenStory('newNarrationDescription')}
                               </p>
 
-                              {(!isGeneratingAudio || retryDispatch) &&
-                                (directPayments || (audiobookCost && userCredits)) && (
-                                  <div className="space-y-6 max-w-md mx-auto">
-                                    {/* Voice Selection */}
-                                    <VoiceSelector
-                                      selectedVoice={selectedVoice}
-                                      onVoiceChange={handleVoiceChange}
-                                      voiceOptions={voiceOptions}
-                                      tVoices={tVoices}
-                                      sampleUrl={voiceSampleUrl}
-                                    />
+                              {(!isGeneratingAudio || retryDispatch) && (
+                                <div className="space-y-6 max-w-md mx-auto">
+                                  {/* Voice Selection */}
+                                  <VoiceSelector
+                                    selectedVoice={selectedVoice}
+                                    onVoiceChange={handleVoiceChange}
+                                    voiceOptions={voiceOptions}
+                                    tVoices={tVoices}
+                                    sampleUrl={voiceSampleUrl}
+                                  />
 
-                                    {/* Background Music Toggle */}
-                                    <div className="form-control">
-                                      <label className="label cursor-pointer justify-center gap-3">
-                                        <span className="label-text font-medium">
-                                          {tListenStory('includeBackgroundMusic')}
-                                        </span>
-                                        <input
-                                          type="checkbox"
-                                          className="toggle toggle-primary"
-                                          checked={includeBackgroundMusic}
-                                          onChange={(e) =>
-                                            setIncludeBackgroundMusic(e.target.checked)
-                                          }
-                                        />
-                                      </label>
-                                      <p className="text-sm text-base-content/60 text-center">
-                                        {tListenStory('backgroundMusicDescription')}
-                                      </p>
-                                    </div>
-
-                                    {directPayments
-                                      ? directAudiobookControls(
-                                          tListenStory('narrateStoryAgain'),
-                                          `${tListenStory('replaceCurrentNarration')} ${tListenStory('narrationTime')}`,
-                                        )
-                                      : audiobookCost &&
-                                        userCredits && (
-                                          <>
-                                            <div className="grid grid-cols-2 gap-3 text-center">
-                                              <div>
-                                                <div className="text-sm text-base-content/70">
-                                                  {tListenStory('cost')}
-                                                </div>
-                                                <div className="text-base font-bold">
-                                                  {audiobookCost.credits}{' '}
-                                                  {tCreditsDisplay('credits')}
-                                                </div>
-                                              </div>
-                                              <div>
-                                                <div className="text-sm text-base-content/70">
-                                                  {tListenStory('yourBalance')}
-                                                </div>
-                                                <div className="text-base font-bold">
-                                                  {userCredits.currentBalance}{' '}
-                                                  {tCreditsDisplay('credits')}
-                                                </div>
-                                              </div>
-                                            </div>
-
-                                            {userCredits.currentBalance >= audiobookCost.credits ? (
-                                              <div className="space-y-2">
-                                                <button
-                                                  onClick={handleGenerateAudiobook}
-                                                  className="btn btn-secondary btn-wide"
-                                                  disabled={
-                                                    isGeneratingAudio ||
-                                                    !audiobookProgress ||
-                                                    progressError
-                                                  }
-                                                >
-                                                  <Volume2 className="w-4 h-4 mr-2" />
-                                                  {tListenStory('narrateStoryAgain')}
-                                                </button>
-                                                <p className="text-sm text-base-content/60">
-                                                  {tListenStory('replaceCurrentNarration')}{' '}
-                                                  {tListenStory('narrationTime')}
-                                                </p>
-                                              </div>
-                                            ) : (
-                                              <div className="space-y-2">
-                                                <div className="alert alert-warning">
-                                                  <svg
-                                                    xmlns="http://www.w3.org/2000/svg"
-                                                    className="stroke-current shrink-0 h-6 w-6"
-                                                    fill="none"
-                                                    viewBox="0 0 24 24"
-                                                  >
-                                                    <path
-                                                      strokeLinecap="round"
-                                                      strokeLinejoin="round"
-                                                      strokeWidth="2"
-                                                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
-                                                    />
-                                                  </svg>
-                                                  <span>
-                                                    {tListenStory('needMoreCredits', {
-                                                      credits:
-                                                        audiobookCost.credits -
-                                                        userCredits.currentBalance,
-                                                    })}
-                                                  </span>
-                                                </div>
-                                                <button
-                                                  onClick={navigateToPricing}
-                                                  className="btn btn-secondary btn-wide"
-                                                >
-                                                  <CreditCard className="w-4 h-4 mr-2" />
-                                                  {tListenStory('buyMoreCredits')}
-                                                </button>
-                                              </div>
-                                            )}
-                                          </>
-                                        )}
+                                  {/* Background Music Toggle */}
+                                  <div className="form-control">
+                                    <label className="label cursor-pointer justify-center gap-3">
+                                      <span className="label-text font-medium">
+                                        {tListenStory('includeBackgroundMusic')}
+                                      </span>
+                                      <input
+                                        type="checkbox"
+                                        className="toggle toggle-primary"
+                                        checked={includeBackgroundMusic}
+                                        onChange={(e) =>
+                                          setIncludeBackgroundMusic(e.target.checked)
+                                        }
+                                      />
+                                    </label>
+                                    <p className="text-sm text-base-content/60 text-center">
+                                      {tListenStory('backgroundMusicDescription')}
+                                    </p>
                                   </div>
-                                )}
 
-                              {!directPayments && (!audiobookCost || !userCredits) && (
-                                <div className="alert alert-info max-w-md mx-auto">
-                                  <span className="loading loading-spinner loading-sm"></span>
-                                  <span>{tListenStory('loadingPricing')}</span>
+                                  {directAudiobookControls(
+                                    tListenStory('narrateStoryAgain'),
+                                    `${tListenStory('replaceCurrentNarration')} ${tListenStory('narrationTime')}`,
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -848,7 +643,7 @@ export default function ListenStoryPage() {
                         </p>
 
                         {/* Show pricing and action */}
-                        {(directPayments || (audiobookCost && userCredits)) && (
+                        {
                           <div className="max-w-md mx-auto space-y-6">
                             {/* Voice Selection */}
                             <VoiceSelector
@@ -877,95 +672,12 @@ export default function ListenStoryPage() {
                               </p>
                             </div>
 
-                            {directPayments
-                              ? directAudiobookControls(
-                                  tListenStory('createAudiobook'),
-                                  `${tListenStory('reNarrateLater')} ${tListenStory('narrationTime')}`,
-                                )
-                              : audiobookCost &&
-                                userCredits && (
-                                  <>
-                                    <div className="grid grid-cols-2 gap-3 text-center">
-                                      <div>
-                                        <div className="text-sm text-base-content/70">
-                                          {tListenStory('cost')}
-                                        </div>
-                                        <div className="text-base font-bold">
-                                          {audiobookCost.credits} {tCreditsDisplay('credits')}
-                                        </div>
-                                      </div>
-                                      <div>
-                                        <div className="text-sm text-base-content/70">
-                                          {tListenStory('yourBalance')}
-                                        </div>
-                                        <div className="text-base font-bold">
-                                          {userCredits.currentBalance} {tCreditsDisplay('credits')}
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {userCredits.currentBalance >= audiobookCost.credits ? (
-                                      <div className="space-y-2">
-                                        <button
-                                          onClick={handleGenerateAudiobook}
-                                          className="btn btn-primary btn-lg w-full"
-                                          disabled={
-                                            isGeneratingAudio || !audiobookProgress || progressError
-                                          }
-                                        >
-                                          <Volume2 className="w-5 h-5 mr-2" />
-                                          {tListenStory('createAudiobook')}
-                                        </button>
-                                        <p className="text-sm text-base-content/60">
-                                          {tListenStory('narrationTime')}{' '}
-                                          {tListenStory('reNarrateLater')}
-                                        </p>
-                                      </div>
-                                    ) : (
-                                      <div className="space-y-2">
-                                        <div className="alert alert-warning">
-                                          <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            className="stroke-current shrink-0 h-6 w-6"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                          >
-                                            <path
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              strokeWidth="2"
-                                              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
-                                            />
-                                          </svg>
-                                          <span>
-                                            {tListenStory('needMoreCredits', {
-                                              credits:
-                                                audiobookCost.credits - userCredits.currentBalance,
-                                            })}
-                                          </span>
-                                        </div>
-                                        <button
-                                          onClick={navigateToPricing}
-                                          className="btn btn-secondary btn-lg w-full"
-                                        >
-                                          <CreditCard className="w-5 h-5 mr-2" />
-                                          {tListenStory('buyMoreCredits')}
-                                        </button>
-                                      </div>
-                                    )}
-                                  </>
-                                )}
+                            {directAudiobookControls(
+                              tListenStory('createAudiobook'),
+                              `${tListenStory('reNarrateLater')} ${tListenStory('narrationTime')}`,
+                            )}
                           </div>
-                        )}
-
-                        {!directPayments && (!audiobookCost || !userCredits) && (
-                          <div className="max-w-md mx-auto">
-                            <div className="alert alert-info">
-                              <span className="loading loading-spinner loading-sm"></span>
-                              <span>{tListenStory('loadingPricing')}</span>
-                            </div>
-                          </div>
-                        )}
+                        }
                       </div>
                     )}
                   </div>

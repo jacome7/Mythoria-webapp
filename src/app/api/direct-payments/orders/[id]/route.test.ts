@@ -6,6 +6,9 @@ import { syncDirectStripeOrder } from '@/lib/direct-payments/stripe';
 import { readDirectPrintCheckout } from '@/lib/print/direct-checkout';
 import { GET, POST } from './route';
 
+jest.mock('@/lib/direct-payments/entitlements', () => ({
+  getDirectBalance: async () => ({ balanceCents: 30 }),
+}));
 jest.mock('@/db', () => ({ db: {} }));
 jest.mock('@/db/services/referrals', () => ({}));
 jest.mock('@/lib/auth', () => ({ getCurrentAuthor: jest.fn() }));
@@ -39,6 +42,7 @@ it('returns a pending dispatch separately from the consumed financial status', a
 
   expect(directOrderNeedsDispatch).toHaveBeenCalledWith(consumed);
   await expect(response.json()).resolves.toMatchObject({
+    balanceCents: 30,
     order: { status: 'consumed', actionId: id, dispatchPending: true },
   });
 });

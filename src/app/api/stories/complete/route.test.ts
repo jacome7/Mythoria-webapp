@@ -1,3 +1,4 @@
+import { DirectPaymentError } from '@/lib/direct-payments';
 jest.mock('next/server', () => ({
   NextResponse: {
     json: (data: unknown, init?: { status?: number }) => ({
@@ -129,11 +130,11 @@ describe('POST /api/stories/complete', () => {
     }
   });
 
-  it('maps insufficient credits to a conflict without publishing', async () => {
-    startStoryGenerationMock.mockRejectedValue(new Error('Insufficient credits'));
+  it('requires an order before publishing', async () => {
+    startStoryGenerationMock.mockRejectedValue(new DirectPaymentError('payment_required', 402));
     const response = await POST(requestFor(validBody));
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({ error: 'Insufficient credits' });
+    expect(response.status).toBe(402);
+    await expect(response.json()).resolves.toEqual({ error: 'payment_required' });
   });
 
   it('binds a current-author attribution and its validated intent to story generation', async () => {

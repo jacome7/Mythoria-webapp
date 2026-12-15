@@ -6,17 +6,9 @@
     "duplicateLabel": "Eine übersetzte Kopie erstellen",
     "duplicateOff": "Die Übersetzung ersetzt den Text in deinem Originalbuch.",
     "duplicateOn": "Dein Originalbuch bleibt unverändert.",
-    "cost": {
-      "title": "Geschätzte Kosten",
-      "freeEdits": "• {count} kostenlose Kapitelbearbeitungen",
-      "paidEdits": "• {count} kostenpflichtige Kapitelbearbeitungen",
-      "balance": "• Aktueller Kontostand: {credits} Credits",
-      "total": "{count} Kapitel · {credits, plural, one {# Credit} other {# Credits}}"
-    },
     "cancel": "Abbrechen",
     "translate": "Kopie übersetzen",
     "processing": "Starte...",
-    "buyCredits": "Credits kaufen",
     "errors": {
       "unableToCheckCredits": "Die Übersetzungskosten konnten nicht ermittelt werden. Bitte versuche es erneut.",
       "selectDifferentLanguage": "Bitte wähle eine andere Sprache.",

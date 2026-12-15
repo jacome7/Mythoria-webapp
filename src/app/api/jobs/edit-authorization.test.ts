@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server';
 import { db } from '@/db';
-import { aiEditService, authorService, chapterService, storyService } from '@/db/services';
+import { authorService, chapterService, storyService } from '@/db/services';
 import { getCurrentAuthor } from '@/lib/auth';
 import { isDirectPaymentsEnabled, spendDirectEntitlement } from '@/lib/direct-payments';
 import { sgwFetch } from '@/lib/sgw-client';
@@ -69,12 +69,6 @@ describe.each([
     jest.mocked(getCurrentAuthor).mockResolvedValue(actor);
     jest.mocked(storyService.getStoryById).mockResolvedValue(story);
     jest.mocked(isDirectPaymentsEnabled).mockReturnValue(false);
-    jest.mocked(aiEditService.checkEditPermission).mockResolvedValue({
-      canEdit: true,
-      requiredCredits: 1,
-      currentBalance: 5,
-      editCount: 1,
-    });
     jest.mocked(sgwFetch).mockResolvedValue(
       Response.json({
         success: true,
@@ -90,20 +84,20 @@ describe.each([
     const response = await handle(editRequest(path));
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toMatchObject({ success: false, error: 'Story not found' });
-    expect(aiEditService.checkEditPermission).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ success: false, code: 'story_not_found' });
+
     expect(sgwFetch).not.toHaveBeenCalled();
     expect(chapterService.updateChapterContent).not.toHaveBeenCalled();
   });
 
-  it('continues to dispatch legacy edits for editors', async () => {
+  it('keeps ownership checks when payments are paused', async () => {
     mockCollaborators.mockResolvedValue([{ role: 'editor' }]);
 
     const response = await handle(editRequest(path));
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ success: true });
-    expect(sgwFetch).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(404);
+    expect(sgwFetch).not.toHaveBeenCalled();
+    expect(spendDirectEntitlement).not.toHaveBeenCalled();
   });
 
   it('requires ownership in direct payments before any reservation or dispatch', async () => {

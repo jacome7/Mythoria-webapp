@@ -2,29 +2,16 @@
 import { useLocale, useTranslations } from 'next-intl';
 import ReferralCustomer from '@/components/referrals/ReferralCustomer';
 import { GENDER_OPTIONS, LITERARY_AGE_OPTIONS } from '@/constants/profileOptions';
-import {
-  Book,
-  Cake,
-  CirclePlus,
-  CreditCard,
-  Flag,
-  Globe,
-  Mail,
-  Phone,
-  User,
-  VenusAndMars,
-} from 'lucide-react';
-import React, { useEffect, useState, useCallback } from 'react';
+import { Book, Cake, CreditCard, Flag, Globe, Mail, Phone, User, VenusAndMars } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
 import { useProfileSave } from '@/components/profile/useProfileSave';
 import { SUPPORTED_LOCALES } from '@/config/locales';
 import { useUser } from '@clerk/nextjs';
-import CreditsDisplay from '@/components/CreditsDisplay';
 import Link from 'next/link';
 import { getCountryOptions } from '@/utils/countries';
 import StoryCounter from '@/components/StoryCounter';
 import ExperimentalFeaturesSettings from '@/components/profile/ExperimentalFeaturesSettings';
 import { AccountBalance } from '@/components/direct-payments/AccountBalance';
-import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 
 interface ProfileDetails {
   authorId: string;
@@ -47,10 +34,8 @@ export default function AccountProfilePage() {
 function AccountProfile() {
   const locale = useLocale();
   const t = useTranslations('ProfilePage');
-  const directPayments = useDirectPayments();
   const { isLoaded, isSignedIn, user } = useUser();
   const [loading, setLoading] = useState(true);
-  const [credits, setCredits] = useState(0);
   const [storyCounts, setStoryCounts] = useState<{ completed: number; drafts: number } | null>(
     null,
   );
@@ -69,8 +54,7 @@ function AccountProfile() {
     try {
       setLoading(true);
       setExperimentalFeaturesEnabled(null);
-      const [creditsRes, storyCountRes, profileRes] = await Promise.all([
-        directPayments ? null : fetch('/api/my-credits'),
+      const [storyCountRes, profileRes] = await Promise.all([
         fetch('/api/stories/count'),
         fetch('/api/profile'),
       ]);
@@ -100,10 +84,6 @@ function AccountProfile() {
         return;
       }
 
-      if (creditsRes?.ok) {
-        const c = await creditsRes.json();
-        setCredits(c.currentBalance || 0);
-      }
       if (storyCountRes.ok) {
         const c = await storyCountRes.json();
         if (Number.isInteger(c.completed) && Number.isInteger(c.drafts)) setStoryCounts(c);
@@ -114,7 +94,7 @@ function AccountProfile() {
     } finally {
       setLoading(false);
     }
-  }, [directPayments, isLoaded, isSignedIn, emailAddr, fullName, locale, t]);
+  }, [isLoaded, isSignedIn, emailAddr, fullName, locale, t]);
 
   useEffect(() => {
     fetchProfileData();
@@ -462,17 +442,7 @@ function AccountProfile() {
                   />
                   {feedback('fiscalNumber')}
                 </div>
-                {directPayments ? (
-                  <AccountBalance />
-                ) : (
-                  <div className="text-center">
-                    <CreditsDisplay credits={credits} />
-                    <p className="text-xs opacity-70 mt-2">{t('billing.historyHint')}</p>
-                    <Link href={`/${locale}/pricing#buy-credits`} className="btn btn-primary mt-4">
-                      <CirclePlus className="mr-2" /> {t('billing.addCredits')}
-                    </Link>
-                  </div>
-                )}
+                <AccountBalance />
               </div>
             </div>
 

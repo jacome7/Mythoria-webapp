@@ -1,4 +1,28 @@
 /** @jest-environment node */
+import { POST as adminCommand } from '@/app/api/internal/direct-payments/command/route';
+import { DELETE as deleteAccount } from '@/app/api/user/delete-account/route';
+const mockClerkDelete = jest.fn(),
+  mockClerkAuth = jest.fn();
+jest.mock('@clerk/nextjs/server', () => ({
+  auth: () => mockClerkAuth(),
+  clerkClient: async () => ({ users: { deleteUser: mockClerkDelete } }),
+}));
+jest.mock('@/lib/print/oidc', () => ({ verifyPrintIdentity: async () => undefined }));
+
+import {
+  financialEvidence,
+  settleAccountClosure,
+  closureConsent,
+  holdExternalClosure,
+} from './closure';
+import { reviewLateWorkflowFailures, reviewLegacyFailure } from './review';
+import { authorService, promotionCodeService } from '@/db/services';
+import {
+  productGenerationRequests,
+  paymentReviews,
+  promotionCodes,
+  promotionCodeRedemptions,
+} from '@/db/schema';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -182,6 +206,342 @@ const checkout = {
     return authorId;
   }
 
+  it('redeems a fractional code once under concurrent attempts and honors old whole euro codes', async () => {
+    const authorId = await fixture(500);
+    const code = randomUUID().toUpperCase();
+    await mockDatabase.insert(promotionCodes).values([
+      { code, amountCents: 250 },
+      { code: 'OLD' + code, creditAmount: 2 },
+    ]);
+    const results = await Promise.all([
+      promotionCodeService.redeem(authorId, code),
+      promotionCodeService.redeem(authorId, code.toLowerCase()),
+    ]);
+    expect(results).toContainEqual(
+      expect.objectContaining({ ok: true, amountCents: 250, balanceCents: 750 }),
+    );
+    expect(results).toContainEqual({ ok: false, error: 'invalid_code' });
+    expect(
+      await mockDatabase
+        .select()
+        .from(promotionCodeRedemptions)
+        .where(eq(promotionCodeRedemptions.authorId, authorId)),
+    ).toMatchObject([{ grantedCents: 250, creditsGranted: null }]);
+    expect(await promotionCodeService.redeem(authorId, 'OLD' + code)).toMatchObject({
+      ok: true,
+      amountCents: 200,
+      balanceCents: 950,
+    });
+  });
+
+  it('locks the exact confirmed balance and forfeits it once before anonymization', async () => {
+    const authorId = await fixture(750);
+    const close = (amount: number) =>
+      mockDatabase.transaction(async (tx) => {
+        await settleAccountClosure(tx, authorId, 'test_' + authorId, amount);
+        await tx
+          .update(authors)
+          .set({ accountClosedAt: new Date() })
+          .where(eq(authors.authorId, authorId));
+      });
+    expect(closureConsent.safeParse({ expectedBalanceCents: 750 }).success).toBe(false);
+    await expect(close(500)).rejects.toMatchObject({ code: 'balance_changed' });
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(750);
+    const attempts = await Promise.allSettled([close(750), close(750)]);
+    expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(attempts).toContainEqual(
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({ code: 'account_unavailable' }),
+      }),
+    );
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(0);
+    expect(
+      await mockDatabase
+        .select()
+        .from(directWalletLedger)
+        .where(
+          and(eq(directWalletLedger.authorId, authorId), eq(directWalletLedger.kind, 'forfeit')),
+        ),
+    ).toMatchObject([{ amountCents: -750 }]);
+    await expect(
+      reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout),
+    ).rejects.toMatchObject({ code: 'account_unavailable' });
+  });
+  it('blocks closure during a pending payment', async () => {
+    const authorId = await fixture(100);
+    await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    const { balanceCents } = await getDirectBalance(authorId);
+    await expect(
+      mockDatabase.transaction((tx) =>
+        settleAccountClosure(tx, authorId, 'test_' + authorId, balanceCents),
+      ),
+    ).rejects.toMatchObject({ code: 'pending_activity' });
+  });
+  it('keeps another purchaser’s public self-print reservation and run intact during account closure', async () => {
+    const owner = await fixture(),
+      buyer = await fixture(400),
+      storyId = await story(owner, 'published');
+    await mockDatabase.update(stories).set({ isPublic: true }).where(eq(stories.storyId, storyId));
+    const order = await reserveDirectOrder(
+      buyer,
+      {
+        product: 'self_print',
+        targetId: storyId,
+        useWallet: true,
+        requestKey: randomUUID(),
+      },
+      checkout,
+    );
+    const close = () =>
+      mockDatabase.transaction((tx) => settleAccountClosure(tx, owner, 'test_' + owner, 0));
+    await expect(close()).rejects.toMatchObject({ code: 'pending_activity' });
+    const runId = randomUUID();
+    await consumeDirectOrder({
+      authorId: buyer,
+      orderId: order.id,
+      product: 'self_print',
+      actionId: runId,
+      targetId: storyId,
+    });
+    await mockDatabase.insert(productGenerationRequests).values({
+      authorId: buyer,
+      storyId,
+      runId,
+      actionType: 'self_print',
+      status: 'running',
+      fundingSource: 'direct_payment',
+      creditsSpent: 0,
+      idempotencyKey: runId,
+    });
+    await expect(close()).rejects.toMatchObject({ code: 'pending_activity' });
+  });
+  it.each(['story', 'product'] as const)(
+    'queues a late %s failure exactly once without spending or refunding',
+    async (scope) => {
+      const authorId = await fixture(100);
+      const input = { authorId, runId: randomUUID(), storyId: randomUUID(), creditsSpent: 3 };
+      for (let i = 0; i < 2; i++)
+        expect(await mockDatabase.transaction((tx) => reviewLegacyFailure(tx, scope, input))).toBe(
+          false,
+        );
+      expect(
+        await mockDatabase
+          .select()
+          .from(paymentReviews)
+          .where(eq(paymentReviews.authorId, authorId)),
+      ).toHaveLength(1);
+      expect((await getDirectBalance(authorId)).balanceCents).toBe(100);
+      expect(
+        await mockDatabase.select().from(creditLedger).where(eq(creditLedger.authorId, authorId)),
+      ).toHaveLength(0);
+    },
+  );
+
+  it('reconciles post-opening terminal failures from SGW without touching earlier records', async () => {
+    const authorId = await fixture(100),
+      storyId = await story(authorId),
+      runId = randomUUID();
+    const request = {
+      authorId,
+      storyId,
+      creditsSpent: 3,
+      status: 'failed' as const,
+      terminalAt: new Date(),
+      idempotencyKey: runId,
+      runId,
+    };
+    await mockDatabase.insert(storyGenerationRequests).values(request);
+    await mockDatabase.insert(productGenerationRequests).values([
+      { ...request, actionType: 'self_print' },
+      {
+        ...request,
+        runId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        actionType: 'audiobook_generation',
+        terminalAt: new Date(0),
+      },
+    ]);
+    const close = () =>
+      mockDatabase.transaction((tx) => settleAccountClosure(tx, authorId, 'test_' + authorId, 100));
+    await expect(close()).rejects.toMatchObject({ code: 'pending_activity' });
+    await reviewLateWorkflowFailures();
+    await expect(close()).rejects.toMatchObject({ code: 'pending_activity' });
+    expect(await reviewLateWorkflowFailures()).toBe(0);
+    expect(
+      await mockDatabase.select().from(paymentReviews).where(eq(paymentReviews.authorId, authorId)),
+    ).toHaveLength(2);
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(100);
+  });
+  it('grants once, reconciles the receipt during a pause, rejects mismatches and closes with explicit consent', async () => {
+    const authorId = await fixture(500),
+      requestKey = randomUUID(),
+      userId = 'test_' + authorId;
+    const cmd = (operation: string, amountCents = 250) =>
+      adminCommand(
+        new Request('https://app.example.test', {
+          method: 'POST',
+          body: JSON.stringify({
+            operation,
+            authorId,
+            requestKey,
+            amountCents,
+            reason: 'Synthetic grant',
+          }),
+        }),
+      );
+    const [first, second] = await Promise.all([cmd('grant'), cmd('grant')]);
+    const receipt = await first.json();
+    expect(receipt).toMatchObject({ ok: true, entryId: expect.any(String), amountCents: 250 });
+    expect(await second.json()).toEqual(receipt);
+    expect((await cmd('grant', 200)).status).toBe(409);
+    expect((await cmd('grant', 250.5)).status).toBe(400);
+    expect(await (await cmd('overview')).json()).toMatchObject({
+      wallet: { balanceCents: 750 },
+      customer: { eligible: true, authorId },
+    });
+    expect(
+      await mockDatabase.select().from(paymentOrders).where(eq(paymentOrders.authorId, authorId)),
+    ).toHaveLength(0);
+    process.env.DIRECT_PAYMENTS_ENABLED = 'false';
+    try {
+      expect((await cmd('grant')).status).toBe(409);
+      expect(await (await cmd('grantStatus')).json()).toMatchObject({
+        applied: true,
+        entryId: receipt.entryId,
+        amountCents: 250,
+      });
+      await expect(
+        reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout),
+      ).rejects.toMatchObject({ code: 'direct_payments_disabled' });
+    } finally {
+      process.env.DIRECT_PAYMENTS_ENABLED = 'true';
+    }
+    const completedPrint = await printFixture(authorId, await story(authorId));
+    await mockDatabase
+      .update(printRequests)
+      .set({ status: 'delivered' })
+      .where(eq(printRequests.id, completedPrint.request.id));
+    await mockDatabase
+      .update(printFulfillments)
+      .set({
+        status: 'delivered',
+        emailVariables: { email: checkout.email },
+        shippingSnapshot: { city: 'Lisbon' },
+        receiptNextAttemptAt: new Date(),
+      })
+      .where(eq(printFulfillments.printRequestId, completedPrint.request.id));
+    mockClerkAuth.mockResolvedValue({ userId });
+    const origin = new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://app.example.test').origin;
+    const close = (body: unknown) =>
+      deleteAccount(
+        new Request(origin + '/api/user/delete-account', {
+          method: 'DELETE',
+          headers: { origin },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await close({})).status).toBe(400);
+    const consent = { expectedUserId: userId, expectedBalanceCents: 750, confirmForfeit: true };
+    expect((await close({ ...consent, expectedBalanceCents: 500 })).status).toBe(409);
+    expect((await close(consent)).status).toBe(409);
+    expect(mockClerkDelete).not.toHaveBeenCalled();
+    await mockDatabase
+      .update(printFulfillments)
+      .set({ receiptNextAttemptAt: null })
+      .where(eq(printFulfillments.printRequestId, completedPrint.request.id));
+    expect((await close({ expectedBalanceCents: 750, confirmForfeit: true })).status).toBe(400);
+    expect((await close({ ...consent, expectedUserId: 'another-account' })).status).toBe(409);
+    expect(mockClerkDelete).not.toHaveBeenCalled();
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(750);
+    expect((await close(consent)).status).toBe(200);
+    expect(mockClerkDelete).toHaveBeenCalledWith(userId);
+    expect(
+      await mockDatabase
+        .select()
+        .from(printFulfillments)
+        .where(eq(printFulfillments.printRequestId, completedPrint.request.id)),
+    ).toMatchObject([
+      { shippingSnapshot: { anonymized: true }, emailVariables: { anonymized: true } },
+    ]);
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(0);
+    expect((await cmd('grant')).status).toBe(409);
+    expect(await (await cmd('grantStatus')).json()).toMatchObject({
+      applied: true,
+      entryId: receipt.entryId,
+    });
+  });
+
+  it('preserves tax facts without operational contact information', () => {
+    const email = 'contact@example.invalid';
+    const safe = financialEvidence({
+      session: {
+        payment_intent: { id: 'pi_test', payment_method: { billing_details: { email } } },
+      },
+      direct: { email, product: 'ebook' },
+      stripe: { customerDetails: { email, address: { country: 'PT', line1: 'Private Street' } } },
+      printDestination: { country: 'PT', providerMode: 'manual' },
+    });
+    expect(JSON.stringify(safe)).not.toContain(email);
+    expect(JSON.stringify(safe)).not.toContain('Private Street');
+    expect(safe).toMatchObject({
+      session: { payment_intent: 'pi_test' },
+      direct: { product: 'ebook' },
+      stripe: { customerDetails: { address: { country: 'PT' } } },
+      printDestination: { country: 'PT' },
+    });
+  });
+  it('prevents account closure while a completed purchase still needs fiscal processing', async () => {
+    const authorId = await fixture(100),
+      order = await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    await confirmExternal(order);
+    await expect(
+      mockDatabase.transaction((tx) => settleAccountClosure(tx, authorId, 'test_' + authorId, 0)),
+    ).rejects.toMatchObject({ code: 'pending_activity' });
+  });
+
+  it('freezes new spending and grants without forfeiting an external deletion under review', async () => {
+    const authorId = await fixture(500);
+    const id = 'test_' + authorId;
+    await Promise.all(
+      [1, 2].map(() => mockDatabase.transaction((tx) => holdExternalClosure(tx, id))),
+    );
+    expect(
+      await mockDatabase.select().from(paymentReviews).where(eq(paymentReviews.authorId, authorId)),
+    ).toMatchObject([{ reason: 'external_closure_review' }]);
+    expect(await authorService.getAuthorByClerkId(id)).toBeUndefined();
+    await expect(
+      authorService.syncUserOnSignIn({
+        id,
+        emailAddresses: [{ id: 'a', emailAddress: authorId + '@example.invalid' }],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      authorService.syncUserOnSignIn({
+        id: 'other_' + authorId,
+        emailAddresses: [{ id: 'a', emailAddress: authorId + '@example.invalid' }],
+      }),
+    ).rejects.toThrow('Account unavailable');
+    const cmd = (operation: string) =>
+      adminCommand(
+        new Request('https://app.example.test', {
+          method: 'POST',
+          body: JSON.stringify({
+            operation,
+            authorId,
+            requestKey: randomUUID(),
+            amountCents: 250,
+            reason: 'Synthetic grant',
+          }),
+        }),
+      );
+    expect((await cmd('grant')).status).toBe(409);
+    expect(await (await cmd('overview')).json()).toMatchObject({ customer: { eligible: false } });
+    await expect(
+      reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout),
+    ).rejects.toMatchObject({ code: 'account_unavailable' });
+    expect((await getDirectBalance(authorId)).balanceCents).toBe(500);
+  });
   async function story(authorId: string, status: 'draft' | 'published' = 'draft') {
     const [row] = await mockDatabase
       .insert(stories)
@@ -1404,7 +1764,7 @@ const checkout = {
   });
 
   it.each([false, true])(
-    'returns an original legacy print debit once (converted: %s)',
+    'returns a verified historical print debit to EUR once (marker present: %s)',
     async (converted) => {
       // Session-local copies preserve the suite database and its cutover checkpoint.
       const client = new Client({ connectionString: target });
@@ -1446,17 +1806,17 @@ const checkout = {
           const result = await cancelPrintBeforeDispatch(order, 'Test', 'operator@example.invalid');
           expect(result.request.printingOptions).toMatchObject({
             cancellation: {
-              creditsReturned: converted ? 0 : 27,
-              walletCentsReturned: converted ? 2700 : 0,
+              creditsReturned: 0,
+              walletCentsReturned: 2700,
             },
           });
         }
         const [legacy] = await mockDatabase.select().from(authorCreditBalances);
         const ledger = await mockDatabase.select().from(creditLedger);
-        expect(legacy?.totalCredits).toBe(converted ? 6 : 33);
-        expect(ledger).toHaveLength(converted ? 1 : 2);
+        expect(legacy?.totalCredits).toBe(6);
+        expect(ledger).toHaveLength(1);
         expect(await getDirectBalance(authorId)).toMatchObject({
-          balanceCents: converted ? 2700 : 0,
+          balanceCents: 2700,
         });
       } finally {
         mockDatabase = previousDatabase;

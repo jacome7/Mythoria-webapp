@@ -26,9 +26,7 @@
       "loadingFailed": "Story-Daten konnten nicht geladen werden",
       "missingRequiredFields": "Bitte fülle alle Pflichtfelder aus",
       "orderFailed": "Druckauftrag konnte nicht aufgegeben werden",
-      "insufficientCredits": "Nicht genug Credits.",
-      "loadPricingFailed": "Preisinfos konnten nicht geladen werden",
-      "fetchCreditsFailed": "Credit-Guthaben konnte nicht abgerufen werden"
+      "loadPricingFailed": "Preisinfos konnten nicht geladen werden"
     },
     "addressInfo": {
       "selectShipping": "Bitte wähle eine Lieferadresse für dein gedrucktes Buch.",
@@ -55,16 +53,8 @@
       "included": "Inklusive",
       "printOrderFee": "Bearbeitung des Druckauftrags",
       "total": "Gesamt",
-      "credits": "Credits",
-      "cost": "Kosten",
-      "yourCredits": "Deine Credits",
-      "insufficientCreditsTitle": "Nicht genug Credits",
-      "needMoreCredits": "Du brauchst {count} Credits mehr, um diese Bestellung aufzugeben.",
-      "getMoreCredits": "Mehr Credits holen",
       "method": "Zahlungsmethode",
-      "creditsInfo": "Die Zahlung wird beim Absenden der Bestellung von deinem Credit-Guthaben abgezogen.",
       "confirmOrder": "Bestätige deinen Druckauftrag",
-      "confirmOrderDescription": "Bei der Bestätigung ziehen wir {count, plural, one {# Credit} other {# Credits}} von deinem Guthaben ab.",
       "hardcoverTitle": "Hardcover",
       "binding": "Einband",
       "recipient": "Kontakt für die Lieferung",

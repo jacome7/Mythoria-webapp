@@ -39,6 +39,7 @@ import {
   applyEntitlementEntry,
   applyWalletEntry,
   getDirectBalance,
+  lockActiveDirectAuthor,
   lockDirectAuthor,
   type DirectTransaction,
 } from './entitlements';
@@ -92,7 +93,12 @@ async function storyPrice(
   input: DirectQuoteRequest,
   options: DirectOrder['options'],
 ) {
-  const [story] = await reader.select().from(stories).where(eq(stories.storyId, input.targetId!));
+  // A purchaser can be different from the author. Keep the story until checkout commits.
+  const [story] = await reader
+    .select()
+    .from(stories)
+    .where(eq(stories.storyId, input.targetId!))
+    .for('key share');
   const owner = story?.authorId === authorId;
   const premium = hasPremiumBookMarker(story?.features);
   const publicProduct = input.product === 'print' || (input.product === 'self_print' && !premium);
@@ -175,11 +181,10 @@ async function buildQuote(
 }
 
 export async function quoteDirectOrder(authorId: string, input: DirectQuoteRequest) {
-  requireDirectPayments();
   const options = canonicalOptions(input);
   await reconcileRecentTarget(authorId, input);
   return db.transaction(async (tx) => {
-    await lockDirectAuthor(tx, authorId);
+    await lockActiveDirectAuthor(tx, authorId);
     await expireLocalOrders(tx, authorId);
     const existing = await findActiveOrder(tx, authorId, input, options);
     if (existing) {
@@ -188,6 +193,7 @@ export async function quoteDirectOrder(authorId: string, input: DirectQuoteReque
         balanceCents: (await getDirectBalance(authorId, tx)).balanceCents,
       };
     }
+    requireDirectPayments();
     return buildQuote(tx, authorId, input, options);
   });
 }
@@ -312,7 +318,6 @@ export async function reserveDirectOrder(
     emailCampaignRecipientId?: string;
   },
 ) {
-  requireDirectPayments();
   const options = canonicalOptions(input);
   const requestHash = createHash('sha256')
     .update(
@@ -327,7 +332,7 @@ export async function reserveDirectOrder(
     .digest('hex');
   await reconcileRecentTarget(authorId, input);
   return db.transaction(async (tx) => {
-    await lockDirectAuthor(tx, authorId);
+    await lockActiveDirectAuthor(tx, authorId);
     await expireLocalOrders(tx, authorId);
     const [existing] = await tx
       .select()
@@ -341,6 +346,7 @@ export async function reserveDirectOrder(
       return existing;
     }
     const active = await findActiveOrder(tx, authorId, input, options);
+    if (!active) requireDirectPayments();
     const quote = active ?? (await buildQuote(tx, authorId, input, options));
     if (
       input.expected &&
@@ -418,6 +424,7 @@ export async function reserveDirectOrder(
         expiresAt,
         paymentOrderId: external ? id : null,
         capturedAt: external ? null : now,
+        consumedAt: !external && pack ? now : null,
         returnUrl: checkout.returnUrl,
       })
       .returning();
@@ -561,6 +568,7 @@ export async function consumeDirectOrder(
       .update(directOrders)
       .set({
         status: 'consumed',
+        consumedAt: new Date(),
         actionId: input.actionId,
         restoredAt: null,
         updatedAt: new Date(),
@@ -583,6 +591,7 @@ export async function restoreDirectOrder(
       .update(directOrders)
       .set({
         status: 'ready',
+        consumedAt: null,
         actionId: null,
         restoredAt: new Date(),
         // Wallet-funded runs remain retryable after a failure, even if a run exceeded the initial hold.
@@ -756,6 +765,31 @@ export async function restoreDirectOrderToBalance(
   });
 }
 
+export function awaitingDirectRestoration() {
+  return and(
+    eq(directOrders.status, 'consumed'),
+    or(
+      and(
+        inArray(directOrders.product, ['ebook', 'premium_ebook']),
+        sql`exists (
+          select 1 from ${storyGenerationRequests} as r
+          where r.run_id = ${directOrders.actionId} and r.terminal_at is not null
+          and r.status in (${sql.join(
+            terminalDirectStoryFailures.map((status) => sql`${status}`),
+            sql`, `,
+          )})
+        )`,
+      ),
+      and(
+        inArray(directOrders.product, ['audiobook', 'self_print']),
+        sql`exists (
+          select 1 from ${productGenerationRequests} as r
+          where r.run_id = ${directOrders.actionId} and r.status = 'failed'
+        )`,
+      ),
+    ),
+  );
+}
 export async function directReconciliationCandidates(limit = 100) {
   const now = new Date();
   return db
@@ -767,29 +801,7 @@ export async function directReconciliationCandidates(limit = 100) {
           inArray(directOrders.status, ['ready', 'pending_payment']),
           lte(directOrders.expiresAt, now),
         ),
-        and(
-          eq(directOrders.status, 'consumed'),
-          or(
-            and(
-              inArray(directOrders.product, ['ebook', 'premium_ebook']),
-              sql`exists (
-          select 1 from ${storyGenerationRequests} as r
-          where r.run_id = ${directOrders.actionId} and r.terminal_at is not null
-          and r.status in (${sql.join(
-            terminalDirectStoryFailures.map((status) => sql`${status}`),
-            sql`, `,
-          )})
-        )`,
-            ),
-            and(
-              inArray(directOrders.product, ['audiobook', 'self_print']),
-              sql`exists (
-          select 1 from ${productGenerationRequests} as r
-          where r.run_id = ${directOrders.actionId} and r.status = 'failed'
-        )`,
-            ),
-          ),
-        ),
+        awaitingDirectRestoration(),
       ),
     )
     .orderBy(directOrders.updatedAt)

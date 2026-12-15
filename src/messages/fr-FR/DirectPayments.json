@@ -127,6 +127,8 @@
     "emptyEntries": "Aucune opération pour le moment.",
     "card": "Carte",
     "paymentExpired": "Paiement expiré",
-    "paymentCancelled": "Paiement annulé"
+    "paymentCancelled": "Paiement annulé",
+    "remainingBalance": "Solde restant",
+    "forfeited": "Solde perdu à la clôture du compte"
   }
 }

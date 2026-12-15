@@ -1,8 +1,10 @@
 # Story Creation
 
+Use the [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md) for the current purchase and recovery contract. Author attribution is independent of payment.
+
 ## Overview
 
-The Story Creation flow is a guided, five-step wizard that takes an authenticated author from initial author details to AI-powered story generation. It supports optional multimodal input (text, images analysed on upload, audio), character management, narrative styling (including narrator personas), and a credit-gated generation step that triggers the backend workflow. The flow is accessed under `/tell-your-story` and is localized via `next-intl` message bundles.
+The Story Creation flow is a guided, five-step wizard that takes an authenticated author from initial author details to AI-powered story generation. It supports optional multimodal input (text, images analysed on upload, audio), character management, narrative styling (including narrator personas), and a generation step funded by a gift or direct order that triggers the backend workflow. The flow is accessed under `/tell-your-story` and is localized via `next-intl` message bundles.
 
 This document explains:
 
@@ -105,12 +107,12 @@ This document explains:
 
 **What users see:**
 
-- Pricing and current credit balance for eBook generation.
-- A button to start generation (disabled if credits are insufficient).
+- The selected eBook price, any first-book gift, the balance applied and the amount payable.
+- A confirmation action that completes the verified purchase or starts the eligible gift.
 
 **Behavior:**
 
-- Credits are deducted before generation begins.
+- The server binds the exact direct order or first-book gift to generation.
 - Generation progress is shown inline, with a progress bar, “factory” messages, and a status label.
 - Once generation completes, the user can read the story or return to “My Stories.”
 
@@ -131,7 +133,7 @@ A draft can be revisited by appending `?edit={storyId}` to steps 3–5. When in 
 2. **Step 2** uploads + analyses each image immediately (author-scoped staging GCS), uploads audio, creates a temporary story, then kicks off **async** AI structuring and polls it to completion. The structure job relocates the inputs into `{storyId}/inputs/` and writes a replay manifest.
 3. **Step 3** manages story-character relationships and can promote a temporary story to draft.
 4. **Step 4** persists story metadata and outline fields.
-5. **Step 5** deducts credits, marks the story “writing,” and publishes a Pub/Sub request to trigger the workflow.
+5. **Step 5** consumes the verified order or gift, marks the story “writing,” and publishes a Pub/Sub request to trigger the workflow.
 6. **Progress UI** polls story status until it becomes `published`.
 
 ### Key UI Routes & Components
@@ -198,7 +200,7 @@ Guarding logic:
 | `/api/stories/{storyId}/characters/{characterId}` | DELETE   | Remove character from a story.               |
 | `/api/stories/{storyId}/available-characters`     | GET      | List characters not yet linked to the story. |
 
-#### Credits & Pricing
+#### Pricing and original payment endpoints (compatibility)
 
 | Endpoint                | Method | Purpose                                        |
 | ----------------------- | ------ | ---------------------------------------------- |

@@ -1,0 +1,710 @@
+{
+  "sections": {
+    "audiobooks-and-listening-experience": {
+      "prior": "6d331cda502eebfdf6177ec38fd799a6b302a77cb6f525ce92a909ae6ab93213",
+      "defaultLabel": "Audiobooks & Listening Experience",
+      "description": "Creating audiobooks, choosing voices and languages, and listening to your stories."
+    },
+    "credits-pricing-and-payments": {
+      "prior": "1f97f84941dfa00c17f17d39d257304d3a64707b665fa1eb1f7cf08514c26fce",
+      "defaultLabel": "Balance and payments",
+      "description": "Euro prices, account balance, payment methods, invoices and refunds."
+    }
+  },
+  "entries": {
+    "credits-pricing-and-payments": {
+      "credits-why-credits": {
+        "en-US": {
+          "prior": "df3c2d65c6edc849f232586e1e8951a3a84a088e1a2a9057b2f684b4797204e1",
+          "title": "What happened to the credits in my account?",
+          "contentMdx": "On December 15, 2026, eligible unused credits became €1 each in your Mythoria balance. If your account was more than 30 days old, you had no completed book and all five welcome credits were unused, that welcome gift became one free standard eBook. Other eligible funds were preserved. Check your current balance in [Payment history]({history})."
+        },
+        "pt-PT": {
+          "prior": "1abd3aaff60733672bdcf0fcf06b7c94914d5e5a0a4acb2a2d2e0a8c91920245",
+          "title": "O que aconteceu aos créditos da minha conta?",
+          "contentMdx": "Em 15 de dezembro de 2026, cada crédito elegível por usar passou a valer 1 € no seu saldo Mythoria. Se a conta tinha mais de 30 dias, ainda não tinha um livro concluído e os cinco créditos de boas-vindas estavam intactos, essa oferta passou a ser um eBook standard gratuito. Os restantes valores elegíveis foram preservados. Consulte o saldo atual no [Histórico de pagamentos]({history})."
+        },
+        "es-ES": {
+          "prior": "2d5b71f3f078a438a16b3a30780efb97d1aa20256a9e0c7055975ee45f207f24",
+          "title": "¿Qué pasó con los créditos de mi cuenta?",
+          "contentMdx": "El 15 de diciembre de 2026, cada crédito elegible sin usar se convirtió en 1 € de saldo en Mythoria. Si la cuenta tenía más de 30 días, aún no habías terminado ningún libro y conservabas los cinco créditos de bienvenida, ese regalo se convirtió en un eBook estándar gratuito. Los demás importes elegibles se conservaron. Consulta tu saldo actual en el [Historial de pagos]({history})."
+        },
+        "fr-FR": {
+          "prior": "2fe045b26c8c397270ec707c03b4a0eed2f2b02f57e136b0bcf3382cdb94e7bc",
+          "title": "Que sont devenus les crédits de mon compte ?",
+          "contentMdx": "Le 15 décembre 2026, chaque crédit éligible inutilisé a été converti en 1 € sur votre solde Mythoria. Si votre compte avait plus de 30 jours, que vous n’aviez terminé aucun livre et que les cinq crédits de bienvenue étaient intacts, ce cadeau est devenu un eBook standard offert. Les autres sommes éligibles ont été conservées. Consultez votre solde actuel dans l’[historique des paiements]({history})."
+        },
+        "de-DE": {
+          "prior": "1c8f1639e046f11cb75a6b3e52170cf101d7f7c883e43a15c4d2461a718f1a90",
+          "title": "Was ist mit den Credits auf meinem Konto passiert?",
+          "contentMdx": "Am 15. Dezember 2026 wurde jeder ungenutzte, berechtigte Credit als 1 € auf dein Mythoria-Guthaben übertragen. War dein Konto älter als 30 Tage, hattest du noch kein Buch fertiggestellt und alle fünf Willkommens-Credits waren ungenutzt, wurde daraus ein kostenloses Standard-E-Book. Sonstige berechtigte Beträge blieben erhalten. Dein aktuelles Guthaben findest du unter [Zahlungsverlauf]({history})."
+        }
+      },
+      "credits-free-welcome-credits": {
+        "en-US": {
+          "prior": "8fc2377c8a5e18419c9d8e8218e1d97c7c26d245ae4ca97739f7b9a30940ab0a",
+          "title": "What do I receive when I sign up?",
+          "contentMdx": "Your first complete illustrated standard eBook is free to create, read online and share. You also get one AI image edit and five AI text edits. Premium books, audiobooks, print-ready PDFs and printed copies are separate purchases. [View prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "d65a0d1959e5a3c43447423baec503349833a3485fb29edfe7ce8cb4d7035f5f",
+          "title": "O que recebo ao registar-me?",
+          "contentMdx": "Pode criar gratuitamente o primeiro eBook ilustrado standard completo, lê-lo online e partilhá-lo. Recebe também uma edição de imagem e cinco edições de texto com IA. Os livros premium, os audiolivros, os PDF para impressão e os exemplares impressos são compras separadas. [Consultar preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "fa6493bc275521d36067841dc0a86b3cf9f28b5863984a4666c4f69ea56b36ab",
+          "title": "¿Qué recibo al registrarme?",
+          "contentMdx": "Puedes crear gratis tu primer eBook ilustrado estándar completo, leerlo en línea y compartirlo. También recibes una edición de imagen y cinco ediciones de texto con IA. Los libros prémium, los audiolibros, los PDF para imprimir y los ejemplares impresos se compran por separado. [Ver precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "ea7afe482fa707e63eff60a233d9118b62da8b87d94f665dccb35bd189a9dbaa",
+          "title": "Que comprend l’inscription ?",
+          "contentMdx": "Vous pouvez créer gratuitement votre premier eBook illustré standard complet, le lire en ligne et le partager. L’inscription comprend aussi une retouche d’image et cinq modifications de texte par IA. Les livres premium, les livres audio, les PDF prêts à imprimer et les exemplaires imprimés s’achètent séparément. [Voir les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "6b2138c8da2e786a957544c2783371d51f9e060d344445b31b78fa2f28117106",
+          "title": "Was bekomme ich bei der Anmeldung?",
+          "contentMdx": "Dein erstes vollständiges illustriertes Standard-E-Book kannst du kostenlos erstellen, online lesen und teilen. Dazu gibt es eine KI-Bildbearbeitung und fünf KI-Textbearbeitungen. Premiumbücher, Hörbücher, druckfertige PDFs und gedruckte Exemplare sind eigene Käufe. [Preise ansehen]({pricing})."
+        }
+      },
+      "credits-expiry": {
+        "en-US": {
+          "prior": "48f6f56d336d0a53f9b3a1856e6ff784fd89d4d57bcefeb5556bceaa17f904b3",
+          "title": "Does my balance or my unused AI editing allowance expire?",
+          "contentMdx": "Your euro balance and unused AI edits stay available while your account is open."
+        },
+        "pt-PT": {
+          "prior": "e1c8145b18e6f64fb98485dac20d9372718849a534409768f7da9acaa1f53749",
+          "title": "O saldo ou as edições com IA por usar expiram?",
+          "contentMdx": "O saldo em euros e as edições com IA por usar mantêm-se disponíveis enquanto a conta estiver aberta."
+        },
+        "es-ES": {
+          "prior": "ed6804b246e43730bdf2fe5a87037822759b14f98bec06b97446a091c253d626",
+          "title": "¿Caducan mi saldo o mis ediciones con IA sin usar?",
+          "contentMdx": "Tu saldo en euros y las ediciones con IA sin usar siguen disponibles mientras tu cuenta esté abierta."
+        },
+        "fr-FR": {
+          "prior": "5ebc26ecd9a8fefbc7ab939e77edd0efaeb9f0b76fbb1cb44bec9e423428130d",
+          "title": "Mon solde ou mes modifications par IA expirent-ils ?",
+          "contentMdx": "Votre solde en euros et les modifications par IA inutilisées restent disponibles tant que votre compte est ouvert."
+        },
+        "de-DE": {
+          "prior": "7953ed8cbab2043ca48821666ddf9391e4e39e1f2378a5f81b9526e43dc228aa",
+          "title": "Verfallen mein Guthaben oder meine ungenutzten KI-Bearbeitungen?",
+          "contentMdx": "Dein Euro-Guthaben und ungenutzte KI-Bearbeitungen bleiben verfügbar, solange dein Konto geöffnet ist."
+        }
+      },
+      "credits-subscription-or-payg": {
+        "en-US": {
+          "prior": "e27bf6bc4887e15025b816adce0cdd70ce21db0e7cf7151c99f431610917b166",
+          "title": "Is Mythoria a subscription? How much do I pay?",
+          "contentMdx": "You pay for each purchase you confirm. There are no monthly fees or automatic renewals. Before you confirm, you see the total including taxes, the available balance used, the amount to pay and what stays in your balance. [View prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "5e9cdfcb5467de0c85c54266ea8f846caf18e9090ce635d8b890c90ce7024399",
+          "title": "A Mythoria é uma subscrição? Quanto vou pagar?",
+          "contentMdx": "Paga cada compra que confirmar. Não há mensalidades nem renovações automáticas. Antes de confirmar, vê o total com impostos, o saldo aplicado, o valor a pagar e o saldo que lhe fica. [Consultar preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "7ec65c6dfd39a6fe52d386c31ac7492fbbee3c00cc0f6e793a96fcd1c41c79d2",
+          "title": "¿Mythoria es una suscripción? ¿Cuánto voy a pagar?",
+          "contentMdx": "Pagas cada compra que confirmas. No hay cuotas mensuales ni renovaciones automáticas. Antes de confirmar, verás el total con impuestos, el saldo que se aplica, lo que queda por pagar y el saldo que conservas. [Ver precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "5303cdfb9078151712925516da67285ceb8554760cbda1f6c75557d15a6a591d",
+          "title": "Mythoria est-il un abonnement ? Combien vais-je payer ?",
+          "contentMdx": "Vous payez chaque achat que vous confirmez. Il n’y a ni frais mensuels ni renouvellement automatique. Avant de confirmer, vous voyez le total TTC, le solde utilisé, le montant à payer et le solde restant. [Voir les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "924ad397e45d70c8b9f5c1f41361496aa29f1e53b2886d383d577781865ca673",
+          "title": "Ist Mythoria ein Abo? Wie viel bezahle ich?",
+          "contentMdx": "Du bezahlst jeden Kauf, den du bestätigst. Es gibt keine monatlichen Gebühren oder automatischen Verlängerungen. Vor der Bestätigung siehst du die Gesamtsumme mit Steuern, das eingesetzte Guthaben, den Zahlbetrag und dein verbleibendes Guthaben. [Preise ansehen]({pricing})."
+        }
+      },
+      "credits-transfer-to-friend": {
+        "en-US": {
+          "prior": "9dd35179a3277f4bac8743cb2c6f9a2aa2b1b8dfb87dbc9a68dc0f929b1906d4",
+          "title": "Can someone else use my Mythoria balance?",
+          "contentMdx": "The balance is tied to your account. You can use it for an eligible purchase and share the finished story or give someone a printed copy."
+        },
+        "pt-PT": {
+          "prior": "01ace21094e1e5052a7b2454c3096158f9feab6d99a11a86adb804a1001b2584",
+          "title": "Outra pessoa pode usar o meu saldo Mythoria?",
+          "contentMdx": "O saldo está associado à sua conta. Pode usá-lo numa compra elegível e partilhar a história concluída ou oferecer um exemplar impresso."
+        },
+        "es-ES": {
+          "prior": "4d39b14d8312fb08e923849c496a1aac67b5119888ad8b794000815a6f511ccb",
+          "title": "¿Puede otra persona usar mi saldo de Mythoria?",
+          "contentMdx": "El saldo está vinculado a tu cuenta. Puedes usarlo en una compra elegible y compartir tu historia terminada o regalar un ejemplar impreso."
+        },
+        "fr-FR": {
+          "prior": "1e1917e2c8277e5b1bd36642624a5f9d3177bdf87e60f4bd089a5002913cabcd",
+          "title": "Quelqu’un d’autre peut-il utiliser mon solde Mythoria ?",
+          "contentMdx": "Le solde est rattaché à votre compte. Vous pouvez l’utiliser pour un achat éligible, puis partager votre histoire terminée ou offrir un exemplaire imprimé."
+        },
+        "de-DE": {
+          "prior": "f5ddf76d25144ef60748b2d4a8bfb5232df16523ec8eedbeda0ddffaff8afc5a",
+          "title": "Kann jemand anderes mein Mythoria-Guthaben nutzen?",
+          "contentMdx": "Das Guthaben gehört zu deinem Konto. Du kannst es für einen berechtigten Kauf einsetzen und die fertige Geschichte teilen oder ein gedrucktes Exemplar verschenken."
+        }
+      },
+      "credits-refunds-failed-generations": {
+        "en-US": {
+          "prior": "1e919fb04418ba7402201ba5b42a54a61fa7dbf9cfaf88e4196011d6bd516295",
+          "title": "What can I do if a generation I paid for fails?",
+          "contentMdx": "Open the original purchase in [Payment history]({history}) to retry at no extra charge when available. If you prefer a refund, request it for the original payment method or, when offered, explicitly choose to return the eligible amount to your Mythoria balance. [Contact support]({contact}) if you need help."
+        },
+        "pt-PT": {
+          "prior": "35796ad65408271fcdb4314bea603b6f1d9abc283558406cda58c44d053e6ac1",
+          "title": "O que posso fazer se uma geração que paguei falhar?",
+          "contentMdx": "Abra a compra original no [Histórico de pagamentos]({history}) para voltar a tentar sem pagar novamente, quando disponível. Se preferir um reembolso, peça-o pelo meio de pagamento original ou, quando houver essa opção, escolha expressamente devolver o valor elegível ao saldo Mythoria. [Contactar o apoio]({contact})."
+        },
+        "es-ES": {
+          "prior": "d5f63479ea7a7933f3799819f8928edf2f5e5f141b27dbc4d3525c1d54985f09",
+          "title": "¿Qué puedo hacer si falla una generación que ya he pagado?",
+          "contentMdx": "Abre la compra original en el [Historial de pagos]({history}) para volver a intentarlo sin pagar de nuevo, cuando esté disponible. Si prefieres un reembolso, solicítalo al medio de pago original o, si se ofrece esa opción, elige expresamente que el importe elegible vuelva a tu saldo. [Contactar con soporte]({contact})."
+        },
+        "fr-FR": {
+          "prior": "6538fe753c0c766588084240516dd8d015bfee40ab2bda3a663184d16711f37e",
+          "title": "Que faire si une création payée échoue ?",
+          "contentMdx": "Ouvrez l’achat initial dans l’[historique des paiements]({history}) pour relancer la création sans frais lorsque c’est possible. Si vous préférez un remboursement, demandez-le via le moyen de paiement initial ou, si l’option est proposée, choisissez expressément de reverser le montant éligible sur votre solde Mythoria. [Contacter l’assistance]({contact})."
+        },
+        "de-DE": {
+          "prior": "8833557dd04efdb97c1f9d77ea9da052cc00996a328ea2079a629649e469d987",
+          "title": "Was kann ich tun, wenn eine bezahlte Erstellung fehlschlägt?",
+          "contentMdx": "Öffne den ursprünglichen Kauf im [Zahlungsverlauf]({history}), um es nach Möglichkeit ohne Aufpreis erneut zu versuchen. Wenn du eine Erstattung möchtest, beantrage sie über das ursprüngliche Zahlungsmittel oder wähle, falls angeboten, ausdrücklich die Rückzahlung des berechtigten Betrags auf dein Mythoria-Guthaben. [Support kontaktieren]({contact})."
+        }
+      },
+      "multiple-copies-discount": {
+        "en-US": {
+          "prior": "0d213c89bfa5f3cc8987af10661d052a43ca36b2dae469e6c712d36f837df43d",
+          "title": "How much do additional copies of the same book cost?",
+          "contentMdx": "In one order, A5 paperback costs {softcover} for the first copy and {softcover_extra} per extra copy. A5 hardcover costs {hardcover}, then {hardcover_extra} per extra copy. The Premium Square hardcover costs {square}, then {square_extra} per extra copy. A5 adds {chapter} per chapter after the fourth, per copy. Standard shipping is included where available."
+        },
+        "pt-PT": {
+          "prior": "5ebe0a41b4e07e47441bac2647a79013df8a8c2ab842f0e20cf0d3ee757277da",
+          "title": "Quanto custam os exemplares adicionais do mesmo livro?",
+          "contentMdx": "Na mesma encomenda, o primeiro A5 de capa mole custa {softcover} e cada exemplar adicional {softcover_extra}. O A5 de capa dura custa {hardcover} e cada exemplar adicional {hardcover_extra}. A capa dura quadrada premium custa {square} e cada exemplar adicional {square_extra}. No formato A5, cada capítulo a partir do quinto acresce {chapter} por exemplar. A entrega normal está incluída quando disponível."
+        },
+        "es-ES": {
+          "prior": "71be666336e9853fa42311265765340c170387a9e13b3a00d098a929882c89ef",
+          "title": "¿Cuánto cuestan los ejemplares adicionales del mismo libro?",
+          "contentMdx": "En un mismo pedido, el primer A5 de tapa blanda cuesta {softcover} y cada ejemplar adicional {softcover_extra}. El A5 de tapa dura cuesta {hardcover} y cada ejemplar adicional {hardcover_extra}. La tapa dura cuadrada prémium cuesta {square} y cada ejemplar adicional {square_extra}. En A5, cada capítulo a partir del quinto añade {chapter} por ejemplar. El envío estándar está incluido cuando esté disponible."
+        },
+        "fr-FR": {
+          "prior": "509e8a1bcf8576a1da0e247e4b48cae7c94ea0782d6ed1cdfdd546489e51bd4e",
+          "title": "Combien coûtent les exemplaires supplémentaires du même livre ?",
+          "contentMdx": "Sur une même commande, le premier A5 broché coûte {softcover}, puis {softcover_extra} par exemplaire supplémentaire. L’A5 relié coûte {hardcover}, puis {hardcover_extra} par exemplaire supplémentaire. Le carré premium relié coûte {square}, puis {square_extra} par exemplaire supplémentaire. Pour l’A5, chaque chapitre après le quatrième ajoute {chapter} par exemplaire. La livraison standard est incluse lorsqu’elle est disponible."
+        },
+        "de-DE": {
+          "prior": "12d28834d5c39aa2c75047b7d7c832489a928f9f18bf3349333022ae17de41ce",
+          "title": "Was kosten weitere Exemplare desselben Buchs?",
+          "contentMdx": "In derselben Bestellung kostet das erste A5-Taschenbuch {softcover}, jedes weitere {softcover_extra}. Ein A5-Hardcover kostet {hardcover}, jedes weitere {hardcover_extra}. Beim quadratischen Premium-Hardcover kostet das erste Exemplar {square}, jedes weitere {square_extra}. Beim A5-Format kommen ab dem fünften Kapitel {chapter} pro Kapitel und Exemplar hinzu. Der Standardversand ist enthalten, sofern verfügbar."
+        }
+      },
+      "printed-book-includes-digital": {
+        "en-US": {
+          "prior": "881a37058fdec3d90e1bb753e181978f1c912cd8838f456429c6269e38fdf67a",
+          "title": "Are creating the eBook and ordering a printed copy separate?",
+          "contentMdx": "Yes. An illustrated standard eBook costs {ebook} after the first free one. Premium costs {premium}. A printed copy is a separate purchase. If you already have the eBook, you can order a copy of that book. [Compare formats and prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "95f4deb1373974ebfe3ec12d7bd7fb8537f04e22b218776763c4e3270fdcdb65",
+          "title": "A criação do eBook e a encomenda de um exemplar impresso são compras separadas?",
+          "contentMdx": "Sim. Depois do primeiro gratuito, cada eBook ilustrado standard custa {ebook}. A edição premium custa {premium}. Um exemplar impresso é uma compra separada. Se já tem o eBook, pode encomendar um exemplar desse livro. [Comparar formatos e preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "57d1891195e51add3618416ac078a1bcec4667d0240a8f0204de4e047c79aea4",
+          "title": "¿Crear un eBook y pedir un ejemplar impreso son compras separadas?",
+          "contentMdx": "Sí. Después del primer eBook ilustrado estándar gratuito, cada uno cuesta {ebook}. La edición prémium cuesta {premium}. El ejemplar impreso se compra por separado. Si ya tienes el eBook, puedes pedir una copia de ese libro. [Comparar formatos y precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "bf82c1725635018744f6ceb0da66b36a697d9d28bfe954fedc0846c74198156e",
+          "title": "La création de l’eBook et la commande d’un exemplaire imprimé sont-elles séparées ?",
+          "contentMdx": "Oui. Après le premier eBook illustré standard offert, chaque eBook standard coûte {ebook}. L’édition premium coûte {premium}. Un exemplaire imprimé s’achète séparément. Si vous avez déjà l’eBook, vous pouvez commander un exemplaire de ce livre. [Comparer les formats et les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "015d92a1e1ec82b8f4ab9fde6d5a28f57f3691a601ade1a1b58d8f3e1f32a0db",
+          "title": "Sind das Erstellen des E-Books und die Bestellung eines gedruckten Exemplars getrennte Käufe?",
+          "contentMdx": "Ja. Nach dem ersten kostenlosen illustrierten Standard-E-Book kostet jedes weitere {ebook}. Die Premiumausgabe kostet {premium}. Ein gedrucktes Exemplar wird separat gekauft. Wenn du das E-Book schon hast, kannst du ein Exemplar davon bestellen. [Formate und Preise vergleichen]({pricing})."
+        }
+      },
+      "printed-book-price-includes-shipping": {
+        "en-US": {
+          "prior": "a3794ec89df65dff7ad04f8481ab17d5d557fa785610af922700402ac4a1cd56",
+          "title": "How much is a printed book with shipping?",
+          "contentMdx": "With up to four chapters and standard shipping, an A5 paperback starts at {softcover} and an A5 hardcover starts at {hardcover}. Premium Square hardcover starts at {square}. Standard shipping is included where available. Faster Ground shipping adds {ground} per eligible order. Review the total for your book and address before confirming. [View prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "6a3c09adf22310f62e4e6e9ac65874fcf2117703c6d6d7eea66e96942038b4a9",
+          "title": "Quanto custa um livro impresso com entrega?",
+          "contentMdx": "Com até quatro capítulos e entrega normal, um A5 de capa mole custa a partir de {softcover} e um A5 de capa dura a partir de {hardcover}. A capa dura quadrada premium custa a partir de {square}. A entrega normal está incluída quando disponível. A opção mais rápida Ground acresce {ground} por encomenda elegível. Veja o total para o seu livro e morada antes de confirmar. [Consultar preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "1a7bb788167c7fdb0f5ade84005bf3039f86b6da44783060999395e08d491876",
+          "title": "¿Cuánto cuesta un libro impreso con envío?",
+          "contentMdx": "Con hasta cuatro capítulos y envío estándar, un A5 de tapa blanda cuesta desde {softcover} y uno de tapa dura desde {hardcover}. La tapa dura cuadrada prémium está disponible desde {square}. El envío estándar está incluido cuando esté disponible. El envío Ground más rápido añade {ground} por pedido elegible. Revisa el total para tu libro y dirección antes de confirmar. [Ver precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "6ec5ab7a323e3aa9d45ce171b5d70207f3c8b2cafd032188defa0eed59743c2f",
+          "title": "Combien coûte un livre imprimé avec la livraison ?",
+          "contentMdx": "Jusqu’à quatre chapitres, livraison standard incluse, l’A5 broché commence à {softcover} et l’A5 relié à {hardcover}. Le carré premium relié commence à {square}. La livraison standard est incluse lorsqu’elle est disponible. La livraison accélérée Ground coûte {ground} de plus par commande éligible. Vérifiez le total pour votre livre et votre adresse avant de confirmer. [Voir les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "106c17297cc342dd63547b7253ebbf0629789b424b640da86c618da81a0174a7",
+          "title": "Was kostet ein gedrucktes Buch mit Versand?",
+          "contentMdx": "Mit bis zu vier Kapiteln und Standardversand kostet ein A5-Taschenbuch ab {softcover}, ein A5-Hardcover ab {hardcover}. Das quadratische Premium-Hardcover gibt es ab {square}. Der Standardversand ist enthalten, sofern verfügbar. Der schnellere Ground-Versand kostet bei berechtigten Bestellungen einmalig {ground} zusätzlich. Prüfe vor dem Bestätigen den Gesamtpreis für dein Buch und deine Adresse. [Preise ansehen]({pricing})."
+        }
+      },
+      "shipping-outside-eu": {
+        "en-US": {
+          "prior": "ec7c24c73f611d8d4af40c68184545d5ffd12ccb88783cf236b4fa7c9f1e2ca9",
+          "title": "Can Mythoria ship my book outside the EU?",
+          "contentMdx": "Check whether your destination is available when you enter the shipping address. If you prefer to use a local printer, you can purchase print-ready PDF files for {pdf}. The printer charges you separately."
+        },
+        "pt-PT": {
+          "prior": "14bd9e081ab1d0dcf8d71a346782b1c0cfc89a0384b434151bc9f96b1192d3f8",
+          "title": "A Mythoria envia livros para fora da UE?",
+          "contentMdx": "Ao indicar a morada de entrega, verifique se o destino está disponível. Se preferir recorrer a uma gráfica local, pode comprar os ficheiros PDF para impressão por {pdf}. A gráfica cobra a impressão à parte."
+        },
+        "es-ES": {
+          "prior": "b9fe3d77be50a5a50e7c1d37138019ee2f9698e019a93cbc7fd356621d55e499",
+          "title": "¿Mythoria envía libros fuera de la UE?",
+          "contentMdx": "Comprueba si el destino está disponible al introducir la dirección de entrega. Si prefieres usar una imprenta local, puedes comprar los archivos PDF listos para imprimir por {pdf}. La imprenta te cobrará la impresión aparte."
+        },
+        "fr-FR": {
+          "prior": "aa3cf6a571286ffd9a4d1b2d59ce0edea31a3b4853385c605c89dcd7f1687c68",
+          "title": "Mythoria livre-t-il des livres hors de l’UE ?",
+          "contentMdx": "Vérifiez si votre destination est desservie en saisissant l’adresse de livraison. Si vous préférez passer par un imprimeur local, vous pouvez acheter les fichiers PDF prêts à imprimer pour {pdf}. L’imprimeur vous facture séparément."
+        },
+        "de-DE": {
+          "prior": "95920ecd60385f1e7f9f624d0ff743b750e6716436990c85806660b91c684f42",
+          "title": "Versendet Mythoria Bücher außerhalb der EU?",
+          "contentMdx": "Gib beim Bestellen die Lieferadresse ein, um die Verfügbarkeit für dein Ziel zu prüfen. Für eine Druckerei vor Ort kannst du druckfertige PDF-Dateien für {pdf} kaufen. Die Druckerei berechnet den Druck separat."
+        }
+      },
+      "shipping-payment-method": {
+        "en-US": {
+          "prior": "d63d10f7bdcb05f268fc49a779d86a56e8a0e12326d89b471bbfab48a6aaa3e6",
+          "title": "How do I pay for faster delivery?",
+          "contentMdx": "If your address is eligible, choose faster Ground shipping at checkout. Its one-time surcharge of {ground} is included in the order total. Any available Mythoria balance is applied automatically, and you pay the remaining amount using a payment method shown at checkout."
+        },
+        "pt-PT": {
+          "prior": "0a9ea0ca8c70d0e02899ef35fe4d3d22db9467a0ed08f4f8c17d489a47f985f5",
+          "title": "Como pago a entrega mais rápida?",
+          "contentMdx": "Se a sua morada for elegível, escolha a entrega mais rápida Ground ao encomendar. O suplemento único de {ground} é incluído no total. O saldo Mythoria disponível é aplicado automaticamente e pode pagar o restante com um dos meios apresentados."
+        },
+        "es-ES": {
+          "prior": "53e048801cd9e48e43ae5dd4425f1d61f23136418e5a01249e285f16c57abafe",
+          "title": "¿Cómo pago el envío más rápido?",
+          "contentMdx": "Si tu dirección es elegible, elige el envío Ground más rápido al hacer el pedido. El suplemento único de {ground} se incluye en el total. El saldo disponible se aplica automáticamente y puedes pagar el importe restante con uno de los medios de pago que se muestran."
+        },
+        "fr-FR": {
+          "prior": "fa9f818d3872eb2f7b79674e549f58c56733f589692269876dde4aa0828daa4f",
+          "title": "Comment payer la livraison accélérée ?",
+          "contentMdx": "Si votre adresse est éligible, choisissez la livraison accélérée Ground au moment de commander. Le supplément unique de {ground} figure dans le total. Le solde Mythoria disponible est utilisé automatiquement. Vous pouvez régler le reste avec l’un des moyens de paiement proposés."
+        },
+        "de-DE": {
+          "prior": "e6f0d2c830853fc7d38a99674d99763a3b6bde32bef144f8443482aed41c1ea6",
+          "title": "Wie bezahle ich den schnelleren Versand?",
+          "contentMdx": "Wenn der schnellere Ground-Versand für deine Adresse verfügbar ist, wähle ihn beim Bestellen aus. Der einmalige Aufpreis von {ground} ist im Gesamtpreis enthalten. Verfügbares Mythoria-Guthaben wird automatisch verrechnet. Den Rest bezahlst du mit einer der angebotenen Zahlungsmethoden."
+        }
+      }
+    },
+    "getting-started-and-accounts": {
+      "create-account-is-it-free-to-start": {
+        "en-US": {
+          "prior": "19a81bec9ee1ada0d980320ab5d7511dda572789899ed022f09b4cb1c097c4b7",
+          "title": "How do I create an account and is it free to start?",
+          "contentMdx": "[Sign up]({signup}) with your email or a supported social account. Your first illustrated standard eBook is free. Once it’s ready, you can read it online and share it."
+        },
+        "pt-PT": {
+          "prior": "edec336666c2d085c42d5065bae842ccb91228962268a00b9ac044c096c18862",
+          "title": "Como crio uma conta e é grátis começar?",
+          "contentMdx": "[Registe-se]({signup}) com o seu e-mail ou uma conta social disponível. O primeiro eBook ilustrado standard é grátis. Quando estiver pronto, pode lê-lo online e partilhá-lo."
+        },
+        "es-ES": {
+          "prior": "5e0dd7b8ffc486e1953fe7db4b52f0514b1cb9de25ae1062e35434f0209c3e70",
+          "title": "¿Cómo creo una cuenta? ¿Empezar es gratis?",
+          "contentMdx": "[Regístrate]({signup}) con tu correo electrónico o una cuenta social disponible. Tu primer eBook ilustrado estándar es gratis. Cuando esté listo, podrás leerlo en línea y compartirlo."
+        },
+        "fr-FR": {
+          "prior": "8896c602652f8fb512a75647ef81ff7deb4e2d13ed0f89225eb07501c589b349",
+          "title": "Comment créer un compte ? Puis-je commencer gratuitement ?",
+          "contentMdx": "[Inscrivez-vous]({signup}) avec votre adresse e-mail ou un compte social compatible. Votre premier eBook illustré standard est offert. Une fois prêt, vous pouvez le lire en ligne et le partager."
+        },
+        "de-DE": {
+          "prior": "08323c7aa39eb6ed1be54f1180dc153932c4f875153cd60b56cdadbbd144c16a",
+          "title": "Wie erstelle ich ein Konto? Ist der Einstieg kostenlos?",
+          "contentMdx": "[Registriere dich]({signup}) mit deiner E-Mail-Adresse oder einem verfügbaren Social-Login. Dein erstes illustriertes Standard-E-Book ist kostenlos. Sobald es fertig ist, kannst du es online lesen und teilen."
+        }
+      },
+      "need-credit-card-for-free-book": {
+        "en-US": {
+          "prior": "4ea765f96c4dfeeaa0ee1f1f6dd9ff155c8178da80528046034eedeaf7770eca",
+          "title": "Do I need a credit card to create my free book?",
+          "contentMdx": "You can sign up and create the first illustrated standard eBook without providing payment details."
+        },
+        "pt-PT": {
+          "prior": "53d974c833a2808e12e33ebaad22c300193b3c57bdd84fa9d30cf0c7b430ba32",
+          "title": "Preciso de um cartão de crédito para criar o meu livro gratuito?",
+          "contentMdx": "Pode registar-se e criar o primeiro eBook ilustrado standard sem indicar dados de pagamento."
+        },
+        "es-ES": {
+          "prior": "dfa2851a4d4157179e0e4b0da5a1d78734d26553ba8541a106844c63a56efc2f",
+          "title": "¿Necesito una tarjeta de crédito para crear mi libro gratis?",
+          "contentMdx": "Puedes registrarte y crear tu primer eBook ilustrado estándar sin introducir datos de pago."
+        },
+        "fr-FR": {
+          "prior": "aa51d980fd413f4db577af890ccde10f592f7af48cad9ab1aa2f04864555d61c",
+          "title": "Faut-il une carte de crédit pour créer mon livre gratuit ?",
+          "contentMdx": "Vous pouvez vous inscrire et créer votre premier eBook illustré standard sans renseigner de moyen de paiement."
+        },
+        "de-DE": {
+          "prior": "54abb709ca7e57ac9bf4bbd24e41414235e24f0b7dd315dc57bc4604d546a6a2",
+          "title": "Brauche ich eine Kreditkarte für mein kostenloses Buch?",
+          "contentMdx": "Du kannst dich registrieren und das erste illustrierte Standard-E-Book erstellen, ohne Zahlungsdaten anzugeben."
+        }
+      },
+      "quick-start-five-minutes": {
+        "pt-PT": {
+          "prior": "c8154ab011513e023c3faf700ea5d0a97b55389b582453bbe17328ee1994bf49",
+          "title": "Como posso criar a minha primeira história?",
+          "contentMdx": "1. **Registe-se.** É gratuito e pode criar o primeiro eBook ilustrado standard sem cartão de crédito.\n2. **Descreva a ideia.** Escreva, dite ou comece com um texto que já tenha. Pode bastar uma frase.\n3. **Reveja e ajuste.** A Mythoria propõe a estrutura, as personagens e o estilo. Altere o que quiser.\n4. **Gere o livro.** Quando estiver pronto, pode lê-lo online e partilhá-lo."
+        }
+      },
+      "welcome-email-delay": {
+        "pt-PT": {
+          "prior": "eee361b1d87de9a30dc832b2f4256a68a84082c8cf3a2cb1d7ccfcfc4c72380d",
+          "title": "Onde posso começar a escrever depois de me registar?",
+          "contentMdx": "Se já consegue entrar, abra [Criar uma história]({create}) para começar o seu primeiro eBook ilustrado standard gratuito. Pode começar assim que a conta estiver ativa, mesmo que o e-mail de boas-vindas ainda não tenha chegado."
+        }
+      },
+      "welcome-email-delay-notice": {
+        "pt-PT": {
+          "prior": "a32f72a31e27e3c234b9a72a8ed69334c1f0b957c40aca650cadfc4e9dec3b45",
+          "title": "Como volto a pedir o código de verificação do registo?",
+          "contentMdx": "Se não recebeu o código de verificação, confirme o endereço de e-mail e verifique a pasta de spam. Depois, use a opção de reenvio no ecrã do código. Se continuar sem conseguir entrar, [contacte o apoio]({contact})."
+        },
+        "en-US": {
+          "prior": "623173494284cb40f8b3d367ea2b340f622b02e50aa2daaef423f99ba87e6175",
+          "title": "How do I request another sign-up verification code?",
+          "contentMdx": "If your verification code hasn’t arrived, check your email address and spam folder. Use the resend option on the verification screen. If you still can’t sign in, [contact support]({contact})."
+        }
+      },
+      "welcome-email-not-received": {
+        "pt-PT": {
+          "prior": "609fa17e8be8f86d636a50ba16b8c23ae7d59ba154d8c164e3fb04f5ae8dce80",
+          "title": "Onde encontro o e-mail de boas-vindas?",
+          "contentMdx": "Verifique as pastas de spam e Promoções. Se já consegue iniciar sessão, pode começar a criar mesmo sem esse e-mail. Se esperava outra mensagem ou ainda precisa de ajuda, [contacte o apoio]({contact})."
+        },
+        "en-US": {
+          "prior": "a5ae136a191156cd763fcd8127cf01271903d9c9b30e70936cb64edcf4ab2aec",
+          "title": "Where can I find the welcome email?",
+          "contentMdx": "Check your spam and Promotions folders. If you can sign in, you can start creating even if the welcome email hasn’t arrived. If you expected a different message or still need help, [contact support]({contact})."
+        }
+      }
+    },
+    "reading-sharing-and-public-stories": {
+      "allow-others-to-edit-story": {
+        "en-US": {
+          "prior": "713a497a7e997bdd4efbd63d67554f537498f74ea56df8c62a52ac2778fb7467",
+          "title": "Can I give someone else permission to edit my story?",
+          "contentMdx": "Yes. When sharing your story, enable edit access to create a link that lets the recipient make changes. Share edit access only with people you trust: they can change or delete text and images. If they use AI editing tools, the successful edits count against the editor’s own account allowance."
+        },
+        "pt-PT": {
+          "prior": "18b359be613311134230f49ca8f3d5940c24e209c9af5e7111f1160cc47a421e",
+          "title": "Posso dar a outra pessoa permissão para editar a minha história?",
+          "contentMdx": "Sim. Ao partilhar a história, ative a permissão de edição para criar uma ligação que permite ao destinatário fazer alterações. Partilhe a permissão apenas com pessoas de confiança: podem alterar ou apagar texto e imagens. Se usarem as ferramentas de IA, as edições concluídas contam para o limite da conta de quem edita."
+        },
+        "es-ES": {
+          "prior": "6611370c19758b623b0a1dd1da24a78462313d115d1f1d7a8764bbe5bef38cbe",
+          "title": "¿Puedo dar permiso a otra persona para editar mi historia?",
+          "contentMdx": "Sí. Al compartir la historia, activa el permiso de edición para crear un enlace que permite al destinatario hacer cambios. Compártelo solo con personas de confianza: pueden modificar o borrar texto e imágenes. Si usan herramientas de IA, las ediciones realizadas correctamente se descuentan de la cuenta de quien las hace."
+        },
+        "fr-FR": {
+          "prior": "7987cfdbc920e3ad8a1b2d54337654f04c204e956e3ad76241efde90c9dadaf3",
+          "title": "Puis-je autoriser quelqu’un à modifier mon histoire ?",
+          "contentMdx": "Oui. Au moment du partage, activez l’autorisation de modification pour créer un lien qui permet au destinataire de faire des changements. Réservez ce lien aux personnes de confiance, car elles peuvent modifier ou supprimer du texte et des images. Si elles utilisent les outils d’IA, seules les modifications réussies sont décomptées de leur propre compte."
+        },
+        "de-DE": {
+          "prior": "dbcbc59ad6a59dde0067ee0e7c30b7346f5f735dd32ba22d88b850953630d307",
+          "title": "Kann ich anderen erlauben, meine Geschichte zu bearbeiten?",
+          "contentMdx": "Ja. Erlaube beim Teilen die Bearbeitung, damit die Person mit dem Link Änderungen vornehmen kann. Teile den Link nur mit Personen, denen du vertraust: Sie können Text und Bilder ändern oder löschen. Wenn sie KI-Werkzeuge nutzen, zählen erfolgreiche Bearbeitungen zum Kontingent ihres eigenen Kontos."
+        }
+      },
+      "read-stories-offline-pdf": {
+        "en-US": {
+          "prior": "e6b0dc2b1cb54f44613fb1ebe46f0b6015ca831a5d56e94d3e177d28aa7e1fcc",
+          "title": "Can I read my book offline or print it myself?",
+          "contentMdx": "Online reading and sharing are included with the eBook. For {pdf}, you can get the print-ready PDF files to read offline or take to a print shop. The print shop charges separately. [View prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "996a0d36452ff25e5b87dfbe2d6eecc8c203dc9e39dad2070ed8a2bd3c741f23",
+          "title": "Posso ler o livro sem internet ou imprimi-lo por minha conta?",
+          "contentMdx": "O eBook inclui leitura online e partilha. Por {pdf}, pode obter os ficheiros PDF para ler sem internet ou levar a uma gráfica. A gráfica cobra a impressão à parte. [Consultar preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "2f5574e2e6d0c4b4a7026bd3038507e9b46b2989a73e8bff0f4bf231868465b6",
+          "title": "¿Puedo leer mi libro sin internet o imprimirlo por mi cuenta?",
+          "contentMdx": "El eBook incluye la lectura en línea y la opción de compartirlo. Por {pdf}, puedes obtener los archivos PDF listos para leer sin conexión o llevar a una imprenta. La imprenta cobra la impresión aparte. [Ver precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "3443189614bc447143758c05e82e46a86497579ff9aedaf0d46c195a4b109a20",
+          "title": "Puis-je lire mon livre hors ligne ou l’imprimer moi-même ?",
+          "contentMdx": "L’eBook comprend la lecture en ligne et le partage. Pour {pdf}, vous pouvez obtenir les fichiers PDF prêts à imprimer, à lire hors ligne ou à confier à un imprimeur. L’impression est facturée séparément par l’imprimeur. [Voir les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "bf4891782121873c4fa11158bfd65ddc7ea9f05cf06ae0672db2c07ca14f8736",
+          "title": "Kann ich mein Buch offline lesen oder selbst drucken?",
+          "contentMdx": "Online lesen und teilen ist beim E-Book inbegriffen. Für {pdf} erhältst du druckfertige PDF-Dateien zum Offline-Lesen oder für eine Druckerei. Die Druckerei berechnet den Druck separat. [Preise ansehen]({pricing})."
+        }
+      }
+    },
+    "technical-issues-billing-and-support": {
+      "ai-error-or-glitchy-image-credits": {
+        "en-US": {
+          "prior": "3e2e2dc2dd447af16f57080c236dd0b335655760cdd567c3649af7fe716d2527",
+          "title": "What happens if an AI edit fails or produces a broken image?",
+          "contentMdx": "Only successful AI edits count against your allowance. If the editor reports an error, you can try again once it has stopped. If a blank or corrupt result was recorded as complete, send [support]({contact}) the story ID and a description so we can investigate."
+        },
+        "pt-PT": {
+          "prior": "bb95ab772c499e0db5a5fa1a36303d454378d5caaf543bfeb2eb9e82d2eb7cfc",
+          "title": "O que acontece se uma edição com IA falhar ou gerar uma imagem com defeito?",
+          "contentMdx": "Só as edições com IA concluídas com sucesso contam para o seu limite. Se o editor mostrar um erro, pode voltar a tentar quando a operação terminar. Se uma imagem vazia ou danificada aparecer como concluída, envie ao [apoio]({contact}) o identificador da história e uma descrição para analisarmos."
+        },
+        "es-ES": {
+          "prior": "26fe60adff9d4c4a53907b18654c7caf6b31a803fc2f5b54676e4accfa815c7a",
+          "title": "¿Qué pasa si falla una edición con IA o la imagen sale dañada?",
+          "contentMdx": "Solo cuentan las ediciones con IA completadas correctamente. Si el editor muestra un error, puedes volver a intentarlo cuando se detenga. Si una imagen en blanco o dañada aparece como completada, envía a [soporte]({contact}) el ID de la historia y una descripción para que podamos revisarla."
+        },
+        "fr-FR": {
+          "prior": "5bb6085641246c335708421ec51dbbc618a2448a05cf012b8332f310c3c0a9f4",
+          "title": "Que se passe-t-il si une modification par IA échoue ou produit une image défectueuse ?",
+          "contentMdx": "Seules les modifications par IA réussies sont décomptées. Si l’éditeur signale une erreur, vous pouvez réessayer après l’arrêt de l’opération. Si un résultat vide ou endommagé apparaît comme terminé, envoyez l’identifiant de l’histoire et une description à l’[assistance]({contact})."
+        },
+        "de-DE": {
+          "prior": "d19e07ee68c311dcce33b9e77f7857c7839d3ae48c6d0690369de465105211bf",
+          "title": "Was passiert bei einem KI-Fehler oder einem defekten Bild?",
+          "contentMdx": "Nur erfolgreiche KI-Bearbeitungen zählen zu deinem Kontingent. Zeigt der Editor einen Fehler, kannst du es nach Ende des Vorgangs erneut versuchen. Wenn ein leeres oder beschädigtes Ergebnis als fertig angezeigt wird, sende die Story-ID und eine Beschreibung an den [Support]({contact})."
+        }
+      },
+      "billing-and-credit-packs": {
+        "en-US": {
+          "prior": "3061250e719ef65f5da12f2d33b886bd792ccfe14820571d6310bf45a76588b5",
+          "title": "How is my euro balance used at checkout?",
+          "contentMdx": "Your available balance is applied automatically. If it covers the purchase, there is nothing to pay externally. When a payment is needed, checkout shows the amount due and the balance that stays on your account. The minimum external payment is {minimum}. [View prices]({pricing})."
+        },
+        "pt-PT": {
+          "prior": "dadbeb7c9df144acc4c4772a81f52e50688d980b75d95471d5eb1cc911e7202b",
+          "title": "Como é usado o meu saldo em euros numa compra?",
+          "contentMdx": "O saldo disponível é aplicado automaticamente. Se cobrir a compra, não tem de fazer um pagamento externo. Se ficar um valor a pagar, mostramos o montante e o saldo que lhe fica. O pagamento externo mínimo é de {minimum}. [Consultar preços]({pricing})."
+        },
+        "es-ES": {
+          "prior": "3389cf083be3ee6d59b8477dc3fa1be90bc571ff40f6d1532c3c5beea13c10b5",
+          "title": "¿Cómo se aplica mi saldo en euros al pagar?",
+          "contentMdx": "El saldo disponible se aplica automáticamente. Si cubre la compra, no hay que realizar ningún pago externo. Si queda algo por pagar, verás el importe y el saldo que conservas. El pago externo mínimo es de {minimum}. [Ver precios]({pricing})."
+        },
+        "fr-FR": {
+          "prior": "ae63eb86873204f330a9e1523c1970e784719a1659a528e4d843512cc4568555",
+          "title": "Comment mon solde en euros est-il utilisé au paiement ?",
+          "contentMdx": "Votre solde disponible est utilisé automatiquement. S’il couvre l’achat, aucun paiement externe n’est nécessaire. S’il reste un montant à régler, vous voyez la somme à payer et le solde restant. Le paiement externe minimum est de {minimum}. [Voir les tarifs]({pricing})."
+        },
+        "de-DE": {
+          "prior": "63cfd1fba0d8226e45fa885f41ce562d5f60780e16193fbc34a74cf21c6bdb12",
+          "title": "Wie wird mein Euro-Guthaben beim Bezahlen eingesetzt?",
+          "contentMdx": "Dein verfügbares Guthaben wird automatisch verrechnet. Deckt es den Kauf vollständig, ist keine externe Zahlung nötig. Bleibt ein Zahlbetrag, siehst du ihn zusammen mit deinem verbleibenden Guthaben. Der externe Mindestzahlbetrag ist {minimum}. [Preise ansehen]({pricing})."
+        }
+      },
+      "extra-costs-for-edits-and-images": {
+        "en-US": {
+          "prior": "e1fb61ceaf0e564b22d8d97e3c2b72732fa31fcd04fac07e4df6fecd60d79829",
+          "title": "How much do additional AI text or image edits cost?",
+          "contentMdx": "Every account starts with one AI image edit and five AI text edits. After that, a five-image pack costs {image_pack} and a twenty-text-edit pack costs {text_pack}. Purchased edits can be used across your books and only successful edits count. A full translation uses one text edit per successfully translated chapter."
+        },
+        "pt-PT": {
+          "prior": "91848c8f3909326fe9d3450a435488b4e374184b5a58be3c844c9e7661adc4a0",
+          "title": "Quanto custam as edições adicionais de texto ou imagem com IA?",
+          "contentMdx": "Cada conta começa com uma edição de imagem e cinco edições de texto com IA. Depois, um conjunto de cinco edições de imagem custa {image_pack} e um conjunto de vinte edições de texto custa {text_pack}. Pode usar as edições adquiridas nos seus livros. Só contam as edições concluídas com sucesso. Uma tradução completa usa uma edição de texto por capítulo traduzido com sucesso."
+        },
+        "es-ES": {
+          "prior": "a6644ba79afe57e4c6c3bdf7be2c373fd264c854c48d71c5290c11fb3b28cd4f",
+          "title": "¿Cuánto cuestan las ediciones adicionales de texto o imagen con IA?",
+          "contentMdx": "Cada cuenta empieza con una edición de imagen y cinco de texto con IA. Después, un paquete de cinco ediciones de imagen cuesta {image_pack} y uno de veinte ediciones de texto cuesta {text_pack}. Puedes usar las ediciones compradas en tus libros. Solo cuentan las ediciones completadas correctamente. Una traducción completa usa una edición de texto por capítulo traducido correctamente."
+        },
+        "fr-FR": {
+          "prior": "2d1955448215afcd01f66070dccdbfd3d9853f3b3947d953cc61ea2df39fc289",
+          "title": "Combien coûtent les modifications supplémentaires de texte ou d’image par IA ?",
+          "contentMdx": "Chaque compte reçoit une retouche d’image et cinq modifications de texte par IA. Ensuite, le lot de cinq retouches d’image coûte {image_pack} et le lot de vingt modifications de texte coûte {text_pack}. Vous pouvez utiliser ces modifications sur vos livres. Seules celles qui aboutissent sont décomptées. Une traduction complète utilise une modification de texte par chapitre traduit avec succès."
+        },
+        "de-DE": {
+          "prior": "0e71696abf9d1f0503b9390c5634b52dfa27f9765d1401a21fe03b1e18a33f6d",
+          "title": "Was kosten zusätzliche KI-Text- oder Bildbearbeitungen?",
+          "contentMdx": "Jedes Konto erhält zuerst eine KI-Bildbearbeitung und fünf KI-Textbearbeitungen. Danach kosten fünf Bildbearbeitungen {image_pack} und zwanzig Textbearbeitungen {text_pack}. Gekaufte Bearbeitungen sind für deine verschiedenen Bücher einsetzbar. Nur erfolgreiche Bearbeitungen zählen. Bei einer vollständigen Übersetzung zählt jedes erfolgreich übersetzte Kapitel als eine Textbearbeitung."
+        }
+      },
+      "redeem-voucher-or-promo-code": {
+        "en-US": {
+          "prior": "d3d24dba89aba4ae20cc24ae06210c92447de302ec8ef0c68ac6d4457e1c93ab",
+          "title": "Where can I redeem a promotional code?",
+          "contentMdx": "Enter the code in the promotions area of [your profile]({profile}). If the offer adds balance, it appears in your account once the code is accepted. Check the code’s expiry and conditions. [Contact support]({contact}) if an eligible code is rejected."
+        },
+        "pt-PT": {
+          "prior": "92df71e7180a3a77772cc4119d8ce12572943d599ced4002161c2bbaa791a4f5",
+          "title": "Onde posso resgatar um código promocional?",
+          "contentMdx": "Introduza o código na área de promoções do [seu perfil]({profile}). Se a oferta adicionar saldo, o valor aparece na conta assim que o código for aceite. Verifique a validade e as condições. Se um código elegível for recusado, [contacte o apoio]({contact})."
+        },
+        "es-ES": {
+          "prior": "353ef4bb3f57ce64eb10cb0c114fa23b445e3a6cbe8004fedbb1697fbdacc706",
+          "title": "¿Dónde puedo canjear un código promocional?",
+          "contentMdx": "Introduce el código en la sección de promociones de [tu perfil]({profile}). Si la oferta añade saldo, verás el importe en tu cuenta cuando se acepte el código. Comprueba su caducidad y condiciones. Si se rechaza un código elegible, [contacta con soporte]({contact})."
+        },
+        "fr-FR": {
+          "prior": "27fa5b35903c724876065abad9ba6c1e1d8a1e3d6c4cfc0bea8c43aa94d99081",
+          "title": "Où saisir un code promotionnel ?",
+          "contentMdx": "Saisissez le code dans la rubrique des promotions de [votre profil]({profile}). Si l’offre ajoute du solde, le montant apparaît sur votre compte dès que le code est accepté. Vérifiez sa validité et ses conditions. Si un code éligible est refusé, [contactez l’assistance]({contact})."
+        },
+        "de-DE": {
+          "prior": "2d947f32b2e6baa1544abcf2077b4f77862ebd8b784e97a8ba84ca3de89d8960",
+          "title": "Wo löse ich einen Aktionscode ein?",
+          "contentMdx": "Gib den Code im Aktionsbereich deines [Profils]({profile}) ein. Wenn der Code Guthaben hinzufügt, erscheint der Betrag nach der Annahme auf deinem Konto. Prüfe Gültigkeit und Bedingungen. Wird ein gültiger Code abgelehnt, [kontaktiere den Support]({contact})."
+        }
+      },
+      "bug-report-rewards": {
+        "en-US": {
+          "prior": "ecf0b6c18b29242a2a9e9ae5c15e7854687268dacc8f638426b8e896e123647a",
+          "title": "How can I report a bug? Are rewards available?",
+          "contentMdx": "Send the [support team]({contact}) a description, steps to reproduce it and a screenshot if helpful. The team may thank you for a confirmed bug or useful suggestion with a discretionary reward. A report alone does not guarantee a reward."
+        },
+        "pt-PT": {
+          "prior": "91dd0288c13486edb8ce277720bb699bd7fab25cc634a7aed5cb4dd17d95a04c",
+          "title": "Como comunico um erro? Há recompensas?",
+          "contentMdx": "Envie ao [apoio]({contact}) uma descrição, os passos para reproduzir o erro e, se for útil, uma captura de ecrã. A equipa pode agradecer um erro confirmado ou uma boa sugestão com uma recompensa, atribuída caso a caso. O relato, por si só, não garante uma recompensa."
+        },
+        "es-ES": {
+          "prior": "42361b688b7a36fa650c29c1974124f0ecc7b2abb4877d1772a2f17cbd9467f1",
+          "title": "¿Cómo aviso de un fallo? ¿Hay recompensas?",
+          "contentMdx": "Envía a [soporte]({contact}) una descripción, los pasos para reproducir el fallo y una captura si resulta útil. El equipo puede agradecer un fallo confirmado o una sugerencia útil con una recompensa discrecional. Informar de un fallo no garantiza una recompensa."
+        },
+        "fr-FR": {
+          "prior": "fb2a8f7b7a9a2e332f1471135bf7de828cc572e63f1012221e96e62fd5b669f4",
+          "title": "Comment signaler un bug ? Y a-t-il des récompenses ?",
+          "contentMdx": "Envoyez à l’[assistance]({contact}) une description, les étapes pour reproduire le problème et une capture d’écran si elle est utile. L’équipe peut vous remercier pour un bug confirmé ou une suggestion utile en vous accordant une récompense à sa discrétion. Un signalement ne garantit pas de récompense."
+        },
+        "de-DE": {
+          "prior": "6d055f51f4ee5850b47508e6aef1b958e73b574955beb3109cf8f632bb113bcb",
+          "title": "Wie melde ich einen Fehler? Gibt es Belohnungen?",
+          "contentMdx": "Schick dem [Support]({contact}) eine Beschreibung, die Schritte zum Nachstellen und, falls hilfreich, einen Screenshot. Das Team kann sich für einen bestätigten Fehler oder eine hilfreiche Anregung mit einer freiwilligen Belohnung bedanken. Eine Meldung allein garantiert keine Belohnung."
+        }
+      },
+      "contact-support": {
+        "en-US": {
+          "prior": "78ee53ac172a3436793b485d95f5a546fd17056b45cc691ee6efddcf50ae002c",
+          "title": "How do I contact Mythoria support?",
+          "contentMdx": "Use the [contact form]({contact}) or email [support@mythoria.pt](mailto:support@mythoria.pt). Please include your account email, the story or order ID if applicable, and a description of what happened. When reporting a payment issue, include the date and amount shown in your payment history."
+        },
+        "pt-PT": {
+          "prior": "5dd97a71346967fb71d8c20f740fac3bc79e32fce17e551ab9851ef373e1d781",
+          "title": "Como contacto o apoio da Mythoria?",
+          "contentMdx": "Use o [formulário de contacto]({contact}) ou escreva para [support@mythoria.pt](mailto:support@mythoria.pt). Indique o e-mail da conta, o identificador da história ou da encomenda, se aplicável, e o que aconteceu. Para questões de pagamento, inclua a data e o valor que constam no histórico."
+        },
+        "es-ES": {
+          "prior": "92be0bb0107e3ab0ed79e49530689ef7691977415c00cf5c35984f06bfcb48fd",
+          "title": "¿Cómo contacto con el equipo de soporte de Mythoria?",
+          "contentMdx": "Usa el [formulario de contacto]({contact}) o escribe a [support@mythoria.pt](mailto:support@mythoria.pt). Incluye el correo de tu cuenta, el ID de la historia o del pedido si procede y una descripción del problema. Si se trata de un pago, indica la fecha y el importe que aparecen en el historial."
+        },
+        "fr-FR": {
+          "prior": "4f049c0ac9d34fceab12a1d865a2b81369bddd3a677c2c27f96ee02ee05371fb",
+          "title": "Comment contacter l’assistance Mythoria ?",
+          "contentMdx": "Utilisez le [formulaire de contact]({contact}) ou écrivez à [support@mythoria.pt](mailto:support@mythoria.pt). Indiquez l’adresse e-mail de votre compte, l’identifiant de l’histoire ou de la commande le cas échéant, et ce qui s’est passé. Pour un problème de paiement, indiquez la date et le montant figurant dans votre historique."
+        },
+        "de-DE": {
+          "prior": "94e8ce8dd76f1ce5a71dba77c8090dea1283879cf0ca701bae27ab4856751fc6",
+          "title": "Wie erreiche ich den Mythoria-Support?",
+          "contentMdx": "Nutze das [Kontaktformular]({contact}) oder schreib an [support@mythoria.pt](mailto:support@mythoria.pt). Gib die E-Mail-Adresse deines Kontos, gegebenenfalls die Story- oder Bestell-ID und eine Beschreibung des Problems an. Bei einer Zahlungsfrage helfen das Datum und der Betrag aus deinem Zahlungsverlauf."
+        }
+      },
+      "printed-book-delivery-times": {
+        "en-US": {
+          "prior": "35e0146d2f3d64eb1f97697581ff4623fbf32431ee684b2266a0a46f10fbf2b2",
+          "title": "How long does it take for my printed book to arrive?",
+          "contentMdx": "We email you a proof before printing. You can review and approve it on the order page. Printing usually takes 3–5 business days and may take longer during busy periods. Transit depends on the destination and delivery option. Faster delivery shortens transit only. Check your order for estimates and tracking when available."
+        },
+        "pt-PT": {
+          "prior": "99826e5b0ab7e1c9faf2d8244ebb1f405830d4a2fe03669cbf5c8f725f01cd49",
+          "title": "Quanto tempo demora a chegar um livro impresso?",
+          "contentMdx": "Enviamos-lhe uma prova por e-mail antes de imprimir. Pode revê-la e aprová-la na página da encomenda. A impressão costuma demorar 3 a 5 dias úteis e pode demorar mais em períodos de maior procura. O transporte depende do destino e da opção de entrega. A entrega mais rápida só reduz o tempo de transporte. Veja as estimativas e, quando disponível, o seguimento na encomenda."
+        },
+        "es-ES": {
+          "prior": "caba06f76abc58fce398c2854885c78ced5aaea6e57458b6238b515804d6ccdd",
+          "title": "¿Cuánto tarda en llegar mi libro impreso?",
+          "contentMdx": "Te enviamos una prueba por correo antes de imprimir. Puedes revisarla y aprobarla en la página del pedido. La impresión suele tardar de 3 a 5 días laborables, y puede demorarse en épocas de alta demanda. El transporte depende del destino y de la opción de envío. La opción más rápida solo acorta el transporte. Consulta las estimaciones y el seguimiento, cuando esté disponible, en tu pedido."
+        },
+        "fr-FR": {
+          "prior": "de1730d11409b64500ec47a3749001c7c2c0b7108c4d5603c02bcdbd4a6d8483",
+          "title": "Combien de temps faut-il pour recevoir mon livre imprimé ?",
+          "contentMdx": "Nous vous envoyons une épreuve par e-mail avant l’impression. Vous pouvez la vérifier et l’approuver sur la page de commande. L’impression prend généralement 3 à 5 jours ouvrés, parfois plus en période chargée. Le transport dépend de la destination et du mode de livraison. La livraison accélérée réduit seulement la durée du transport. Consultez la commande pour connaître les estimations et le suivi disponible."
+        },
+        "de-DE": {
+          "prior": "d7875dcf8b624710d640e31a6c8835e0fa05fe84ee1a5e7c1dae2bddded17629",
+          "title": "Wann kommt mein gedrucktes Buch an?",
+          "contentMdx": "Vor dem Druck bekommst du einen Korrekturabzug per E-Mail. Du kannst ihn auf der Bestellseite prüfen und freigeben. Der Druck dauert in der Regel 3 bis 5 Werktage, bei hoher Nachfrage auch länger. Die Versanddauer hängt von Ziel und Versandart ab. Die schnellere Zustellung verkürzt nur die Transportzeit. Deine Schätzungen und gegebenenfalls die Sendungsverfolgung findest du in der Bestellung."
+        }
+      },
+      "refund-policy-printed-and-digital": {
+        "en-US": {
+          "prior": "6670391c8cb4cd25fb817b43dc9c281d2ff483b951044c919c86fdd1e8fb5822",
+          "title": "What can I do if my printed book or digital purchase has a problem?",
+          "contentMdx": "For a damaged or misprinted book, send [support]({contact}) a photo and the order details so we can arrange the appropriate remedy. To ask to cancel a print order before dispatch, open that order and check its status. For a failed digital purchase, open the original order in [Payment history]({history}) to retry or check refund options. Eligible monetary refunds go to the original payment method unless you expressly choose another option. Your consumer rights still apply."
+        },
+        "pt-PT": {
+          "prior": "466678d2278dd85cf328a47421dc63c3f69b7867f33dfd41e23e46ea70ed9ff2",
+          "title": "O que posso fazer se houver um problema com o livro impresso ou uma compra digital?",
+          "contentMdx": "Se o livro chegou danificado ou com um erro de impressão, envie uma foto e os dados da encomenda ao [apoio]({contact}) para encontrarmos a solução adequada. Para pedir o cancelamento de um livro antes do envio, abra a encomenda e consulte o estado. Se uma compra digital falhou, abra a compra original no [Histórico de pagamentos]({history}) para voltar a tentar ou consultar as opções de reembolso. Os reembolsos monetários elegíveis seguem pelo meio de pagamento original, salvo se escolher expressamente outra opção. Os seus direitos de consumidor mantêm-se."
+        },
+        "es-ES": {
+          "prior": "63fc1b5ddf3c575779b14fb550a1dab5613181b58f9e9a86927f7cddcf37cb6d",
+          "title": "¿Qué puedo hacer si hay un problema con mi libro impreso o una compra digital?",
+          "contentMdx": "Si el libro llega dañado o con un defecto de impresión, envía a [soporte]({contact}) una foto y los datos del pedido para que podamos resolverlo. Para solicitar la cancelación antes del envío, abre el pedido y consulta su estado. Si falla una compra digital, consulta la compra original en el [Historial de pagos]({history}) para volver a intentarlo o comprobar las opciones de reembolso. Los reembolsos en dinero que correspondan se hacen al medio de pago original, salvo que elijas expresamente otra opción. Se mantienen tus derechos como consumidor."
+        },
+        "fr-FR": {
+          "prior": "36fec77bdcb314e0028ea800f3daf6dd345f6b28e99e333a61936aea1feaf6a3",
+          "title": "Que faire en cas de problème avec mon livre imprimé ou un achat numérique ?",
+          "contentMdx": "Si le livre arrive abîmé ou présente un défaut d’impression, envoyez une photo et les détails de la commande à l’[assistance]({contact}), afin que nous puissions trouver la solution adaptée. Pour demander l’annulation avant l’expédition, ouvrez la commande et vérifiez son état. Si un achat numérique échoue, ouvrez l’achat initial dans l’[historique des paiements]({history}) pour réessayer ou consulter les options de remboursement. Les remboursements monétaires éligibles utilisent le moyen de paiement initial, sauf choix exprès d’une autre option. Vos droits de consommateur restent applicables."
+        },
+        "de-DE": {
+          "prior": "01f8a42f682f74b186469ceb0c34bbc0641146ff75d48b898b64bc99c4d24d6c",
+          "title": "Was kann ich bei einem Problem mit einem gedruckten Buch oder digitalen Kauf tun?",
+          "contentMdx": "Ist das Buch beschädigt oder fehlerhaft gedruckt, schicke ein Foto und die Bestelldaten an den [Support]({contact}), damit wir eine passende Lösung finden. Für eine Stornierungsanfrage vor dem Versand öffne die Bestellung und prüfe ihren Status. Bei einem fehlgeschlagenen digitalen Kauf kannst du den ursprünglichen Kauf im [Zahlungsverlauf]({history}) erneut versuchen oder die Erstattungsoptionen prüfen. Berechtigte Geldrückzahlungen erfolgen über das ursprüngliche Zahlungsmittel, sofern du keine andere Option ausdrücklich wählst. Deine Verbraucherrechte bleiben bestehen."
+        }
+      },
+      "view-purchase-history-and-receipts": {
+        "en-US": {
+          "prior": "e5be778d0ec39c8f0e90fc909cdb346daebaf0dd7e32f618ffaafd9bf4846fb0",
+          "title": "Where can I see my purchases and download invoices?",
+          "contentMdx": "Open [Payment history]({history}) to see purchases, payment methods, balance activity and refund status. Invoices are available there once issued. If you need a business invoice, check your billing details in [your profile]({profile}) before paying."
+        },
+        "pt-PT": {
+          "prior": "c95320a095fce447794f273a38f541272ff8ef86e85f59d0d245e4e0d7377799",
+          "title": "Onde vejo as minhas compras e descarrego faturas?",
+          "contentMdx": "No [Histórico de pagamentos]({history}) pode ver as compras, os meios de pagamento, os movimentos de saldo e o estado dos reembolsos. Pode descarregar as faturas assim que forem emitidas. Se precisar de uma fatura para a empresa, confirme os dados de faturação no [seu perfil]({profile}) antes de pagar."
+        },
+        "es-ES": {
+          "prior": "5d11e4dab649143ef7f5dc512893d1f6745d34c3533f9152b66f31b895b4d1ed",
+          "title": "¿Dónde puedo ver mis compras y descargar facturas?",
+          "contentMdx": "En el [Historial de pagos]({history}) puedes ver las compras, los medios de pago, los movimientos de saldo y el estado de los reembolsos. Las facturas aparecen cuando se emiten. Si necesitas una factura de empresa, comprueba los datos de facturación de [tu perfil]({profile}) antes de pagar."
+        },
+        "fr-FR": {
+          "prior": "5e3c390de436208bd27b5b8461d3af0a000b23c8c95fd6e31e1c18441d93bc27",
+          "title": "Où voir mes achats et télécharger mes factures ?",
+          "contentMdx": "Dans l’[historique des paiements]({history}), retrouvez les achats, les moyens de paiement, les mouvements de solde et l’état des remboursements. Les factures sont disponibles dès leur émission. Pour une facture d’entreprise, vérifiez les données de facturation dans [votre profil]({profile}) avant de payer."
+        },
+        "de-DE": {
+          "prior": "1d8731c99c22872daafb6ed471d941a01471163abe0805f11b12cb6895361fd7",
+          "title": "Wo finde ich meine Käufe und Rechnungen?",
+          "contentMdx": "Im [Zahlungsverlauf]({history}) siehst du Käufe, Zahlungsmittel, Guthabenvorgänge und den Stand von Erstattungen. Dort kannst du ausgestellte Rechnungen herunterladen. Für eine Firmenrechnung prüfe die Rechnungsdaten in deinem [Profil]({profile}), bevor du bezahlst."
+        }
+      }
+    }
+  }
+}

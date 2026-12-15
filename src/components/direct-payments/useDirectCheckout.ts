@@ -51,9 +51,9 @@ export function useDirectCheckout(input: CheckoutInput | null) {
     const recoveryId = new URLSearchParams(location.search).get('recoverOrder');
     const loadQuote = async () => {
       if (!recoveryId) return directQuote(selection, controller.signal);
-      const { order } = await getDirectCheckout(recoveryId, controller.signal);
+      const { order, balanceCents } = await getDirectCheckout(recoveryId, controller.signal);
       if (!matchesCheckout(selection, order)) throw new CheckoutError('recovery_mismatch');
-      return { ...order, balanceCents: 0 };
+      return { ...order, balanceCents: balanceCents ?? Number.NaN };
     };
     void loadQuote()
       .then((result) => {

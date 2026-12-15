@@ -1,7 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { type McpAuthContext, McpAuthError, resolveMcpAuthContext } from './auth';
-import { registerCreditTools } from './credit-tools';
 import { registerDiscoveryTools } from './discovery-tools';
 import { registerFulfillmentTools } from './fulfillment-tools';
 import { registerHelpTools } from './help-tools';
@@ -24,7 +23,6 @@ export function createMcpServer(authContext: McpAuthContext) {
   registerHelpTools(server, authContext);
   registerStoryTools(server, authContext);
   registerSharingTools(server, authContext);
-  if (process.env.DIRECT_PAYMENTS_ENABLED !== 'true') registerCreditTools(server, authContext);
   registerFulfillmentTools(server, authContext);
   registerTransactionTools(server, authContext);
   installToolListMetadataHandler(server);

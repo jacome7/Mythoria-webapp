@@ -1,15 +1,10 @@
 'use client';
 
 import ModalPortal from '@/components/ModalPortal';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle, Download, Info, Mail, Shield, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Download, Info, Mail, Shield, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
-import { fetchSelfPrintPricing } from '@/lib/pricing/fetch-self-print-pricing';
-import { getGoogleAnalyticsContext, trackPaidAction } from '@/lib/analytics';
-import { conversions } from '@/lib/openai-ads/events';
-import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
-import { useDirectPayments } from '@/components/direct-payments/DirectPaymentsProvider';
 import { CheckoutPrice } from '@/components/direct-payments/DirectPrice';
 import { CheckoutActionLabel } from '@/components/direct-payments/CheckoutActionLabel';
 import { useDirectCheckout } from '@/components/direct-payments/useDirectCheckout';
@@ -39,85 +34,50 @@ interface SelfPrintModalProps {
   storyId?: string;
   storyTitle?: string;
   onClose: () => void;
-  onSuccess?: (payload: SelfPrintSuccessPayload) => void;
+
   recoveringPaidOrder?: boolean;
 }
 
-interface SelfPrintSuccessPayload {
-  storyId: string;
-  workflowId: string;
-  executionId: string;
-  creditsDeducted: number;
-  balance: {
-    previous: number;
-    current: number;
-  };
-  recipients: string[];
-  message?: string;
-}
-
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
-
-interface SelfPrintErrorResponse {
-  success: false;
-  error: string;
-  shortfall?: number;
-  required?: number;
-  available?: number;
-  retryable?: boolean;
-}
-
-interface SelfPrintSuccessResponse extends SelfPrintSuccessPayload {
-  success: true;
-  /** OpenAI Ads `event_id` shared with the server conversion. */
-  adEventId?: string;
-}
-
-type SelfPrintResponse = SelfPrintSuccessResponse | SelfPrintErrorResponse;
 
 export function SelfPrintModal({
   isOpen,
   storyId,
   storyTitle,
   onClose,
-  onSuccess,
+
   recoveringPaidOrder = false,
 }: SelfPrintModalProps) {
   const t = useTranslations('SelfPrintModal');
-  const directPaymentsEnabled = useDirectPayments();
-  const directPayments = directPaymentsEnabled || recoveringPaidOrder;
+
   const checkout = useDirectCheckout(
-    directPayments && isOpen && storyId ? { product: 'self_print', targetId: storyId } : null,
+    isOpen && storyId ? { product: 'self_print', targetId: storyId } : null,
   );
   const [loadState, setLoadState] = useState<LoadState>('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pricingCredits, setPricingCredits] = useState<number | null>(null);
-  const [currentCredits, setCurrentCredits] = useState<number | null>(null);
+
   const [accountEmail, setAccountEmail] = useState<string>('');
   const [additionalEmailsInput, setAdditionalEmailsInput] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [result, setResult] = useState<SelfPrintSuccessPayload | null>(null);
+
   const [existingPurchase, setExistingPurchase] = useState<{
     runId: string;
     status: string;
   } | null>(null);
   const [orderAgain, setOrderAgain] = useState(false);
-  const idempotencyKeyRef = useRef<string | null>(null);
 
   const resetState = useCallback(() => {
     setLoadState('idle');
     setLoadError(null);
-    setPricingCredits(null);
-    setCurrentCredits(null);
+
     setAccountEmail('');
     setAdditionalEmailsInput('');
     setSubmitError(null);
     setIsSubmitting(false);
-    setResult(null);
+
     setExistingPurchase(null);
     setOrderAgain(false);
-    idempotencyKeyRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -128,22 +88,13 @@ export function SelfPrintModal({
         setLoadState('loading');
         setLoadError(null);
         try {
-          const [pricing, creditsResp, authorResp, purchaseResp] = await Promise.all([
-            directPayments ? null : fetchSelfPrintPricing(),
-            directPayments ? null : fetch('/api/my-credits', { signal }),
+          const [authorResp, purchaseResp] = await Promise.all([
             fetch('/api/auth/me', { signal }),
             recoveringPaidOrder
               ? null
               : fetch(`/api/stories/${storyId}/self-print`, { signal, cache: 'no-store' }),
           ]);
           if (signal.aborted) return;
-
-          if (pricing && creditsResp) {
-            setPricingCredits(pricing.credits);
-            if (!creditsResp.ok) throw new Error('credits_request_failed');
-            const creditsData = (await creditsResp.json()) as { currentBalance?: number };
-            setCurrentCredits(creditsData.currentBalance ?? 0);
-          }
 
           if (authorResp.ok) {
             const authorData = (await authorResp.json()) as { email?: string };
@@ -175,13 +126,7 @@ export function SelfPrintModal({
     } else if (!isOpen) {
       resetState();
     }
-  }, [directPayments, isOpen, storyId, recoveringPaidOrder, resetState, t]);
-
-  const creditShortfall = useMemo(() => {
-    if (pricingCredits == null || currentCredits == null) return 0;
-    return Math.max(0, pricingCredits - currentCredits);
-  }, [pricingCredits, currentCredits]);
-
+  }, [isOpen, storyId, recoveringPaidOrder, resetState, t]);
   const hasAuthorEmail = Boolean(accountEmail?.trim());
 
   const canSubmit =
@@ -189,9 +134,8 @@ export function SelfPrintModal({
     loadState === 'ready' &&
     !isSubmitting &&
     hasAuthorEmail &&
-    (directPayments
-      ? Boolean(checkout.quote) && !checkout.busy
-      : pricingCredits != null && currentCredits != null && creditShortfall === 0);
+    Boolean(checkout.quote) &&
+    !checkout.busy;
 
   const showModal = isOpen && storyId;
   if (!showModal) {
@@ -216,60 +160,7 @@ export function SelfPrintModal({
         return;
       }
 
-      if (directPayments) {
-        await checkout.purchase({ kind: 'self_print', storyId, body: { emails: parsedEmails } });
-        return;
-      }
-
-      idempotencyKeyRef.current ||= crypto.randomUUID();
-      const analyticsContext = await getGoogleAnalyticsContext();
-      const response = await fetch(`/api/stories/${storyId}/self-print`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKeyRef.current,
-        },
-        body: JSON.stringify({
-          emails: parsedEmails,
-          analyticsContext,
-        }),
-      });
-
-      const data = (await response.json()) as SelfPrintResponse;
-
-      if (!response.ok || !('success' in data && data.success)) {
-        if (!('retryable' in data && data.retryable)) idempotencyKeyRef.current = null;
-        if (response.status === 402 && 'shortfall' in data) {
-          setSubmitError(
-            t('errors.insufficientCredits', {
-              shortfall: data.shortfall ?? 0,
-            }),
-          );
-          setCurrentCredits(data.available ?? currentCredits ?? 0);
-        } else if (response.status === 401) {
-          setSubmitError(t('errors.authRequired'));
-        } else if ('error' in data && data.error === 'premium_edition_unavailable') {
-          setSubmitError(t('errors.generic'));
-        } else {
-          setSubmitError(('error' in data && data.error) || t('errors.generic'));
-        }
-        return;
-      }
-
-      setResult(data);
-      setCurrentCredits(data.balance.current);
-      onSuccess?.(data);
-      trackPaidAction({
-        action_type: 'self_print',
-        story_id: data.storyId,
-        credits_spent: data.creditsDeducted,
-      });
-      if (typeof data.adEventId === 'string' && data.adEventId) {
-        trackOpenAiAdsEvent({
-          ...conversions.selfPrintRequested(data.workflowId ?? ''),
-          eventId: data.adEventId,
-        });
-      }
+      await checkout.purchase({ kind: 'self_print', storyId, body: { emails: parsedEmails } });
     } catch (error) {
       console.error('Failed to queue self-print workflow', error);
       setSubmitError(t('errors.generic'));
@@ -327,42 +218,7 @@ export function SelfPrintModal({
 
   const renderForm = () => (
     <div className="space-y-6">
-      {directPayments ? (
-        <CheckoutPrice {...checkout} />
-      ) : (
-        <div className="bg-base-200 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-medium">{t('costSection.required')}</span>
-            <span className="text-lg font-semibold">
-              {pricingCredits ?? '—'} {t('costSection.credits')}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span>{t('costSection.youHave')}</span>
-            <span className="font-semibold">
-              {currentCredits ?? '—'} {t('costSection.credits')}
-            </span>
-          </div>
-          {creditShortfall > 0 && (
-            <div className="mt-3 alert alert-warning">
-              <div>
-                <AlertTriangle className="w-5 h-5" />
-                <div>
-                  <h4 className="font-semibold">{t('costSection.needMore')}</h4>
-                  <p className="text-sm">
-                    {t('costSection.needMoreDescription', { shortfall: creditShortfall })}
-                  </p>
-                </div>
-              </div>
-              <div>
-                <Link href="/pricing#buy-credits" className="btn btn-sm btn-primary">
-                  {t('actions.buyCredits')}
-                </Link>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      <CheckoutPrice {...checkout} />
 
       <div className="space-y-4">
         <label className="form-control w-full">
@@ -428,11 +284,7 @@ export function SelfPrintModal({
             <>
               <Mail className="w-4 h-4" />
               <span>
-                {directPayments ? (
-                  <CheckoutActionLabel quote={checkout.quote} fallback={t('actions.confirm')} />
-                ) : (
-                  t('actions.confirm')
-                )}
+                <CheckoutActionLabel quote={checkout.quote} fallback={t('actions.confirm')} />
               </span>
             </>
           )}
@@ -440,64 +292,6 @@ export function SelfPrintModal({
       </div>
     </div>
   );
-
-  const renderSuccess = () => {
-    if (!result) return null;
-
-    return (
-      <div className="space-y-6">
-        <div className="alert alert-success">
-          <CheckCircle className="w-5 h-5" />
-          <div>
-            <h3 className="font-semibold">{t('success.title')}</h3>
-            <p className="text-sm text-base-content/70">{t('success.description')}</p>
-          </div>
-        </div>
-
-        <div className="bg-base-200 rounded-lg p-4">
-          <div className="flex items-start gap-3">
-            <Mail className="w-5 h-5 text-primary mt-1" />
-            <div className="space-y-2 w-full">
-              <div>
-                <p className="font-medium">{t('success.recipientsHeading')}</p>
-              </div>
-              {result.recipients.length > 0 ? (
-                <>
-                  <div className="flex flex-wrap gap-2">
-                    {result.recipients.map((email) => (
-                      <span key={email} className="badge badge-outline">
-                        {email}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="text-sm text-base-content/70">
-                    {t('success.spamNotice')}{' '}
-                    <Link href="/contactUs" className="link link-primary">
-                      {t('success.contactUs')}
-                    </Link>
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-base-content/70">{t('success.noRecipients')}</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Link
-            href={`/self-print/${result.storyId}?run=${result.workflowId}`}
-            className="btn btn-outline flex-1"
-          >
-            {t('recovery.open')}
-          </Link>
-          <button className="btn btn-primary flex-1" onClick={handleClose}>
-            {t('actions.close')}
-          </button>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <ModalPortal>
@@ -535,14 +329,10 @@ export function SelfPrintModal({
             {loadState === 'loading' && renderLoading()}
             {loadState === 'error' && renderError()}
             {loadState === 'ready' &&
-              !result &&
               (existingPurchase && !orderAgain ? renderExistingPurchase() : renderForm())}
-            {result && renderSuccess()}
           </div>
         </div>
       </div>
     </ModalPortal>
   );
 }
-
-export type { SelfPrintSuccessPayload };

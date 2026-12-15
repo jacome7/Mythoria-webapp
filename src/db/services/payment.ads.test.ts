@@ -1,6 +1,7 @@
 /** @jest-environment node */
 const mockTransaction = jest.fn();
 const mockEnqueueAdConversion = jest.fn();
+const mockApplyWalletEntry = jest.fn();
 const mockStripe = {
   checkout: { sessions: { create: jest.fn(), retrieve: jest.fn() } },
 };
@@ -51,10 +52,26 @@ jest.mock('../../lib/notifications/client', () => ({
 jest.mock('@/lib/openai-ads/outbox', () => ({
   enqueueAdConversion: (...args: unknown[]) => mockEnqueueAdConversion(...args),
 }));
+jest.mock('@/lib/direct-payments/entitlements', () => ({
+  lockDirectAuthor: jest.fn(),
+  applyWalletEntry: (...args: unknown[]) => mockApplyWalletEntry(...args),
+}));
 jest.mock('stripe', () => ({ __esModule: true, default: jest.fn(() => mockStripe) }));
 
-import { analyticsOutbox, paymentEvents, paymentOrders } from '../schema';
-import { buildCreditOrderConversionInput, paymentService } from './payment';
+import {
+  analyticsOutbox,
+  authorCreditBalances,
+  creditLedger,
+  paymentEvents,
+  paymentOrders,
+} from '../schema';
+import {
+  buildCheckoutAnalyticsOutboxEntry,
+  buildCreditOrderConversionInput,
+  buildDirectPurchaseAdInput,
+  buildPurchaseAnalyticsOutboxEntry,
+  paymentService,
+} from './payment';
 import type { PaymentOrder } from '../schema';
 
 const adContext = {
@@ -136,12 +153,51 @@ describe('buildCreditOrderConversionInput', () => {
   });
 });
 
+it('measures a live direct Ground capture with the original Ads consent even when GA4 allocation is unavailable', () => {
+  const payment = order({
+    status: 'completed',
+    amount: 2700,
+    creditBundle: { directProduct: 'print' },
+    metadata: {
+      analytics,
+      ads: adContext,
+      direct: { delivery: 'ground' },
+      stripe: {
+        livemode: true,
+        amountTotal: 2700,
+        totalDetails: { amount_tax: 150, amount_shipping: 0 },
+      },
+    },
+  });
+  expect(buildPurchaseAnalyticsOutboxEntry(payment)).toBeUndefined();
+  expect(buildDirectPurchaseAdInput(payment)?.conversion).toMatchObject({
+    data: { amount: 2700, contents: [{ id: 'direct_print', amount: 2700 }] },
+  });
+  expect(
+    buildDirectPurchaseAdInput({
+      ...payment,
+      metadata: {
+        ...(payment.metadata as Record<string, unknown>),
+        stripe: { livemode: false, amountTotal: 2700 },
+      },
+    }),
+  ).toBeUndefined();
+});
+
+it('does not try legacy package metadata for an unrecognized direct product', () => {
+  const payment = order({ creditBundle: { directProduct: 'unknown' } });
+  expect(buildCheckoutAnalyticsOutboxEntry(payment, placedAt)).toBeUndefined();
+  expect(buildPurchaseAnalyticsOutboxEntry(payment)).toBeUndefined();
+});
+
 describe('paymentService.completeOrder OpenAI Ads conversion', () => {
   function completionTx(updated: PaymentOrder | undefined) {
     const tx = {
       update: jest.fn(() => mockChain(updated ? [updated] : [])),
       insert: jest.fn(() => mockChain([])),
-      select: jest.fn(() => mockChain([{ value: 1 }])),
+      select: jest.fn((fields: Record<string, unknown>) =>
+        mockChain(Object.hasOwn(fields, 'value') ? [{ value: 1 }] : []),
+      ),
     };
     mockTransaction.mockImplementation(async (callback) => callback(tx));
     return tx;
@@ -177,6 +233,27 @@ describe('paymentService.completeOrder OpenAI Ads conversion', () => {
       adContext,
       occurredAt: expect.any(Date),
     });
+  });
+
+  it('settles an old Stripe checkout into the euro wallet even when direct checkout is paused', async () => {
+    const previous = process.env.DIRECT_PAYMENTS_ENABLED;
+    process.env.DIRECT_PAYMENTS_ENABLED = 'false';
+    try {
+      const tx = completionTx(order({ status: 'completed' }));
+      await paymentService.completeOrder(order(), { source: 'stripe' });
+
+      expect(mockApplyWalletEntry).toHaveBeenCalledWith(tx, {
+        authorId: 'author-1',
+        amountCents: 10000,
+        kind: 'grant',
+        idempotencyKey: 'legacy-payment:order-1',
+      });
+      expect(tx.insert).not.toHaveBeenCalledWith(creditLedger);
+      expect(tx.insert).not.toHaveBeenCalledWith(authorCreditBalances);
+    } finally {
+      if (previous === undefined) delete process.env.DIRECT_PAYMENTS_ENABLED;
+      else process.env.DIRECT_PAYMENTS_ENABLED = previous;
+    }
   });
 
   it('does not enqueue advertising without the original receipt and ad consent', async () => {

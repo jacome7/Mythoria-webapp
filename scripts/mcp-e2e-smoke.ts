@@ -102,7 +102,8 @@ async function run() {
       ok:
         toolNames.includes('mythoria.discovery.ping') &&
         toolNames.includes('mythoria.story.share_state') &&
-        toolNames.includes('mythoria.credits.check_eligibility'),
+        toolNames.includes('mythoria.account.payment_history') &&
+        !toolNames.includes('mythoria.credits.check_eligibility'),
       detail: { count: toolNames.length, sample: toolNames.slice(0, 10) },
     });
   } catch (error) {
@@ -168,7 +169,7 @@ async function run() {
         name: 'mythoria.help.search',
         arguments: {
           locale: 'en-US',
-          question: 'How do credits work?',
+          question: 'How does my euro balance apply at checkout?',
         },
       },
     });

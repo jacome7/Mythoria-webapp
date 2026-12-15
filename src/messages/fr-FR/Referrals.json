@@ -80,7 +80,7 @@
     },
     "purchases": {
       "q": "Les clients existants et les achats répétés comptent-ils ?",
-      "a": "Oui. Les achats éligibles de packs de crédits en EUR après l’association comptent, y compris les achats répétés. Les achats antérieurs et l’utilisation ultérieure des crédits ne créent pas de commissions."
+      "a": "Les paiements éligibles en euros réalisés après le rattachement peuvent donner lieu à une commission, y compris les achats suivants. Seuls les nouveaux paiements externes encaissés sont pris en compte. L’utilisation du solde ne compte pas une seconde fois."
     },
     "rate": {
       "q": "Quel est mon taux et comment est calculée la commission ?",
@@ -88,7 +88,7 @@
     },
     "discount": {
       "q": "Mon code offre-t-il une réduction ?",
-      "a": "Un code de parrainage t’attribue les achats. Il n’offre pas automatiquement de réduction ou de crédits gratuits. Les codes promotionnels sont distincts."
+      "a": "Le code de parrainage identifie le partenaire qui a recommandé Mythoria. Toute réduction ou récompense relève d’une offre distincte."
     },
     "change": {
       "q": "Que se passe-t-il si le client change de code ?",

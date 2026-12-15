@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrentAuthor } from '@/lib/auth';
 import { db } from '@/db';
-import { aiEdits, authorCreditBalances, creditLedger, stories } from '@/db/schema';
-import { aiEditService, storyService } from '@/db/services';
+import { stories } from '@/db/schema';
+import { storyService } from '@/db/services';
 import {
   readPremiumBookMarker,
   premiumBookAssetSchema,
@@ -23,7 +23,7 @@ export const maxDuration = 600;
 
 const editSchema = z
   .object({
-    maximumCredits: z.number().int().nonnegative(),
+    maximumCredits: z.number().int().nonnegative().optional(),
     correctionId: z.uuid(),
     expectedRevision: z.uuid(),
     spreadId: z.string().regex(/^(?:spread-(?:[1-9]|1[0-3])|front|back|opener|ending)$/),
@@ -44,24 +44,19 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
   if (!story || story.authorId !== author.authorId || story.status !== 'published')
     return NextResponse.json({ error: 'Story unavailable' }, { status: 404 });
   const marker = readPremiumBookMarker(story.features);
-  const { maximumCredits, ...edit } = input.data;
+  const { maximumCredits: _discardedLimit, ...edit } = input.data;
   const conflict = () => NextResponse.json({ error: 'edition_changed' }, { status: 409 });
   if (
     marker?.state !== 'published' ||
     ![edit.expectedRevision, edit.correctionId].includes(marker.revision)
   )
     return conflict();
-  const noCredit = () => NextResponse.json({ error: 'insufficient_credits' }, { status: 402 });
-  const direct = isDirectPaymentsEnabled();
   if (marker.revision !== edit.correctionId) {
-    if (direct) {
-      const { freeImageEdits, purchasedImageEdits } = await getDirectBalance(author.authorId);
-      if (freeImageEdits + purchasedImageEdits === 0)
-        return NextResponse.json({ error: 'image_edits_required' }, { status: 402 });
-    } else {
-      const permission = await aiEditService.checkEditPermission(author.authorId, 'imageEdit');
-      if (!permission.canEdit || permission.requiredCredits > maximumCredits) return noCredit();
-    }
+    if (!isDirectPaymentsEnabled())
+      return NextResponse.json({ error: 'direct_payments_disabled' }, { status: 503 });
+    const { freeImageEdits, purchasedImageEdits } = await getDirectBalance(author.authorId);
+    if (freeImageEdits + purchasedImageEdits === 0)
+      return NextResponse.json({ error: 'image_edits_required' }, { status: 402 });
   }
   const result = await sgwFetch(`/internal/premium/stories/${storyId}/corrections/prepare`, {
     method: 'POST',
@@ -105,54 +100,15 @@ export async function POST(request: Request, context: { params: Promise<{ storyI
       )
         return NextResponse.json({ revision: current.revision });
       if (current.revision !== edit.expectedRevision) return conflict();
-      if (direct) {
-        await spendDirectEntitlement(
-          {
-            authorId: author.authorId,
-            product: 'image_edit',
-            actionId: `premium:${storyId}:${edit.correctionId}`,
-          },
-          tx,
-        );
-      }
-      const cost = direct
-        ? 0
-        : await aiEditService.calculateRequiredCredits(author.authorId, 'imageEdit', tx);
-      if (cost > maximumCredits) return noCredit();
-      if (cost > 0) {
-        const debited = await tx
-          .update(authorCreditBalances)
-          .set({
-            totalCredits: sql`${authorCreditBalances.totalCredits} - ${cost}`,
-            lastUpdated: new Date(),
-          })
-          .where(
-            and(
-              eq(authorCreditBalances.authorId, author.authorId),
-              gte(authorCreditBalances.totalCredits, cost),
-            ),
-          )
-          .returning({ id: authorCreditBalances.authorId });
-        if (!debited.length) return noCredit();
-        await tx.insert(creditLedger).values({
+
+      await spendDirectEntitlement(
+        {
           authorId: author.authorId,
-          storyId,
-          amount: -cost,
-          creditEventType: 'imageEdit',
-          idempotencyKey: `premium-edit:${storyId}:${edit.correctionId}`,
-        });
-      }
-      if (!direct)
-        await tx.insert(aiEdits).values({
-          authorId: author.authorId,
-          storyId,
-          action: 'imageEdit',
-          metadata: {
-            spreadId: edit.spreadId,
-            targetSide: edit.targetSide,
-            revision: edit.correctionId,
-          },
-        });
+          product: 'image_edit',
+          actionId: `premium:${storyId}:${edit.correctionId}`,
+        },
+        tx,
+      );
       await tx
         .update(stories)
         .set({

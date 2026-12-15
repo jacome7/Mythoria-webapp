@@ -1,15 +1,13 @@
 'use client';
 import { Ticket } from 'lucide-react';
 import React, { useState } from 'react';
-// Using next-intl directly (pattern consistent with other components like BillingInformation/CreditsDisplay)
 import { useLocale, useTranslations } from 'next-intl';
-import { trackEvent } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
 import { formatEuros } from './direct-payments/checkout-client';
 
 interface Props {
-  onRedeemed?: (delta: number, newBalance: number) => void;
+  onRedeemed?: (amountCents: number, balanceCents: number) => void;
   compact?: boolean;
 }
 
@@ -37,42 +35,32 @@ export const PromotionCodeRedeemer: React.FC<Props> = ({ onRedeemed, compact }) 
         body: JSON.stringify({ code }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (
+        !res.ok ||
+        !Number.isSafeInteger(data.amountCents) ||
+        !Number.isSafeInteger(data.balanceCents)
+      ) {
         setStatus('error');
-        setMessage(tVoucher('invalid'));
+        setMessage(tVoucher(res.status === 400 ? 'invalid' : 'unavailable'));
         return;
       }
       setStatus('success');
       // Always localize success client-side to respect current locale.
-      const direct = typeof data.amountCents === 'number';
-      setMessage(
-        direct
-          ? tDirect('promoApplied', { amount: formatEuros(data.amountCents, locale) })
-          : tVoucher('success', { credits: data.creditsGranted, code: data.code }),
-      );
-      if (!direct)
-        trackEvent('earn_virtual_currency', {
-          virtual_currency_name: 'credits',
-          promo_code: data.code,
-          credits_granted: data.creditsGranted,
-          new_balance: data.newBalance,
-        });
+      setMessage(tDirect('promoApplied', { amount: formatEuros(data.amountCents, locale) }));
       if (typeof data.adEventId === 'string' && data.adEventId) {
         trackOpenAiAdsEvent({ ...conversions.promoCodeRedeemed(''), eventId: data.adEventId });
       }
-      onRedeemed?.(
-        direct ? data.amountCents : data.creditsGranted,
-        direct ? data.balanceCents : data.newBalance,
-      );
+      onRedeemed?.(data.amountCents, data.balanceCents);
     } catch {
       setStatus('error');
-      setMessage(tVoucher('invalid'));
+      setMessage(tVoucher('unavailable'));
     }
   }
 
   if (!expanded) {
     return (
       <button
+        type="button"
         onClick={() => setExpanded(true)}
         className="link link-primary flex items-center gap-2"
       >
@@ -88,11 +76,13 @@ export const PromotionCodeRedeemer: React.FC<Props> = ({ onRedeemed, compact }) 
           type="text"
           value={code}
           onChange={handleCodeChange}
+          aria-label={tVoucher('sectionHeading')}
           placeholder={tVoucher('placeholder')}
-          className="input input-bordered input-sm flex-1"
+          className="input input-bordered input-sm min-w-0 flex-1"
           disabled={status === 'loading' || status === 'success'}
         />
         <button
+          type="button"
           onClick={apply}
           className="btn btn-primary btn-sm"
           disabled={status === 'loading' || status === 'success'}

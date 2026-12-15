@@ -1,5 +1,6 @@
+import { accountAvailable } from '@/lib/direct-payments/account';
 import { z } from 'zod';
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   printFulfillmentCosts,
@@ -34,6 +35,7 @@ const id = z.uuid();
 const mutation = z.object({ requestKey: id, reason: z.string().trim().min(5).max(400) });
 const command = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('overview'), authorId: id.optional() }),
+  z.object({ operation: z.literal('grantStatus'), authorId: id, requestKey: id }),
   mutation.extend({
     operation: z.literal('grant'),
     authorId: id,
@@ -46,6 +48,24 @@ const command = z.discriminatedUnion('operation', [
   }),
   mutation.extend({ operation: z.literal('failedEdit'), jobId: id }),
 ]);
+
+async function grantReceipt(
+  reader: Pick<typeof db, 'select'>,
+  authorId: string,
+  requestKey: string,
+) {
+  const [entry] = await reader
+    .select({ entryId: directWalletLedger.entryId, amountCents: directWalletLedger.amountCents })
+    .from(directWalletLedger)
+    .where(
+      and(
+        eq(directWalletLedger.authorId, authorId),
+        eq(directWalletLedger.kind, 'grant'),
+        eq(directWalletLedger.idempotencyKey, 'admin:' + requestKey),
+      ),
+    );
+  return entry;
+}
 
 export async function POST(request: Request) {
   // The WebApp and Admin already authenticate this dedicated Cloud Run identity for print commands.
@@ -60,6 +80,13 @@ export async function POST(request: Request) {
   if (!isDirectPaymentsEnabled() && cmd.operation === 'grant')
     return Response.json({ error: 'Disabled' }, { status: 409 });
   try {
+    if (cmd.operation === 'grantStatus') {
+      const entry = await grantReceipt(db, cmd.authorId, cmd.requestKey);
+      return Response.json(
+        { applied: !!entry, ...entry },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      );
+    }
     if (cmd.operation === 'overview') {
       const authorId = cmd.authorId;
       const orders = await db
@@ -103,7 +130,18 @@ export async function POST(request: Request) {
         .where(authorId ? eq(directOrders.authorId, authorId) : undefined)
         .orderBy(desc(directOrders.createdAt))
         .limit(100);
-      const wallet = authorId ? await getDirectBalance(authorId) : null;
+      const [customer] = authorId
+        ? await db
+            .select({
+              authorId: authors.authorId,
+              displayName: authors.displayName,
+              email: authors.email,
+              eligible: sql<boolean>`${accountAvailable()} and ${authors.clerkUserId} !~* '^mock'`,
+            })
+            .from(authors)
+            .where(eq(authors.authorId, authorId))
+        : [];
+      const wallet = customer && authorId ? await getDirectBalance(authorId) : null;
       const ledger = authorId
         ? await db
             .select({
@@ -130,6 +168,7 @@ export async function POST(request: Request) {
                 ? Math.max(0, order.stripeCents - order.refundedCents - order.pendingRefundCents)
                 : 0,
           })),
+          customer: customer ?? null,
           wallet,
           ledger,
           prices: DIRECT_PRICES,
@@ -151,19 +190,33 @@ export async function POST(request: Request) {
       await finishDirectEditJob({ jobId: cmd.jobId, status: 'failed' });
       return Response.json({ ok: true });
     }
-    await db.transaction(async (tx) => {
-      const [author] = await tx.select().from(authors).where(eq(authors.authorId, cmd.authorId));
+    const receipt = await db.transaction(async (tx) => {
+      const [subject] = await tx
+        .select({ id: authors.authorId })
+        .from(authors)
+        .where(eq(authors.authorId, cmd.authorId));
+      if (!subject) throw new DirectPaymentError('account_unavailable');
+      await lockDirectAuthor(tx, cmd.authorId);
+      const [author] = await tx
+        .select()
+        .from(authors)
+        .where(and(eq(authors.authorId, cmd.authorId), accountAvailable()));
       if (!author || author.accountClosedAt || /^mock/i.test(author.clerkUserId))
         throw new DirectPaymentError('account_unavailable');
-      await lockDirectAuthor(tx, cmd.authorId);
       await applyWalletEntry(tx, {
         authorId: cmd.authorId,
         amountCents: cmd.amountCents,
         kind: 'grant',
         idempotencyKey: 'admin:' + cmd.requestKey,
       });
+      const entry = await grantReceipt(tx, cmd.authorId, cmd.requestKey);
+      if (!entry) throw new DirectPaymentError('grant_unconfirmed', 503);
+      return entry;
     });
-    return Response.json({ ok: true });
+    return Response.json(
+      { ok: true, ...receipt },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    );
   } catch (e) {
     return e instanceof DirectPaymentError
       ? Response.json({ error: e.code }, { status: e.status })

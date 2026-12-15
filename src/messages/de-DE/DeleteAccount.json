@@ -1,7 +1,7 @@
 {
   "DeleteAccount": {
     "title": "Konto löschen",
-    "subtitle": "Entferne dein Konto und alle zugehörigen Daten dauerhaft aus Mythoria",
+    "subtitle": "Lösche dein Konto und deine persönlichen Inhalte dauerhaft.",
     "notLoggedIn": {
       "title": "Anleitung zur Kontolöschung",
       "description": "Melde dich bei dem Mythoria-Konto an, das du löschen möchtest. Nach der Anmeldung kehrst du zu dieser Seite zurück.",
@@ -9,7 +9,7 @@
       "steps": {
         "title": "Nach der Anmeldung",
         "step1": "Wähle „{deleteButton}“ aus.",
-        "step2": "Gib die E-Mail-Adresse deines Kontos ein und wähle zur Bestätigung „{confirmButton}“ aus."
+        "step2": "Prüfe dein Restguthaben, gib deine E-Mail-Adresse ein und wähle „{confirmButton}“."
       },
       "contact": "Wenn du dich nicht anmelden kannst, schreibe an <email></email>, um Hilfe bei deinem Löschantrag zu erhalten."
     },
@@ -20,7 +20,7 @@
         "title": "Was wird gelöscht:",
         "item1": "Dein Profil und persönliche Informationen",
         "item2": "Alle deine erstellten Bücher und Geschichten",
-        "item3": "Alle ausstehenden Credits auf deinem Konto",
+        "item3": "Dein restliches Guthaben und ungenutzte Bearbeitungen",
         "item4": "Dein Kontoverlauf und Einstellungen"
       },
       "deleteButton": "Mein Konto löschen"
@@ -32,22 +32,25 @@
       "emailMismatch": "E-Mail-Adresse stimmt nicht mit deiner Konto-E-Mail überein",
       "cancel": "Abbrechen",
       "confirmDelete": "Konto löschen",
-      "deleting": "Wird gelöscht..."
+      "deleting": "Wird gelöscht...",
+      "forfeit": "Ich verstehe, dass mein restliches Guthaben von {amount} beim Schließen meines Kontos endgültig verfällt."
     },
     "warning": {
       "title": "Warnung: Diese Aktion ist nicht umkehrbar",
-      "description": "Sobald dein Konto gelöscht ist, werden alle deine Daten einschließlich erstellter Bücher, ausstehender Credits und persönlicher Informationen dauerhaft entfernt und können nicht wiederhergestellt werden."
+      "description": "Deine Bücher und dein Profil werden dauerhaft gelöscht. Für Buchhaltung und Erstattungen notwendige Finanzbelege bewahren wir auf."
     },
     "legal": {
-      "title": "Rechtliche Konformität",
-      "description": "Dieser Löschvorgang entspricht DSGVO Artikel 17 (Recht auf Löschung) und den Facebook-Plattform-Bestimmungen Abschnitt 3(d)(i) und gewährleistet dein Recht auf Entfernung deiner persönlichen Daten."
+      "title": "Deine Rechte",
+      "description": "Deine gesetzlichen Erstattungsansprüche bleiben auch nach der Kontoschließung bestehen. Bei Fragen zu einer Zahlung wende dich an den Support."
     },
     "errors": {
       "deletionFailed": "Kontolöschung fehlgeschlagen. Bitte versuche es erneut oder kontaktiere den Support, falls das Problem weiterhin besteht.",
       "networkError": "Netzwerkfehler aufgetreten. Bitte überprüfe deine Verbindung und versuche es erneut.",
       "failedToDeleteAccount": "Konto konnte nicht gelöscht werden. Bitte versuche es später erneut.",
       "deletionError": "Ein Fehler ist beim Löschen deines Kontos aufgetreten. Bitte kontaktiere den Support für Hilfe.",
-      "deletionAlert": "Ein Fehler ist beim Löschen deines Kontos aufgetreten. Bitte versuche es erneut oder kontaktiere den Support."
+      "deletionAlert": "Ein Fehler ist beim Löschen deines Kontos aufgetreten. Bitte versuche es erneut oder kontaktiere den Support.",
+      "changed": "Dein Guthaben hat sich geändert. Prüfe den neuen Betrag vor der Bestätigung.",
+      "pending": "Eine Zahlung, Erstattung oder Bestellung ist noch offen. Warte auf den Abschluss oder kontaktiere den Support, bevor du dein Konto löschst."
     }
   }
 }

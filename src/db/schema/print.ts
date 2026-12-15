@@ -75,6 +75,8 @@ export const printFulfillmentSettings = pgTable('print_fulfillment_settings', {
   id: varchar('id', { length: 20 }).primaryKey(),
   defaultProvider: varchar('default_provider', { length: 12 }).notNull().default('none'),
   maxEurPerCopy: numeric('max_eur_per_copy', { precision: 10, scale: 2 }).notNull().default('0'),
+  hardcoverEnabled: boolean('hardcover_enabled').notNull().default(false),
+  groundEnabled: boolean('ground_enabled').notNull().default(false),
   proofReviewHours: integer('proof_review_hours').notNull().default(24),
   automaticPartnerRelease: boolean('automatic_partner_release').notNull().default(false),
   automaticLuluRelease: boolean('automatic_lulu_release').notNull().default(true),

@@ -9,7 +9,6 @@ import { toAbsoluteImageUrl } from '../utils/image-url';
 import CropperModal from './ai-image-editor/Cropper';
 import { useImageEditJob } from './ai-image-editor/useImageEditJob';
 import PremiumEditorDialog from './PremiumEditorDialog';
-import { useDirectPayments } from './direct-payments/DirectPaymentsProvider';
 
 interface Story {
   storyId: string;
@@ -23,7 +22,6 @@ interface Story {
 interface PremiumImageEdit {
   canSubmit: boolean;
   maxLength: number;
-  creditLabel?: string;
   paymentDetails?: ReactNode;
   facingImageUri?: string;
   warning?: string;
@@ -88,7 +86,6 @@ export default function AIImageEditor({
   onRevertUpdate,
 }: AIImageEditorProps) {
   const tAIImageEditor = useTranslations('AIImageEditor');
-  const directPayments = useDirectPayments();
   const tDirect = useTranslations('DirectPayments');
   const tGraphicalStyles = useTranslations('GraphicalStyles');
   const tActions = useTranslations('Actions');
@@ -169,7 +166,7 @@ export default function AIImageEditor({
     setError(error || 'Image editing job failed');
   };
 
-  const { requestJob, CreditConfirmation, JobProgress } = useImageEditJob({
+  const { requestJob, EditConfirmation, JobProgress } = useImageEditJob({
     onComplete: handleJobComplete,
     onError: handleJobError,
   });
@@ -400,7 +397,7 @@ export default function AIImageEditor({
       }
       return;
     }
-    // Style conversion of user photo (credit)
+    // Style conversion of the uploaded photo
     setIsLoading(true);
     const err = await requestJob({
       storyId: story.storyId,
@@ -774,13 +771,7 @@ export default function AIImageEditor({
                             max: maxLength,
                           })}
                         </span>
-                        <span className="text-primary">
-                          {premiumEdit
-                            ? premiumEdit.creditLabel
-                            : directPayments
-                              ? tDirect('oneImageEdit')
-                              : tAIImageEditor('helper.editUsesCredit')}
-                        </span>
+                        <span className="text-primary">{tDirect('oneImageEdit')}</span>
                       </div>
                       {premiumEdit?.paymentDetails}
                       {premiumEdit?.warning && (
@@ -889,7 +880,7 @@ export default function AIImageEditor({
           </div>
         </div>
 
-        {CreditConfirmation}
+        {EditConfirmation}
         {JobProgress}
         {showCropper && selectedFilePreview && (
           <CropperModal

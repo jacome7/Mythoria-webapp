@@ -10,6 +10,7 @@ import rehypeSlug from 'rehype-slug';
 import rehypeAutolinkHeadings from 'rehype-autolink-headings';
 import { BlogLocale, BLOG_SUPPORTED_LOCALES, blogService } from '@/db/services/blog';
 import { mdxComponents } from '@/lib/blog/mdx-components';
+import { normalizeMdxIndentation } from '@/lib/blog/mdx-format';
 import { calculateReadingTimeFromMdx } from '@/lib/blog/readingTime';
 import { validateMdxSource } from '@/lib/blog/mdx-validate';
 import { routing } from '@/i18n/routing';
@@ -247,7 +248,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
 
         <div className="prose prose-lg max-w-none mb-12">
           <MDXRemote
-            source={post.contentMdx}
+            source={normalizeMdxIndentation(post.contentMdx)}
             components={mdxComponents}
             options={{
               mdxOptions: {

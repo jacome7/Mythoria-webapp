@@ -13,14 +13,13 @@ import {
 import { randomUUID } from 'crypto';
 import { getTranslations } from 'next-intl/server';
 import { getCurrentAuthor } from '@/lib/auth';
-import { creditService, pricingService, storyService } from '@/db/services';
-import { SELF_PRINTING_SERVICE_CODE } from '@/constants/pricing';
+import { storyService } from '@/db/services';
 import { resolveServerAnalyticsContext } from '@/lib/analytics/server-context';
-import { InsufficientProductCreditsError, startProductGeneration } from '@/lib/product-generation';
+import { startProductGeneration } from '@/lib/product-generation';
 import { launchSelfPrintWorkflow } from '@/lib/product-launch';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { adEventId } from '@/lib/openai-ads/events';
-import { DirectPaymentError, isDirectPaymentsEnabled } from '@/lib/direct-payments';
+import { DirectPaymentError } from '@/lib/direct-payments';
 import { findSelfPrintPurchase, loadSelfPrintFiles } from '@/lib/print/self-print-downloads';
 
 interface SelfPrintRequestBody {
@@ -96,7 +95,7 @@ export async function POST(
   }
 
   const requestedEmails: string[] = [];
-  const direct = isDirectPaymentsEnabled() || body.directOrderId !== undefined;
+
   if (body.directOrderId !== undefined && !z.uuid().safeParse(body.directOrderId).success) {
     return NextResponse.json({ success: false, error: 'invalid_order' }, { status: 400 });
   }
@@ -176,21 +175,6 @@ export async function POST(
       );
     }
 
-    const pricing = direct
-      ? null
-      : await pricingService.getPricingByServiceCode(
-          (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
-            ? 'biographerPrintOrder'
-            : SELF_PRINTING_SERVICE_CODE,
-        );
-    if (!direct && !pricing) {
-      return NextResponse.json(
-        { success: false, error: 'Self-print pricing not configured.' },
-        { status: 500 },
-      );
-    }
-
-    const currentBalance = await creditService.getAuthorCreditBalance(author.authorId);
     const analytics = await resolveServerAnalyticsContext({
       browserContext: body.analyticsContext,
       attributionId: request.cookies.get('mythoria_attribution')?.value,
@@ -208,7 +192,7 @@ export async function POST(
       userId: author.clerkUserId,
       storyId,
       idempotencyKey: request.headers.get('idempotency-key')?.trim() || randomUUID(),
-      creditsSpent: pricing?.credits ?? 0,
+      creditsSpent: 0,
       ...(body.directOrderId && {
         directOrderId: body.directOrderId,
         directOptions: {
@@ -251,8 +235,6 @@ export async function POST(
         executionId: selfPrintExecutionReference(started.request.queueReference),
         message: 'Self-print workflow already started',
         recipients: normalizedRequestedEmails,
-        creditsDeducted: started.request.creditsSpent,
-        balance: { previous: currentBalance, current: started.remainingCredits },
         adEventId: adEventId.selfPrint(workflowId),
       });
     }
@@ -274,7 +256,8 @@ export async function POST(
       requestedByAuthorId: author.authorId,
       requestedByEmail: author.email,
       includeStoryAuthorEmail: isOwner,
-      ...(direct && { preserveAmbiguous: true, retry: started.duplicate }),
+
+      retry: started.duplicate,
     });
     if (!launched.ok) {
       const t = await getTranslations({
@@ -292,8 +275,7 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          error: t(direct ? 'errors.generic' : 'errors.workflowQueueFailed'),
-          ...(!direct && { creditsDeducted: 0 }),
+          error: t('errors.workflowQueueFailed'),
         },
         { status: 502 },
       );
@@ -307,11 +289,6 @@ export async function POST(
       executionId: workflowResult.executionId,
       message: workflowResult.message ?? 'Self-print workflow started',
       recipients: workflowResult.recipients,
-      creditsDeducted: started.request.creditsSpent,
-      balance: {
-        previous: currentBalance,
-        current: started.remainingCredits,
-      },
       adEventId: adEventId.selfPrint(workflowId),
     });
   } catch (error) {
@@ -322,24 +299,6 @@ export async function POST(
       return NextResponse.json(
         { success: false, error: 'premium_edition_unavailable' },
         { status: 409 },
-      );
-    }
-    if (error instanceof InsufficientProductCreditsError) {
-      const pricing = await pricingService.getPricingByServiceCode(
-        (await pricingService.getStoryProductProfile(storyId)) === 'biographer'
-          ? 'biographerPrintOrder'
-          : SELF_PRINTING_SERVICE_CODE,
-      );
-      const required = pricing?.credits ?? 0;
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Insufficient credits',
-          required,
-          available: error.available,
-          shortfall: Math.max(0, required - error.available),
-        },
-        { status: 402 },
       );
     }
     console.error('Error handling self-print request', error);

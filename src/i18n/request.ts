@@ -1,4 +1,3 @@
-import { directMessages } from './direct-messages';
 import { getRequestConfig } from 'next-intl/server';
 import { routing } from './routing';
 
@@ -21,13 +20,11 @@ export default getRequestConfig(async ({ requestLocale }) => {
     loadingMessages,
     errorsMessages,
     shareModalMessages,
-    creditsDisplayMessages,
     storyReaderMessages,
     notFoundMessages,
     voicesMessages,
     listenStoryMessages,
     selfPrintMessages,
-    creditConfirmationMessages,
     storyCounterMessages,
     storyGenerationProgressMessages,
     storyRatingMessages,
@@ -38,7 +35,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
     signInPageMessages,
     signUpPageMessages,
     tellYourStoryPageMessages,
-    buyCreditsPageMessages,
     publicStoryPageMessages,
     publicStoryChapterMessages,
     storyEditPageMessages,
@@ -61,6 +57,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
     contactUsPageMessages,
     faqMessages,
     faqPageMessages,
+    voucherMessages,
     creditsAndPaymentsMessages,
     cookieConsentMessages,
     landingPagesMessages,
@@ -78,13 +75,11 @@ export default getRequestConfig(async ({ requestLocale }) => {
     import(`../messages/${locale}/Loading.json`).then((module) => module.default),
     import(`../messages/${locale}/Errors.json`).then((module) => module.default),
     import(`../messages/${locale}/ShareModal.json`).then((module) => module.default),
-    import(`../messages/${locale}/CreditsDisplay.json`).then((module) => module.default),
     import(`../messages/${locale}/StoryReader.json`).then((module) => module.default),
     import(`../messages/${locale}/NotFound.json`).then((module) => module.default),
     import(`../messages/${locale}/Voices.json`).then((module) => module.default),
     import(`../messages/${locale}/ListenStory.json`).then((module) => module.default),
     import(`../messages/${locale}/SelfPrintModal.json`).then((module) => module.default),
-    import(`../messages/${locale}/CreditConfirmation.json`).then((module) => module.default),
     import(`../messages/${locale}/StoryCounter.json`).then((module) => module.default),
     import(`../messages/${locale}/StoryGenerationProgress.json`).then((module) => module.default),
     import(`../messages/${locale}/StoryRating.json`).then((module) => module.default),
@@ -95,7 +90,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
     import(`../messages/${locale}/SignInPage.json`).then((module) => module.default),
     import(`../messages/${locale}/SignUpPage.json`).then((module) => module.default),
     import(`../messages/${locale}/TellYourStoryPage.json`).then((module) => module.default),
-    import(`../messages/${locale}/BuyCreditsPage.json`).then((module) => module.default),
     import(`../messages/${locale}/PublicStoryPage.json`).then((module) => module.default),
     import(`../messages/${locale}/PublicStoryChapter.json`).then((module) => module.default),
     import(`../messages/${locale}/StoryEditPage.json`).then((module) => module.default),
@@ -118,6 +112,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
     import(`../messages/${locale}/ContactUsPage.json`).then((module) => module.default),
     import(`../messages/${locale}/Faq.json`).then((module) => module.default),
     import(`../messages/${locale}/FaqPage.json`).then((module) => module.default),
+    import(`../messages/${locale}/Voucher.json`).then((module) => module.default),
     import(`../messages/${locale}/CreditsAndPayments.json`).then((module) => module.default),
     import(`../messages/${locale}/CookieConsent.json`).then((module) => module.default),
     import(`../messages/${locale}/LandingPages.json`).then((module) => module.default),
@@ -154,13 +149,11 @@ export default getRequestConfig(async ({ requestLocale }) => {
     ...ns(loadingMessages, 'Loading'),
     ...ns(errorsMessages, 'Errors'),
     ...ns(shareModalMessages, 'ShareModal'),
-    ...ns(creditsDisplayMessages, 'CreditsDisplay'),
     ...ns(storyReaderMessages, 'StoryReader'),
     ...ns(notFoundMessages, 'NotFound'),
     ...ns(voicesMessages, 'Voices'),
     ...ns(listenStoryMessages, 'ListenStory'),
     ...ns(selfPrintMessages, 'SelfPrintModal'),
-    ...ns(creditConfirmationMessages, 'CreditConfirmation'),
     ...ns(storyCounterMessages, 'StoryCounter'),
     ...ns(storyGenerationProgressMessages, 'StoryGenerationProgress'),
     ...ns(storyRatingMessages, 'StoryRating'),
@@ -171,7 +164,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
     ...ns(signInPageMessages, 'SignInPage'),
     ...ns(signUpPageMessages, 'SignUpPage'),
     ...ns(tellYourStoryPageMessages, 'TellYourStoryPage'),
-    ...ns(buyCreditsPageMessages, 'BuyCreditsPage'),
     ...ns(publicStoryPageMessages, 'PublicStoryPage'),
     ...ns(publicStoryChapterMessages, 'PublicStoryChapter'),
     ...ns(storyEditPageMessages, 'StoryEditPage'),
@@ -194,6 +186,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
     ...ns(contactUsPageMessages, 'ContactUsPage'),
     ...ns(faqMessages, 'Faq'),
     ...ns(faqPageMessages, 'FaqPage'),
+    ...ns(voucherMessages, 'Voucher'),
     ...ns(creditsAndPaymentsMessages, 'CreditsAndPayments'),
     ...ns(cookieConsentMessages, 'CookieConsent'),
     ...ns(landingPagesMessages, 'LandingPages'),
@@ -203,7 +196,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
   };
   return {
     locale: locale as string,
-    messages:
-      process.env.DIRECT_PAYMENTS_ENABLED === 'true' ? directMessages(messages, locale) : messages,
+    messages,
   };
 });

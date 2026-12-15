@@ -3,10 +3,8 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   analyticsOutbox,
-  authorCreditBalances,
   authors,
   characters,
-  creditLedger,
   stories,
   storyCharacters,
   storyGenerationRequests,
@@ -14,11 +12,7 @@ import {
 } from '@/db/schema';
 import { pricingService } from '@/db/services/pricing';
 import { terminalDirectStoryFailures } from '@/lib/direct-story-retry';
-import {
-  consumeDirectOrder,
-  DirectPaymentError,
-  isDirectPaymentsEnabled,
-} from '@/lib/direct-payments';
+import { consumeDirectOrder, DirectPaymentError } from '@/lib/direct-payments';
 import type { ClientAnalyticsContext } from '@/lib/analytics/ecommerce';
 import type { StoryIntent } from '@/constants/intents';
 import { analyticsReference } from '@/lib/analytics/reference';
@@ -98,15 +92,11 @@ export async function startStoryGeneration(
         (terminalDirectStoryFailures.includes(existing.status) ||
           existing.status === 'delivery_failed');
       if (!retryable) {
-        const [balance] = await tx
-          .select({ totalCredits: authorCreditBalances.totalCredits })
-          .from(authorCreditBalances)
-          .where(eq(authorCreditBalances.authorId, input.authorId));
         return {
           storyId: existing.storyId,
           runId: existing.runId,
           status: existing.status,
-          remainingCredits: balance?.totalCredits ?? 0,
+          remainingCredits: 0,
           duplicate: true,
         };
       }
@@ -128,15 +118,11 @@ export async function startStoryGeneration(
         ),
       );
     if (activeRequest) {
-      const [balance] = await tx
-        .select({ totalCredits: authorCreditBalances.totalCredits })
-        .from(authorCreditBalances)
-        .where(eq(authorCreditBalances.authorId, input.authorId));
       return {
         storyId: activeRequest.storyId,
         runId: activeRequest.runId,
         status: activeRequest.status,
-        remainingCredits: balance?.totalCredits ?? 0,
+        remainingCredits: 0,
         duplicate: true,
       };
     }
@@ -177,8 +163,7 @@ export async function startStoryGeneration(
     }
     const { ebook, printed, audiobook } = input.features;
     const billable = { ebook, printed, audiobook };
-    const direct = isDirectPaymentsEnabled() || Boolean(input.directOrderId);
-    if (direct) {
+    {
       if (!ebook || printed || audiobook) {
         throw new DirectPaymentError('incompatible_book_features', 422);
       }
@@ -221,56 +206,17 @@ export async function startStoryGeneration(
         audience: audience.data,
       };
     }
-    const pricing = direct
-      ? { total: 0, breakdown: [] }
-      : await pricingService.calculateCreditsForFeatures(billable, profile);
-    if (!direct && pricing.total <= 0) {
-      throw new Error('No active pricing exists for the selected features');
-    }
-
-    const [balance] = await tx
-      .select({ totalCredits: authorCreditBalances.totalCredits })
-      .from(authorCreditBalances)
-      .where(eq(authorCreditBalances.authorId, input.authorId));
-    const currentBalance = balance?.totalCredits ?? 0;
-    if (direct) {
-      if (!input.directOrderId) throw new DirectPaymentError('payment_required', 402);
-      await consumeDirectOrder(
-        {
-          authorId: input.authorId,
-          orderId: input.directOrderId,
-          product: marker ? 'premium_ebook' : 'ebook',
-          targetId: input.storyId,
-          actionId: runId,
-        },
-        tx,
-      );
-    } else {
-      if (currentBalance < pricing.total) throw new Error('Insufficient credits');
-
-      for (const item of pricing.breakdown) {
-        const creditEventType = ['printOrder', 'biographerPrintOrder'].includes(item.serviceCode)
-          ? 'printOrder'
-          : ['audioBookGeneration', 'biographerAudioBookGeneration'].includes(item.serviceCode)
-            ? 'audioBookGeneration'
-            : 'eBookGeneration';
-        await tx.insert(creditLedger).values({
-          authorId: input.authorId,
-          amount: -item.credits,
-          creditEventType,
-          storyId: input.storyId,
-          idempotencyKey: `story_generation:${runId}:${item.serviceCode}`,
-        });
-      }
-      await tx
-        .update(authorCreditBalances)
-        .set({
-          totalCredits: sql`${authorCreditBalances.totalCredits} - ${pricing.total}`,
-          lastUpdated: new Date(),
-        })
-        .where(eq(authorCreditBalances.authorId, input.authorId));
-    }
-
+    if (!input.directOrderId) throw new DirectPaymentError('payment_required', 402);
+    await consumeDirectOrder(
+      {
+        authorId: input.authorId,
+        orderId: input.directOrderId,
+        product: marker ? 'premium_ebook' : 'ebook',
+        targetId: input.storyId,
+        actionId: runId,
+      },
+      tx,
+    );
     await tx
       .update(stories)
       .set({
@@ -305,8 +251,8 @@ export async function startStoryGeneration(
       idempotencyKey: input.directOrderId
         ? `direct:${input.directOrderId}:${runId}`
         : input.idempotencyKey,
-      creditsSpent: pricing.total,
-      ...(direct && { directOrderId: input.directOrderId }),
+      creditsSpent: 0,
+      directOrderId: input.directOrderId,
       attributionId: input.attributionId,
       clientId: input.analyticsContext?.clientId,
       sessionId: input.analyticsContext?.sessionId,
@@ -331,7 +277,7 @@ export async function startStoryGeneration(
         params: {
           item_id: analyticsReference(input.storyId),
           run_ref: analyticsReference(runId),
-          credits_spent: pricing.total,
+          funding_source: 'direct_payment',
           ...(input.primaryIntent ? { primary_intent: input.primaryIntent } : {}),
         },
       });
@@ -349,7 +295,7 @@ export async function startStoryGeneration(
       storyId: input.storyId,
       runId,
       status: 'queued',
-      remainingCredits: currentBalance - pricing.total,
+      remainingCredits: 0,
       duplicate: false,
     };
   });

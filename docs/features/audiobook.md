@@ -1,12 +1,14 @@
 # Audiobook
 
+Audio generation and recovery use the [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md). Resume the original paid order when delivery fails. Historic credit-funded callbacks remain evidence for reconciliation.
+
 ## User Experience
 
 ### Listen to Your Own Stories (Authenticated)
 
 1. **Open the Listen view** from your story actions. The Listen page is available only to signed-in users and requires the story to be published. If the story is still a draft, the page explains that the story is not available yet. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L128-L262】
 2. **If audio already exists**, the page shows a chapter list with artwork, duration, and playback controls (play/pause, timeline scrubbing, and playback speed). The player supports chapter-by-chapter listening and automatically advances to the next chapter after one finishes. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L526-L571】【F:src/components/AudioPlayer/AudioChapterList.tsx†L41-L206】【F:src/components/AudioPlayer/useAudioPlayer.ts†L21-L182】
-3. **If audio does not exist**, the page prompts you to generate an audiobook. You select a narrator voice, toggle background music, review credit cost vs. balance, and start generation. If credits are insufficient, the UI shows the shortfall and links to pricing. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L662-L793】
+3. **If audio does not exist**, the page prompts you to generate an audiobook. You select a narrator voice, toggle background music, review the euro quote or eligible gift, then confirm and start generation. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L662-L793】
 4. **During generation**, the Listen page checks progress every 10 seconds while visible. If the story is unavailable, it shows a message and a **Check again** button.
 5. **Re-narration** is available even when audio exists. Users can pick a new voice, re-toggle background music, see updated cost, and regenerate the audiobook. The new narration replaces the existing one. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L526-L661】
 
@@ -18,7 +20,7 @@
 
 ### Premium illustrated editions
 
-The published edition's **Listen** view uses the existing voice selector, background-music preference, credit cost, and progress display. Tracks are labeled by printed page number and advance in reading order. Illustration-only pages are skipped. If an edition is corrected, the updated edition is eligible for a fresh narration and playback routes require tracks from that edition's revision. Re-narrating the same revision replaces the track list on successful completion.
+The published edition's **Listen** view uses the existing voice selector, background-music preference, euro quote, and progress display. Tracks are labeled by printed page number and advance in reading order. Illustration-only pages are skipped. If an edition is corrected, the updated edition is eligible for a fresh narration and playback routes require tracks from that edition's revision. Re-narrating the same revision replaces the track list on successful completion.
 
 Premium artwork and audio use private storage. The owner listener requires authentication. A publicly published book can expose its current audiobook through the public listener. Public requests recheck the current publication on every audio request. Shared read links retain their reading permissions. Premium tracks use in-browser playback and downloads. MCP can find the current edition's narrated pages and link customers to the owner listener for purchase.
 
@@ -32,7 +34,7 @@ Conventional story Listen pages show a Cast bar when the Cast SDK is available. 
 
 ### Key Entry Points
 
-- **Authenticated Listen page**: `src/app/[locale]/stories/listen/[storyId]/page.tsx` loads story data, chapters, credits, and pricing; also orchestrates generation and playback. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L116-L734】
+- **Authenticated Listen page**: `src/app/[locale]/stories/listen/[storyId]/page.tsx` loads story data, chapters, and the current quote; also orchestrates generation and playback. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L116-L734】
 - **Public Listen page**: `src/app/[locale]/p/[slug]/listen/page.tsx` loads the public story and renders the same audio player UI when audio is available. 【F:src/app/[locale]/p/[slug]/listen/page.tsx†L52-L203】
 - **Audio player UI**: `src/components/AudioPlayer/AudioChapterList.tsx` renders per-chapter controls, timeline scrubbing, and speed selection. 【F:src/components/AudioPlayer/AudioChapterList.tsx†L41-L206】
 - **Local playback engine**: `src/components/AudioPlayer/useAudioPlayer.ts` manages HTMLAudioElement instances, progress, auto-advance, and error handling. 【F:src/components/AudioPlayer/useAudioPlayer.ts†L1-L237】
@@ -50,14 +52,14 @@ Conventional story Listen pages show a Cast bar when the Cast SDK is available. 
 ### Generation Workflow (Audio Conversion)
 
 1. The Listen page calls **`POST /api/stories/{storyId}/generate-audiobook`** with `voice` and `includeBackgroundMusic`. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L320-L378】
-2. The API validates ownership + published status, checks the credit balance, deducts credits, and sets `audiobookStatus = generating`. 【F:src/app/api/stories/[storyId]/generate-audiobook/route.ts†L15-L86】
-3. A Pub/Sub message is published to trigger the async narration workflow. If publishing fails, the API rolls back the story status and refunds credits. 【F:src/app/api/stories/[storyId]/generate-audiobook/route.ts†L73-L108】【F:src/lib/pubsub.ts†L3-L32】
+2. The API validates ownership + published status, verifies the direct order or survey gift, and sets `audiobookStatus = generating`. 【F:src/app/api/stories/[storyId]/generate-audiobook/route.ts†L15-L86】
+3. A Pub/Sub message is published to trigger the async narration workflow. If publishing fails, the API marks the original request for recovery or available balance restoration. 【F:src/app/api/stories/[storyId]/generate-audiobook/route.ts†L73-L108】【F:src/lib/pubsub.ts†L3-L32】
 4. The Listen page and standalone progress panel share `useAudiobookProgress`. They poll `/api/stories/{storyId}/audiobook-progress` during generation and after transient errors. HTTP 404 stops automatic checks for that story, including when the tab becomes visible again. The user can retry manually.
 
-### Credit & Pricing Data
+### Current pricing and legacy compatibility
 
-- **Credits** are fetched from `/api/my-credits` and displayed alongside the audiobook cost. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L216-L258】【F:src/app/api/my-credits/route.ts†L1-L38】
-- **Pricing** is fetched from `/api/pricing`, which maps the audiobook option to the credit pricing configuration. 【F:src/app/[locale]/stories/listen/[storyId]/page.tsx†L216-L262】【F:src/app/api/pricing/route.ts†L1-L48】
+- Use the direct checkout quote and available balance. Historical purchases remain available in Payment History.
+- The direct catalogue supplies the audiobook amount. An eligible survey gift follows its own entitlement flow.
 
 ### Audio Playback & Streaming
 

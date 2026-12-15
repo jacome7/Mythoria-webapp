@@ -40,6 +40,7 @@ describe('GET /api/e/c/campaign/[recipientRecordId]/[linkId]', () => {
   const env = { ...process.env };
   beforeEach(() => {
     jest.clearAllMocks();
+    delete process.env.DIRECT_PAYMENTS_ENABLED;
     process.env.SURVEY_LINK_SECRET = SECRET;
     process.env.NEXT_PUBLIC_BASE_URL = BASE_URL;
     recordCampaignClickMock.mockResolvedValue({
@@ -53,11 +54,21 @@ describe('GET /api/e/c/campaign/[recipientRecordId]/[linkId]', () => {
     process.env = env;
   });
 
-  it('keeps existing destinations working', async () => {
+  it('redirects saved credit links to pricing even while new checkout is paused', async () => {
+    process.env.DIRECT_PAYMENTS_ENABLED = 'false';
     const res = await call('buy-credits');
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(`${BASE_URL}/pt-PT/buy-credits`);
+    expect(res.headers.get('location')).toBe(`${BASE_URL}/pt-PT/pricing`);
     expect(recordCampaignClickMock).toHaveBeenCalledWith(RECIPIENT_ID, 'buy-credits');
+  });
+
+  it('keeps the historic tracked link identifier and campaign attribution when sending visitors to current pricing', async () => {
+    process.env.DIRECT_PAYMENTS_ENABLED = 'true';
+    const res = await call('buy-credits');
+
+    expect(res.headers.get('location')).toBe(`${BASE_URL}/pt-PT/pricing`);
+    expect(recordCampaignClickMock).toHaveBeenCalledWith(RECIPIENT_ID, 'buy-credits');
+    expect(res.cookies.get(EMAIL_CAMPAIGN_ATTRIBUTION_COOKIE)?.value).toBe(RECIPIENT_ID);
   });
 
   it('rejects unknown link ids', async () => {

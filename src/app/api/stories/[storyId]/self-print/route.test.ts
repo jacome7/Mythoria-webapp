@@ -73,7 +73,7 @@ jest.mock('@/lib/openai-ads/context', () => ({
 }));
 
 import type { NextRequest } from 'next/server';
-import { InsufficientProductCreditsError } from '@/lib/product-generation';
+import { DirectPaymentError } from '@/lib/direct-payments';
 import { encodePremiumSelfPrintPin } from '@/lib/premium-children-book/self-print';
 import { POST } from './route';
 
@@ -150,7 +150,7 @@ describe('POST /api/stories/[storyId]/self-print', () => {
     const response = await POST(request(), { params: Promise.resolve({ storyId: 'story-1' }) });
     expect(response.status).toBe(200);
     expect(startProductGenerationMock).toHaveBeenCalledWith(
-      expect.objectContaining({ actionType: 'self_print', creditsSpent: 4 }),
+      expect.objectContaining({ actionType: 'self_print', creditsSpent: 0 }),
     );
     const [path, init] = sgwFetchMock.mock.calls[0];
     expect(path).toBe('/print/self-service');
@@ -180,7 +180,11 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       remainingCredits: 6,
     });
     const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    sgwFetchMock.mockRejectedValueOnce(new Error('Unknown execution outcome'));
+    sgwFetchMock
+      .mockResolvedValueOnce({ ok: false })
+      .mockRejectedValueOnce(new Error('Unknown execution outcome'))
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: false });
     sgwFetchMock.mockResolvedValueOnce({
       ok: true,
       status: 202,
@@ -192,7 +196,11 @@ describe('POST /api/stories/[storyId]/self-print', () => {
     await expect(pending.json()).resolves.toMatchObject({ retryable: true });
     expect(compensateProductGenerationMock).not.toHaveBeenCalled();
     expect((await POST(request({ generateCMYK: false }), context)).status).toBe(200);
-    expect(sgwFetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    expect(
+      sgwFetchMock.mock.calls
+        .filter(([url]) => url === '/print/self-service')
+        .map(([, init]) => JSON.parse(init.body)),
+    ).toEqual([
       expect.objectContaining({
         premiumBook: expect.objectContaining(premiumBook),
         workflowId: pinnedRequest.runId,
@@ -238,25 +246,15 @@ describe('POST /api/stories/[storyId]/self-print', () => {
     expect(sgwFetchMock).not.toHaveBeenCalled();
   });
 
-  it('returns 402 with balance payload when credits are insufficient', async () => {
-    getAuthorCreditBalanceMock.mockResolvedValue(1);
-    startProductGenerationMock.mockRejectedValue(new InsufficientProductCreditsError(1));
-
-    const response = (await POST(request({ email: 'reader@example.com' }), {
-      params: Promise.resolve({ storyId: 'story-1' }),
-    })) as { status: number; json: () => Promise<unknown> };
-
+  it('requires a valid direct order', async () => {
+    startProductGenerationMock.mockRejectedValueOnce(
+      new DirectPaymentError('payment_required', 402),
+    );
+    const response = await POST(request(), { params: Promise.resolve({ storyId: 'story-1' }) });
     expect(response.status).toBe(402);
-    await expect(response.json()).resolves.toEqual({
-      success: false,
-      error: 'Insufficient credits',
-      required: 4,
-      available: 1,
-      shortfall: 3,
-    });
+    expect(await response.json()).toMatchObject({ error: 'payment_required' });
     expect(sgwFetchMock).not.toHaveBeenCalled();
   });
-
   it('compensates the durable request with a localized error when enqueue fails', async () => {
     getAuthorCreditBalanceMock.mockResolvedValue(10);
     startProductGenerationMock.mockResolvedValue({
@@ -265,7 +263,11 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       duplicate: false,
     });
     const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    sgwFetchMock.mockRejectedValue(new Error('queue down'));
+    sgwFetchMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ success: false }),
+    });
 
     const response = (await POST(request({ emails: ['reader@example.com'] }), {
       params: Promise.resolve({ storyId: 'story-1' }),
@@ -275,14 +277,13 @@ describe('POST /api/stories/[storyId]/self-print', () => {
     await expect(response.json()).resolves.toEqual({
       success: false,
       error: 'Não foi possível iniciar a impressão.',
-      creditsDeducted: 0,
     });
 
     expect(startProductGenerationMock).toHaveBeenCalledWith(
       expect.objectContaining({
         actionType: 'self_print',
         idempotencyKey: 'request-1',
-        creditsSpent: 4,
+        creditsSpent: 0,
       }),
     );
     expect(compensateProductGenerationMock).toHaveBeenCalledWith(
@@ -291,8 +292,8 @@ describe('POST /api/stories/[storyId]/self-print', () => {
       'workflow_enqueue_failed',
     );
     expect(errorLog).toHaveBeenCalledWith(
-      'Self-print workflow threw',
-      expect.objectContaining({ error: new Error('queue down') }),
+      'Self-print workflow enqueue failed',
+      expect.objectContaining({ status: 400 }),
     );
   });
 

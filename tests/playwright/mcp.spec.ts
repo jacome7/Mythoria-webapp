@@ -61,14 +61,14 @@ test.describe('MCP endpoint', () => {
   test('mythoria.help.search returns ranked FAQ matches', async ({ request }) => {
     const response = await postTool(request, 'mythoria.help.search', {
       locale: 'en-US',
-      question: 'How do credits work?',
+      question: 'How is my euro balance used at checkout?',
     });
     expect(response.ok()).toBeTruthy();
     const body = await response.json();
     expect(body.result?.isError).not.toBe(true);
     const payload = JSON.parse(body.result?.content?.[0]?.text ?? '{}');
     expect(payload.locale).toBe('en-US');
-    expect(payload.question).toBe('How do credits work?');
+    expect(payload.question).toBe('How is my euro balance used at checkout?');
     expect(Array.isArray(payload.matches)).toBeTruthy();
     expect(payload.matches.length).toBeGreaterThan(0);
   });
@@ -101,7 +101,7 @@ test.describe('MCP endpoint', () => {
     expect(body.result?.content?.[0]?.text).toMatch(/Authentication required/i);
   });
 
-  test('sharing and credit-eligibility tools require auth', async ({ request }) => {
+  test('sharing and payment history tools require auth', async ({ request }) => {
     const shareResponse = await postTool(request, 'mythoria.story.share_state', {
       storyId: 'story-1',
     });
@@ -110,13 +110,11 @@ test.describe('MCP endpoint', () => {
     expect(shareBody.result?.isError).toBe(true);
     expect(shareBody.result?.content?.[0]?.text).toMatch(/Authentication required/i);
 
-    const eligibilityResponse = await postTool(request, 'mythoria.credits.check_eligibility', {
-      action: 'ebook',
-    });
-    const eligibilityBody = await eligibilityResponse.json();
-    expect(eligibilityResponse.ok()).toBeTruthy();
-    expect(eligibilityBody.result?.isError).toBe(true);
-    expect(eligibilityBody.result?.content?.[0]?.text).toMatch(/Authentication required/i);
+    const historyResponse = await postTool(request, 'mythoria.account.payment_history');
+    const historyBody = await historyResponse.json();
+    expect(historyResponse.ok()).toBeTruthy();
+    expect(historyBody.result?.isError).toBe(true);
+    expect(historyBody.result?.content?.[0]?.text).toMatch(/Authentication required/i);
   });
 
   test('story reading tools expose mixed noauth/oauth security schemes', async ({ request }) => {

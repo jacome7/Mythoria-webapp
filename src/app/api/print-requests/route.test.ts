@@ -118,7 +118,13 @@ describe('POST /api/print-requests', () => {
 
   it('recovers a direct print by its order ID without accepting replacement checkout inputs', async () => {
     mockRecoverPrintCheckout.mockResolvedValueOnce({
-      request: { id: 'print-1', storyId, status: 'requested', requestedAt: new Date() },
+      request: {
+        id: 'print-1',
+        storyId,
+        status: 'requested',
+        requestedAt: new Date(),
+        printingOptions: { directOrderId: intentId, paidAmountCents: 2700, fasterDeliveryCents: 0 },
+      },
       fulfillment: { creditsSpent: 0, copies: 1 },
     });
     const url = new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt');
@@ -130,6 +136,10 @@ describe('POST /api/print-requests', () => {
       }),
     );
     expect(response.status).toBe(200);
+    const { request: recovered } = await response.json();
+    expect(recovered).toMatchObject({ paidAmountCents: 2700, fasterDeliveryCents: 0 });
+    expect(recovered).not.toHaveProperty('creditsSpent');
+    expect(recovered).not.toHaveProperty('fasterDeliveryCredits');
     expect(mockRecoverPrintCheckout).toHaveBeenCalledWith({ directOrderId: intentId }, 'author-1');
     expect(mockStartPrintCheckout).not.toHaveBeenCalled();
   });

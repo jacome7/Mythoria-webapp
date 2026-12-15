@@ -11,21 +11,30 @@ const printQuestions = {
   'es-ES': '¿Puedo regalar el libro impreso?',
 };
 
+const euro = (locale: 'pt-PT' | 'es-ES', cents: number) =>
+  new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 0,
+  }).format(cents / 100);
+
+const print = (locale: 'pt-PT' | 'es-ES') => euro(locale, DIRECT_PRINT_PRICES.softcover.firstCopy);
+const ebook = (locale: 'pt-PT' | 'es-ES') => euro(locale, DIRECT_PRICES.ebook);
+const extraChapter = (locale: 'pt-PT' | 'es-ES') => euro(locale, DIRECT_PRINT_EXTRA_CHAPTER_CENTS);
+
 const portuguese: LandingPageContent = {
   translationKey: 'christmas-gifts',
   locale: 'pt-PT',
   pricingExample: {
     description:
-      'Numa conta nova, os 5 créditos de boas-vindas pagam a primeira história digital. Se quiser oferecê-la em papel, este é o exemplo de um livro de capa mole com quatro capítulos, entregue em Portugal.',
+      'O seu primeiro e-book standard é grátis e pode lê-lo e partilhá-lo online. Se quiser oferecer a história em papel, veja o exemplo de um exemplar A5 de capa mole com até quatro capítulos e entrega normal em Portugal.',
     lines: [
-      { label: 'Criar a história digital · 5 créditos de boas-vindas', amount: '0 €' },
-      { label: 'Imprimir um exemplar · 22 créditos', amount: '≈ 18,33 €' },
-      { label: 'Entrega em casa · 5 créditos', amount: '≈ 4,17 €' },
-      { label: 'Impressão e entrega · 27 créditos', amount: '≈ 22,50 €' },
+      { label: 'Primeiro e-book standard', amount: euro('pt-PT', 0) },
+      { label: 'Cada e-book standard seguinte', amount: ebook('pt-PT') },
+      { label: 'Um exemplar A5 de capa mole com entrega normal', amount: print('pt-PT') },
     ],
-    checkout:
-      'Quanto paga? 25 € pelo pack de 30 créditos. Usa 27 na encomenda e fica com 3 para outra ocasião.',
-    note: 'Exemplo de 24 de novembro de 2026. Os equivalentes em euros usam o preço deste pack. A partir do quinto capítulo, a impressão custa mais 1 crédito por capítulo e por exemplar. O exemplo é para a edição normal de capa mole. Confirme o total e a morada antes de encomendar.',
+    checkout: `Com o primeiro e-book standard, o total deste exemplo é ${print('pt-PT')}. Se já tiver usado a oferta, acrescem ${ebook('pt-PT')} pelo novo e-book.`,
+    note: `O audiolivro e o PDF para impressão são opcionais e pagos à parte. A partir do quinto capítulo, o livro A5 custa mais ${extraChapter('pt-PT')} por capítulo e por exemplar. Exemplares adicionais e entrega mais rápida também têm um custo. Confirme a disponibilidade e o total para a sua morada antes de encomendar.`,
   },
   slug: 'prendas-de-natal-para-criancas',
   title: 'Prendas de Natal para crianças: uma história personalizada',
@@ -162,8 +171,7 @@ const portuguese: LandingPageContent = {
     },
     {
       question: printQuestions['pt-PT'],
-      answer:
-        'Sim, quando disponível para a morada. No exemplo acima, um livro de capa mole com quatro capítulos e entrega em Portugal custa 27 créditos: compra um pack de 30 por 25 € e ficam 3 créditos. Confirme o total antes de encomendar.',
+      answer: `Sim, se houver entrega na sua morada. Um exemplar A5 de capa mole com até quatro capítulos e entrega normal em Portugal custa ${print('pt-PT')}. O primeiro e-book standard é grátis. Se já tiver usado a oferta, o novo e-book custa ${ebook('pt-PT')}. Confirme o total antes de encomendar.`,
     },
     {
       question: 'Posso ler um livro inteiro antes de começar?',
@@ -192,16 +200,14 @@ const spanish: LandingPageContent = {
   locale: 'es-ES',
   pricingExample: {
     description:
-      'Al abrir una cuenta, los 5 créditos de bienvenida cubren tu primer cuento digital. Si quieres regalarlo en papel, este es el ejemplo de un libro de tapa blanda de cuatro capítulos, con entrega en España.',
+      'Tu primer e-book estándar es gratis y puedes leerlo y compartirlo en línea. Si quieres regalar el cuento en papel, este ejemplo incluye un ejemplar de tapa blanda A5 de hasta cuatro capítulos y envío estándar a España.',
     lines: [
-      { label: 'Crear el cuento digital · 5 créditos de bienvenida', amount: '0 €' },
-      { label: 'Imprimir un ejemplar · 22 créditos', amount: '≈ 18,33 €' },
-      { label: 'Envío a domicilio · 5 créditos', amount: '≈ 4,17 €' },
-      { label: 'Impresión y envío · 27 créditos', amount: '≈ 22,50 €' },
+      { label: 'Primer e-book estándar', amount: euro('es-ES', 0) },
+      { label: 'Cada e-book estándar siguiente', amount: ebook('es-ES') },
+      { label: 'Un ejemplar de tapa blanda A5 con envío estándar', amount: print('es-ES') },
     ],
-    checkout:
-      '¿Cuánto pagas? 25 € por el pack de 30 créditos. Usas 27 en el pedido y te quedan 3 para otra ocasión.',
-    note: 'Ejemplo del 24 de noviembre de 2026. Los importes aproximados en euros se calculan al precio de este pack. A partir del quinto capítulo, la impresión cuesta 1 crédito más por capítulo y ejemplar. El ejemplo corresponde a la edición estándar de tapa blanda. Comprueba el total y la dirección antes de hacer el pedido.',
+    checkout: `Con el primer e-book estándar, el total de este ejemplo es de ${print('es-ES')}. Si ya has usado la oferta, el nuevo e-book cuesta ${ebook('es-ES')} más.`,
+    note: `El audiolibro y el PDF para imprimir son opcionales y se pagan por separado. A partir del quinto capítulo, el libro A5 cuesta ${extraChapter('es-ES')} más por capítulo y ejemplar. Los ejemplares adicionales y el envío más rápido también tienen un coste. Comprueba la disponibilidad y el total para tu dirección antes de hacer el pedido.`,
   },
   slug: 'regalos-de-navidad-y-reyes-para-ninos',
   title: 'Regalos de Navidad y Reyes para niños: un cuento personalizado',
@@ -337,8 +343,7 @@ const spanish: LandingPageContent = {
     },
     {
       question: printQuestions['es-ES'],
-      answer:
-        'Sí, cuando esté disponible para la dirección de entrega. En el ejemplo anterior, un libro de tapa blanda de cuatro capítulos con envío a España cuesta 27 créditos: compras un pack de 30 por 25 € y te quedan 3 créditos. Comprueba el total antes de hacer el pedido.',
+      answer: `Sí, si podemos enviarlo a tu dirección. Un ejemplar de tapa blanda A5 de hasta cuatro capítulos con envío estándar a España cuesta ${print('es-ES')}. El primer e-book estándar es gratis. Si ya has usado la oferta, el nuevo e-book cuesta ${ebook('es-ES')}. Comprueba el total antes de hacer el pedido.`,
     },
     {
       question: '¿Puedo leer un libro entero antes de empezar?',
@@ -363,59 +368,3 @@ const spanish: LandingPageContent = {
 };
 
 export const christmasLandingPages = [portuguese, spanish];
-
-export function withChristmasDirectPricing(page: LandingPageContent): LandingPageContent {
-  const { locale, translationKey } = page;
-  if (translationKey !== 'christmas-gifts' || (locale !== 'pt-PT' && locale !== 'es-ES')) {
-    return page;
-  }
-
-  const euro = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: 'EUR',
-    minimumFractionDigits: 0,
-  });
-  const free = euro.format(0);
-  const ebook = euro.format(DIRECT_PRICES.ebook / 100);
-  const print = euro.format(DIRECT_PRINT_PRICES.softcover.firstCopy / 100);
-  const extraChapter = euro.format(DIRECT_PRINT_EXTRA_CHAPTER_CENTS / 100);
-
-  const { pricingExample, printAnswer } =
-    locale === 'pt-PT'
-      ? {
-          pricingExample: {
-            description:
-              'O seu primeiro e-book standard é grátis e pode lê-lo e partilhá-lo online. Se quiser oferecer a história em papel, veja o exemplo de um exemplar A5 de capa mole com até quatro capítulos e entrega normal em Portugal.',
-            lines: [
-              { label: 'Primeiro e-book standard', amount: free },
-              { label: 'Cada e-book standard seguinte', amount: ebook },
-              { label: 'Um exemplar A5 de capa mole com entrega normal', amount: print },
-            ],
-            checkout: `Com o primeiro e-book standard, o total deste exemplo é ${print}. Se já tiver usado a oferta, acrescem ${ebook} pelo novo e-book.`,
-            note: `O audiolivro e o PDF para impressão são opcionais e pagos à parte. A partir do quinto capítulo, o livro A5 custa mais ${extraChapter} por capítulo e por exemplar. Exemplares adicionais e entrega mais rápida também têm um custo. Confirme a disponibilidade e o total para a sua morada antes de encomendar.`,
-          },
-          printAnswer: `Sim, se houver entrega na sua morada. Um exemplar A5 de capa mole com até quatro capítulos e entrega normal em Portugal custa ${print}. O primeiro e-book standard é grátis. Se já tiver usado a oferta, o novo e-book custa ${ebook}. Confirme o total antes de encomendar.`,
-        }
-      : {
-          pricingExample: {
-            description:
-              'Tu primer e-book estándar es gratis y puedes leerlo y compartirlo en línea. Si quieres regalar el cuento en papel, este ejemplo incluye un ejemplar de tapa blanda A5 de hasta cuatro capítulos y envío estándar a España.',
-            lines: [
-              { label: 'Primer e-book estándar', amount: free },
-              { label: 'Cada e-book estándar siguiente', amount: ebook },
-              { label: 'Un ejemplar de tapa blanda A5 con envío estándar', amount: print },
-            ],
-            checkout: `Con el primer e-book estándar, el total de este ejemplo es de ${print}. Si ya has usado la oferta, el nuevo e-book cuesta ${ebook} más.`,
-            note: `El audiolibro y el PDF para imprimir son opcionales y se pagan por separado. A partir del quinto capítulo, el libro A5 cuesta ${extraChapter} más por capítulo y ejemplar. Los ejemplares adicionales y el envío más rápido también tienen un coste. Comprueba la disponibilidad y el total para tu dirección antes de hacer el pedido.`,
-          },
-          printAnswer: `Sí, si podemos enviarlo a tu dirección. Un ejemplar de tapa blanda A5 de hasta cuatro capítulos con envío estándar a España cuesta ${print}. El primer e-book estándar es gratis. Si ya has usado la oferta, el nuevo e-book cuesta ${ebook}. Comprueba el total antes de hacer el pedido.`,
-        };
-
-  return {
-    ...page,
-    pricingExample,
-    faq: page.faq.map((item) =>
-      item.question === printQuestions[locale] ? { ...item, answer: printAnswer } : item,
-    ),
-  };
-}

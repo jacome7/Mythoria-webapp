@@ -1,7 +1,7 @@
 {
   "DeleteAccount": {
     "title": "Supprimer le compte",
-    "subtitle": "Supprimez en permanence votre compte et toutes les données associées de Mythoria",
+    "subtitle": "Supprimez définitivement votre compte et vos contenus personnels.",
     "notLoggedIn": {
       "title": "Instructions de suppression du compte",
       "description": "Connectez-vous au compte Mythoria que vous souhaitez supprimer. Vous reviendrez sur cette page après la connexion.",
@@ -9,7 +9,7 @@
       "steps": {
         "title": "Après la connexion",
         "step1": "Sélectionnez « {deleteButton} ».",
-        "step2": "Saisissez l’adresse e-mail de votre compte, puis sélectionnez « {confirmButton} » pour confirmer."
+        "step2": "Vérifie ton solde éventuel, saisis ton adresse e-mail et sélectionne « {confirmButton} »."
       },
       "contact": "Si vous ne parvenez pas à vous connecter, écrivez à <email></email> pour obtenir de l’aide avec votre demande de suppression."
     },
@@ -20,7 +20,7 @@
         "title": "Ce qui sera supprimé:",
         "item1": "Votre profil et vos informations personnelles",
         "item2": "Tous vos livres et histoires créés",
-        "item3": "Tout crédite en attente de votre compte",
+        "item3": "Votre solde restant et vos retouches inutilisées",
         "item4": "L'historique et les préférences de votre compte"
       },
       "deleteButton": "Supprimer mon compte"
@@ -32,22 +32,25 @@
       "emailMismatch": "L'adresse e-mail ne correspond pas à l'e-mail de votre compte",
       "cancel": "Annuler",
       "confirmDelete": "Supprimer le compte",
-      "deleting": "Suppression ..."
+      "deleting": "Suppression ...",
+      "forfeit": "Je comprends qu’en fermant mon compte, je perds définitivement mon solde de {amount}."
     },
     "warning": {
       "title": "Avertissement: cette action est irréversible",
-      "description": "Une fois votre compte supprimé, toutes vos données, y compris les livres créés, les crédits en attente et les informations personnelles seront supprimés en permanence et ne peuvent pas être récupérés."
+      "description": "Vos livres et votre profil seront définitivement supprimés. Nous conservons les justificatifs financiers nécessaires à la comptabilité et aux remboursements."
     },
     "legal": {
-      "title": "Conformité légale",
-      "description": "Ce processus de suppression est conforme à l'article 17 du RGPD (droit à l'effacement) et aux termes de la plate-forme Facebook Section 3 (d) (i), en vous assurant votre droit de supprimer vos données personnelles."
+      "title": "Tes droits",
+      "description": "La fermeture de ton compte ne modifie pas tes droits légaux au remboursement. Pour toute question sur un paiement, contacte notre équipe."
     },
     "errors": {
       "deletionFailed": "La suppression du compte a échoué. Veuillez réessayer ou contacter le support si le problème persiste.",
       "networkError": "Une erreur de réseau s'est produite. Veuillez vérifier votre connexion et réessayer.",
       "failedToDeleteAccount": "Échec de la suppression du compte. Veuillez réessayer plus tard.",
       "deletionError": "Une erreur s'est produite lors de la suppression de votre compte. Veuillez contacter l'assistance pour obtenir de l'aide.",
-      "deletionAlert": "Une erreur s'est produite lors de la suppression de votre compte. Veuillez réessayer ou contacter le support."
+      "deletionAlert": "Une erreur s'est produite lors de la suppression de votre compte. Veuillez réessayer ou contacter le support.",
+      "changed": "Votre solde a changé. Vérifiez le nouveau montant avant de confirmer.",
+      "pending": "Un paiement, un remboursement ou une commande est en cours. Attendez la fin de l’opération ou contactez l’assistance avant de supprimer votre compte."
     }
   }
 }

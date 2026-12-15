@@ -50,6 +50,7 @@ import {
   drainDurableOutboxes,
   publishGenerations,
 } from './outbox';
+import { authorCreditBalances, creditLedger, paymentReviews } from '@/db/schema';
 
 function selectionFor(rows: unknown[]) {
   const limit = jest.fn().mockResolvedValue(rows);
@@ -85,9 +86,14 @@ function mockUpdateSequence(returningRows: unknown[][]) {
   return set;
 }
 
-function compensationSelect(request: Record<string, unknown>) {
+function compensationSelect(request: Record<string, unknown>, ledger: unknown[] = []) {
   const locked = { where: () => ({ for: async () => [request] }) };
-  return jest.fn(() => ({ from: () => ({ ...locked, innerJoin: () => locked }) }));
+  return jest.fn(() => ({
+    from: (table: unknown) =>
+      table === creditLedger
+        ? { where: async () => ledger }
+        : { ...locked, innerJoin: () => locked },
+  }));
 }
 
 describe('durable outbox drains', () => {
@@ -525,7 +531,7 @@ describe('durable outbox drains', () => {
     }
   });
 
-  it('issues one idempotent compensation after permanent delivery failure', async () => {
+  it('records idempotent review evidence after permanent legacy delivery failure', async () => {
     mockPendingRows([
       {
         runId: 'run-1',
@@ -543,28 +549,23 @@ describe('durable outbox drains', () => {
       },
     ]);
     publishStoryRequestMock.mockRejectedValue(new Error('Pub/Sub unavailable'));
-    const returning = jest
-      .fn()
-      .mockResolvedValueOnce([{ id: 'refund-1' }])
-      .mockResolvedValueOnce([]);
-    const insertValues = jest.fn(() => ({
-      onConflictDoNothing: jest.fn(() => ({
-        returning,
-      })),
+    const onConflictDoNothing = jest.fn();
+    const insertValues = jest.fn(() => ({ onConflictDoNothing }));
+    const set = jest.fn(() => ({
+      where: () => ({ returning: async () => [{ storyId: 'story-1' }] }),
     }));
     const tx = {
-      select: compensationSelect({
-        runId: 'run-1',
-        authorId: 'author-1',
-        storyId: 'story-1',
-        creditsSpent: 3,
-      }),
+      select: compensationSelect(
+        {
+          runId: 'run-1',
+          authorId: 'author-1',
+          storyId: 'story-1',
+          creditsSpent: 3,
+        },
+        [{ key: 'story_generation:run-1:eBookGeneration', amount: -3, type: 'eBookGeneration' }],
+      ),
       insert: jest.fn(() => ({ values: insertValues })),
-      update: jest.fn(() => ({
-        set: jest.fn(() => ({
-          where: () => ({ returning: async () => [{ storyId: 'story-1' }] }),
-        })),
-      })),
+      update: jest.fn(() => ({ set })),
     };
     transactionMock.mockImplementation(async (callback) => callback(tx));
 
@@ -573,13 +574,23 @@ describe('durable outbox drains', () => {
 
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({
-        amount: 3,
-        creditEventType: 'refund',
-        idempotencyKey: 'story_generation_refund:run-1',
+        authorId: 'author-1',
+        key: 'story_generation:run-1',
+        reason: 'unresolved_legacy_debit',
       }),
     );
     expect(insertValues).toHaveBeenCalledTimes(2);
-    expect(tx.update).toHaveBeenCalledTimes(5);
+    expect(onConflictDoNothing).toHaveBeenCalledTimes(2);
+    expect(tx.insert).toHaveBeenCalledWith(paymentReviews);
+    expect(tx.insert).not.toHaveBeenCalledWith(creditLedger);
+    expect(tx.update).not.toHaveBeenCalledWith(authorCreditBalances);
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'delivery_failed',
+        terminalAt: expect.any(Date),
+        compensatedAt: null,
+      }),
+    );
   });
 
   it('does not publish when another drain already owns the atomic claim', async () => {

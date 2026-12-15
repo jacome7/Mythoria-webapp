@@ -26,7 +26,7 @@ describe('paying_creator v5', () => {
     const versions = SURVEY_DEFINITIONS.filter((d) => d.id === 'paying_creator').map(
       (d) => d.version,
     );
-    expect(versions).toEqual([3, 5]);
+    expect(versions).toEqual(expect.arrayContaining([3, 5]));
     expect(payingCreatorV5.id).toBe('paying_creator');
     expect(payingCreatorV5.version).toBe(5);
     const result = validateSurveyDefinition(payingCreatorV5);

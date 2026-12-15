@@ -10,8 +10,8 @@
     "pricing": {
       "eyebrow": "Precios transparentes",
       "title": "Consulta el coste antes de crear",
-      "body": "El coste actual en créditos se muestra antes de cada confirmación. Consulta la tabla para comparar el ebook, el audiolibro, el PDF y la impresión.",
-      "cta": "Ver precios y créditos"
+      "body": "Antes de confirmar, verás el total, el importe cubierto por tu saldo y lo que vas a pagar. Compara eBooks, audiolibros, PDF para imprimir y ejemplares impresos.",
+      "cta": "Ver precios"
     },
     "related": {
       "guideEyebrow": "Guía detallada",

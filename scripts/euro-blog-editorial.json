@@ -1,0 +1,189 @@
+{
+  "art-of-ilustration": {
+    "de-DE": {
+      "before": "49034ee8b35eae4de3995450c21f08037094e8ab6ae797d1a016bb2f2de23335",
+      "after": "e93867e3db24282a5c54ead2aadc88072db58adb1d266047d257047802cb4b47",
+      "replacements": [
+        {
+          "find": "spart Zeit, Nerven und ja, auch Credits/Kosten",
+          "replace": "spart Zeit und Nerven und senkt den Bearbeitungsaufwand"
+        }
+      ]
+    },
+    "en-US": {
+      "before": "c8751de4fa4c9f4e1f367f280d34e773d0b7fe765cf7f7796bf2d8dc97035fff",
+      "after": "4d499daca8de72fa4fd765fd63bc593b7f0b2dc95976403084e294b05b2424c8",
+      "replacements": [
+        {
+          "find": "saves time, headaches, and yes, credits/costs",
+          "replace": "saves time, reduces frustration, and keeps editing costs down"
+        }
+      ]
+    },
+    "es-ES": {
+      "before": "868c57ba89de909b85751cdd56e4aa5db0e03ca39379a03b10cb4dfbb79cdb5d",
+      "after": "b8897225cb6bcb3dda21d6319a03ff20578cf76fb37f53ab09e8d74c09f57a88",
+      "replacements": [
+        {
+          "find": "ahorra tiempo, dolores de cabeza y, sí, créditos/costes",
+          "replace": "ahorra tiempo, reduce los quebraderos de cabeza y contiene los costes de edición"
+        }
+      ]
+    },
+    "fr-FR": {
+      "before": "d537bd2605861194839587ddbca8e5742644a1833bcdbfc79bb53814506c4619",
+      "after": "0fb6462f290007814c1f13e4e1d566c5665f19e5cb13c272856c7623f1f384b3",
+      "replacements": [
+        {
+          "find": "fait gagner du temps, évite les maux de tête et… économise des crédits/budgets",
+          "replace": "fait gagner du temps, évite les maux de tête et réduit les coûts de retouche"
+        }
+      ]
+    }
+  },
+  "meet-mythoria-ai-team": {
+    "de-DE": {
+      "before": "6ce60312c211c41efb45ebb1fdd030a1c6b87f2bb49280be00f6eadcaa4911e3",
+      "after": "958377bae3f39afbecdf1f07db7330172002fb46f3d06b2094fb7883f3de0ca6",
+      "replacements": [
+        {
+          "find": "Bestell-, Zahlungs- und Kreditanomalien",
+          "replace": "Auffälligkeiten bei Bestellungen, Zahlungen und Euro-Guthaben"
+        }
+      ]
+    },
+    "en-US": {
+      "before": "d971127a66ea0d837cbcd3310401b5a43749190c548a064d0521fbd03df343ca",
+      "after": "7e32ed61890ce73449f89a57a3671b0e183355af79edb37336fd86be5058fa2e",
+      "replacements": [
+        {
+          "find": "order, payment, and credit anomalies",
+          "replace": "anomalies in orders, payments, and euro balances"
+        }
+      ]
+    },
+    "es-ES": {
+      "before": "ed99ccf435776cb62b411905c020e418c568d4e434e6e6ccc7089b66b4d48098",
+      "after": "c45b13c0667c9d1f01d2a3167ac6eb562faaa8522f0484dacc2a8f336fa42f77",
+      "replacements": [
+        {
+          "find": "anomalías en pedidos, pagos y créditos",
+          "replace": "anomalías en pedidos, pagos y saldos en euros"
+        }
+      ]
+    },
+    "fr-FR": {
+      "before": "fc9f5c6d8fe6f15ee23a1f20e9d7d0b4de636106d647bf8cb7101a94f3337c53",
+      "after": "faf3d203a2730168254c4ee754a3f966140ee231308dc5a0168b0d505c48cf55",
+      "replacements": [
+        {
+          "find": "anomalies de commandes, de paiements et de crédits",
+          "replace": "anomalies de commandes, de paiements et de soldes en euros"
+        }
+      ]
+    },
+    "pt-PT": {
+      "before": "39e409efb8f20ee994b390f16516253fda6d6267e1101d1a2a93e4a7815e51f4",
+      "after": "9eceb399880084a2a549f296567c79aeb9d51430714b020abc6a09c364692f44",
+      "replacements": [
+        {
+          "find": "anomalias em encomendas, pagamentos e créditos",
+          "replace": "anomalias em encomendas, pagamentos e saldos em euros"
+        }
+      ]
+    }
+  },
+  "startup-buzz-to-mythoria-business-plan": {
+    "de-DE": {
+      "before": "8e6bd16ef2c6ee022ee17847a52a32c04996f03491a4d4eda155666fd74b9c77",
+      "after": "d3e4d76c2fd32755d0d5464b4f881aac30f630a6bcca93581f860a2a6a6ee8d9",
+      "summary": "Eine Gründerreflexion vom November 2025 darüber, wie sich Mythoria von einem Wochenend-Pitch zu einem echten, in Portugal aufgebauten, KI-gestützten Storytelling-Unternehmen entwickelt – mit Einblicken in Vision, Geschäftsmodell, Herausforderungen, erste Traktion und einer offenen Einladung an Frühphaseninvestor:innen.",
+      "replacements": [
+        {
+          "find": "## Das Geschäftsmodell: Credits statt Abos",
+          "replace": "## Das Geschäftsmodell: Credits statt Abos\n\n**Aktualisierung · 15. Dezember 2026.** Dieser Abschnitt beschreibt den Geschäftsplan vom November 2025. Heute bezahlst du bei Mythoria jeden Kauf in Euro. Dein erstes illustriertes Standard-E-Book ist kostenlos. [Aktuelle Preise ansehen](/de-DE/pricing)."
+        },
+        {
+          "find": "Stattdessen läuft Mythoria über ein **Credit-System**:",
+          "replace": "Im November 2025 nutzte Mythoria ein **Credit-System**. Der ursprüngliche Plan sah so aus."
+        }
+      ]
+    },
+    "en-US": {
+      "before": "e2417ae8663501dd4cfc561c831cd1bc33d8183e45c062c7748ed87d79e4f928",
+      "after": "d997d2264368151ea739daccba358722bf27ec18e3808dae5df42211d38e9188",
+      "summary": "A November 2025 founder’s reflection on how Mythoria is evolving from a weekend pitch into a real AI-powered storytelling company built in Portugal, covering its vision, business model, challenges, traction, and an open invitation to early-stage investors.",
+      "replacements": [
+        {
+          "find": "## The Business Model: Credits, Not Subscriptions",
+          "replace": "## The Business Model: Credits, Not Subscriptions\n\n**Update · December 15, 2026.** This section describes the November 2025 business plan. Mythoria now charges in euros for each purchase. Your first illustrated standard eBook is free. [See current prices](/en-US/pricing)."
+        },
+        {
+          "find": "Instead, Mythoria runs on a **credit system**:",
+          "replace": "In November 2025 Mythoria used a **credit system**. The original plan worked like this:"
+        },
+        {
+          "find": "Right now, Mythoria has:",
+          "replace": "At the time, Mythoria had:"
+        }
+      ]
+    },
+    "es-ES": {
+      "before": "0ca8e0c9b37eaf6051455297fe8f4c37e41c54cf329da37f8ff7c383757b17d8",
+      "after": "c3e91aeb9618612da6b2e50cceed1f320ece07dac45c0adab367192056cd6a06",
+      "summary": "Reflexión de noviembre de 2025 de un fundador sobre cómo Mythoria está evolucionando de un pitch de fin de semana a una verdadera empresa de narrativa impulsada por IA creada en Portugal, explicando su visión, modelo de negocio, retos, tracción y una invitación abierta a inversores en fases iniciales.",
+      "replacements": [
+        {
+          "find": "## El modelo de negocio: créditos, no suscripciones",
+          "replace": "## El modelo de negocio: créditos, no suscripciones\n\n**Actualización · 15 de diciembre de 2026.** Esta sección describe el plan de negocio de noviembre de 2025. Hoy, Mythoria cobra cada compra en euros y ofrece el primer eBook ilustrado estándar gratis. [Ver precios actuales](/es-ES/pricing)."
+        },
+        {
+          "find": "En su lugar, Mythoria funciona con un **sistema de créditos**:",
+          "replace": "En noviembre de 2025, Mythoria utilizaba un **sistema de créditos**. El plan original funcionaba así."
+        },
+        {
+          "find": "Ahora mismo, Mythoria tiene:",
+          "replace": "En aquel momento, Mythoria tenía:"
+        }
+      ]
+    },
+    "fr-FR": {
+      "before": "9f57226bf0df862afae11297edc63f1317f094eb283dc9377f7e3341062f2849",
+      "after": "72c3de54b66ab6bb72ad66518159b7f8cd7fec0145dd7b5906b7ba460f88df95",
+      "summary": "La réflexion de novembre 2025 d’un fondateur sur la façon dont Mythoria évolue d’un pitch de week-end à une véritable entreprise de storytelling assistée par IA, construite au Portugal, en détaillant sa vision, son modèle économique, ses défis, sa traction et une invitation ouverte aux investisseurs en phase précoce.",
+      "replacements": [
+        {
+          "find": "## Le modèle économique : des crédits, pas des abonnements",
+          "replace": "## Le modèle économique : des crédits, pas des abonnements\n\n**Mise à jour · 15 décembre 2026.** Cette section décrit le plan d’entreprise de novembre 2025. Aujourd’hui, chaque achat chez Mythoria se paie en euros et le premier eBook illustré standard est offert. [Consulter les tarifs actuels](/fr-FR/pricing)."
+        },
+        {
+          "find": "À la place, Mythoria fonctionne avec un **système de crédits** :",
+          "replace": "En novembre 2025, Mythoria utilisait un **système de crédits**. Voici comment fonctionnait le projet initial."
+        },
+        {
+          "find": "À l’heure actuelle, Mythoria dispose :",
+          "replace": "À l’époque, Mythoria disposait :"
+        }
+      ]
+    },
+    "pt-PT": {
+      "before": "c18333c95f5cc30e6bbc2c3a758dc1ea518e8d7ee343a7825e90588e4915e1c0",
+      "after": "62278280cff8ccf7b5f5920f8bb04d37d993f1e68cb831994873be2b822c8134",
+      "summary": "Reflexão de um fundador de novembro de 2025 sobre como a Mythoria está a evoluir de um pitch de fim de semana para uma verdadeira empresa de storytelling com IA feita em Portugal, abordando a sua visão, modelo de negócio, desafios, tração e um convite aberto a investidores em fases iniciais.",
+      "replacements": [
+        {
+          "find": "## O Modelo de Negócio: Créditos, não Subscrições",
+          "replace": "## O Modelo de Negócio: Créditos, não Subscrições\n\n**Atualização · 15 de dezembro de 2026.** Esta secção descreve o plano de negócios de novembro de 2025. Hoje, a Mythoria cobra em euros por cada compra e oferece o primeiro eBook ilustrado standard. [Consultar preços atuais](/pt-PT/pricing)."
+        },
+        {
+          "find": "Em vez disso, a Mythoria funciona com um **sistema de créditos**:",
+          "replace": "Em novembro de 2025, a Mythoria usava um **sistema de créditos**. O plano original funcionava assim."
+        },
+        {
+          "find": "Neste momento, a Mythoria tem:",
+          "replace": "Na altura, a Mythoria tinha:"
+        }
+      ]
+    }
+  }
+}

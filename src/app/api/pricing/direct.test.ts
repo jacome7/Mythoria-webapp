@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { NextRequest } from 'next/server';
+
 import { GET as list } from './route';
 import { GET as services } from './services/route';
 import { GET as pdf } from './self-print/route';
@@ -18,7 +18,7 @@ describe('public direct prices', () => {
   it.each([list, services, pdf])(
     'publishes the euro catalogue without reading legacy pricing %#',
     async (get) => {
-      const response = await get(new NextRequest('https://mythoria.pt/api/pricing'));
+      const response = await get();
       expect(response.status).toBe(200);
       const data = await response.json();
       expect(data).toMatchObject({

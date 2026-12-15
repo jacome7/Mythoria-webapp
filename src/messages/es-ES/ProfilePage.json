@@ -1,7 +1,7 @@
 {
   "ProfilePage": {
     "title": "Tu perfil y preferencias",
-    "intro": "Bienvenido a tu panel personal. Aquí puedes gestionar tu información, ver tus créditos y seguir tu viaje creativo. ¡Hagamos que tu experiencia sea única!",
+    "intro": "Gestiona tus datos, saldo y compras.",
     "signInPrompt": "Por favor, inicia sesión para ver tu perfil. ¡Estamos encantados de tenerte!",
     "details": {
       "title": "Detalles de tu perfil",
@@ -26,8 +26,7 @@
       "title": "Tu cuenta de facturación",
       "vatNumber": "Tu número de IVA",
       "vatPlaceholder": "ej: ES12345678Z",
-      "historyHint": "Haz clic en tu saldo para ver tu historial de transacciones.",
-      "addCredits": "Añadir créditos"
+      "historyHint": "Haz clic en tu saldo para ver tu historial de transacciones."
     },
     "journey": {
       "title": "Tu viaje creativo",

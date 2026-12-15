@@ -21,7 +21,7 @@ The current production-ready scope already includes:
   - authenticated story creation and generation
   - story library and selection
   - story sharing and collaboration
-  - credits eligibility guardrails
+  - signed-in WebApp checkout handoff
   - reading and listening
   - job status tracking
 - MCP app widget resources (`text/html;profile=mcp-app`) for creation, library, and reader/listener surfaces
@@ -186,7 +186,7 @@ Before submitting in `https://platform.openai.com/apps-manage`:
 2. Policy and trust artifacts
    - privacy policy URL
    - support contact details
-   - compliant commerce behavior (no digital credit sales inside app)
+   - compliant commerce behavior (customer confirms the order on Mythoria)
 3. Reviewer access
    - working demo account credentials with sample data
 4. Technical validation

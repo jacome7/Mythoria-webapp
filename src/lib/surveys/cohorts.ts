@@ -32,7 +32,7 @@ export interface AuthorCohortInput {
 /**
  * - C1: no published story, never paid
  * - C2: one or more published stories, never paid
- * - C3: any successful paid credit purchase, regardless of published story count (including zero)
+ * - C3: any positive external payment, regardless of published story count (including zero)
  *
  * Every author gets exactly one class (mutually exclusive and exhaustive).
  */

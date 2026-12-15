@@ -127,6 +127,8 @@
     "emptyEntries": "Noch keine Bewegungen.",
     "card": "Karte",
     "paymentExpired": "Zahlung abgelaufen",
-    "paymentCancelled": "Zahlung storniert"
+    "paymentCancelled": "Zahlung storniert",
+    "remainingBalance": "Verbleibendes Guthaben",
+    "forfeited": "Bei Kontoschließung verfallenes Guthaben"
   }
 }

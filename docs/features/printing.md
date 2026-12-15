@@ -1,5 +1,7 @@
 # Printing & Self-Print Workflow
 
+For current physical orders and PDF packages use the [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md). The old credit examples below describe the earlier checkout. Revalidate fulfillment eligibility independently from price, show the full euro quote, and confirm any print cancellation before charging or refunding.
+
 ## Purpose
 
 Mythoria offers two printing-related paths:
@@ -7,7 +9,7 @@ Mythoria offers two printing-related paths:
 1. **Print & ship (keepsake order)** – Order a physical book that Mythoria prints and ships to a saved address.
 2. **Self-print (PDF download)** – Generate print-ready PDFs that are emailed to you so you can print locally.
 
-Both flows use Mythoria credits, require a **published** story, and are available from the story experience and library UI.
+Both current flows require a verified euro order or applicable gift and a **published** story, and are available from the story experience and library UI.
 
 ## End-user experience
 
@@ -28,7 +30,7 @@ Both flows use Mythoria credits, require a **published** story, and are availabl
 - Choose a delivery address from your saved addresses or create one inline.
 - The newest address is auto-selected. You can edit or delete existing addresses.
 
-**Step 3 — Print options & credits**
+**Step 3 — Original print options and credit pricing (historical)**
 
 - Print pricing data loads from the active pricing services list.
 - The default option is **Printed Soft Cover** (softcover paperback).

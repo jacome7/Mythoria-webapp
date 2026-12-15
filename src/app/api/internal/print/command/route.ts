@@ -9,7 +9,7 @@ import { printerDraft } from '@/lib/print/printer-message';
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { stories } from '@/db/schema';
+import { stories, directOrders } from '@/db/schema';
 import { toPremiumBookReaderData } from '@/lib/premium-children-book/reader';
 import {
   downloadPremiumReadingImage,
@@ -18,6 +18,7 @@ import {
 import { getPrintSettings, setPrintSettings } from '@/lib/print/checkout';
 import { cancelPrintBeforeDispatch } from '@/lib/print/cancellation';
 import {
+  readDirectPrintOrderId,
   bindingSchema,
   PrintError,
   providerSchema,
@@ -231,7 +232,9 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
         inboxVerified: z.boolean().optional(),
         proofReviewHours: z.number().int().min(1).max(168).optional(),
         maxEurPerCopy: z.number().min(0).max(99999999.99),
-        hardcoverCredits: z.number().int().positive().max(1000000).nullable().optional(),
+        hardcoverEnabled: z.boolean().optional(),
+        groundEnabled: z.boolean().optional(),
+        hardcoverCredits: z.never().optional(),
       })
       .parse(input);
     // A failed ticket check must never prevent an emergency pause.
@@ -259,8 +262,29 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
   });
 
   switch (operation) {
-    case 'get':
-      return printOrderView(order);
+    case 'get': {
+      const result = await printOrderView(order);
+      const id = readDirectPrintOrderId(order.request.printingOptions);
+      if (!id) return result;
+      const [payment] = await db
+        .select({
+          orderId: directOrders.id,
+          priceCents: directOrders.priceCents,
+          walletCents: directOrders.walletCents,
+          stripeCents: directOrders.stripeCents,
+        })
+        .from(directOrders)
+        .where(
+          and(
+            eq(directOrders.id, id),
+            eq(directOrders.authorId, order.fulfillment.authorId),
+            eq(directOrders.product, 'print'),
+            eq(directOrders.targetId, order.request.storyId),
+            eq(directOrders.actionId, order.request.id),
+          ),
+        );
+      return { ...result, payment };
+    }
     case 'prepare': {
       const { runImmediately } = z.object({ runImmediately: z.boolean().optional() }).parse(input);
       return printOrderView(

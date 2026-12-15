@@ -13,10 +13,10 @@ import { LULU_SKUS } from '@/lib/lulu/products';
 import {
   addresses,
   partners,
-  authorCreditBalances,
   authors,
-  creditLedger,
-  pricing,
+  directOrders,
+  directWalletLedger,
+  directWallets,
   printFulfillmentCosts,
   printFulfillments,
   printProviders,
@@ -83,6 +83,7 @@ jest.mock('@/lib/lulu/client', () => ({
 }));
 
 import { getPurchaserPrintOrder } from './purchaser-orders';
+import { reserveDirectOrder } from '@/lib/direct-payments/orders';
 import { proofReviewIdentity } from './proof-review';
 import {
   verifyPrinter,
@@ -130,6 +131,28 @@ import {
     await pool?.end();
   });
 
+  async function reservePrintPayment(
+    author: { authorId: string; email: string },
+    targetId: string,
+    format: 'softcover' | 'square',
+    copies: number,
+  ) {
+    const requestKey = randomUUID();
+    const order = await reserveDirectOrder(
+      author.authorId,
+      {
+        product: 'print',
+        targetId,
+        requestKey,
+        useWallet: true,
+        options: { format, copies, delivery: 'mail' },
+      },
+      { email: author.email, returnUrl: 'https://webapp.test/en-US/payment-return' },
+    );
+    expect(order.stripeCents).toBe(0);
+    return { intentId: requestKey, directOrderId: order.id };
+  }
+
   it('defaults Lulu settings to automatic while preserving an explicit pause', async () => {
     jest.replaceProperty(process, 'env', {
       ...process.env,
@@ -168,6 +191,7 @@ import {
       PRINT_INTERNAL_AUDIENCE: 'https://webapp.test',
       PRINT_ADMIN_SERVICE_ACCOUNT: 'admin@example.test',
       PRINT_SCHEDULER_SERVICE_ACCOUNT: 'scheduler@example.test',
+      DIRECT_PAYMENTS_ENABLED: 'true',
       LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
       LULU_PRINT_ENVIRONMENT: 'production',
     });
@@ -214,31 +238,19 @@ import {
         availableCountries: ['ZZ'],
       });
       await mockDatabase
-        .insert(authorCreditBalances)
-        .values({ authorId: author.authorId, totalCredits: 20 });
-      await mockDatabase
-        .insert(pricing)
-        .values([
-          { serviceCode: 'printedSoftCover', credits: 10 },
-          { serviceCode: 'shippingCost', credits: 0 },
-        ])
-        .onConflictDoNothing();
-      const activePricing = await mockDatabase.select().from(pricing);
+        .insert(directWallets)
+        .values({ authorId: author.authorId, balanceCents: 15000 });
       const form = {
         storyId: story.storyId,
         shippingId: address.addressId,
-        intentId: randomUUID(),
-        totalCost:
-          (activePricing.find((x) => x.serviceCode === 'printedSoftCover' && x.isActive)?.credits ??
-            0) +
-          (activePricing.find((x) => x.serviceCode === 'shippingCost' && x.isActive)?.credits ?? 0),
+        ...(await reservePrintPayment(author, story.storyId, 'softcover', 1)),
         numberOfCopies: 1,
         printingOption: { serviceCode: 'printedSoftCover' as const },
       };
-      await mockDatabase
-        .update(authorCreditBalances)
-        .set({ totalCredits: form.totalCost * 2 + 20 })
-        .where(eq(authorCreditBalances.authorId, author.authorId));
+      const newForm = async () => ({
+        ...form,
+        ...(await reservePrintPayment(author, story.storyId, 'softcover', 1)),
+      });
       const actor = 'operator@example.test';
       await setPrintSettings({ defaultProvider: 'none', maxEurPerCopy: 40 }, actor);
 
@@ -312,21 +324,28 @@ import {
       expect(authorAfterCheckout?.mobilePhone).toBe('+351210000000');
       const entries = await mockDatabase
         .select()
-        .from(creditLedger)
+        .from(directWalletLedger)
         .where(
           and(
-            eq(creditLedger.authorId, author.authorId),
-            eq(creditLedger.creditEventType, 'printOrder'),
+            eq(directWalletLedger.authorId, author.authorId),
+            eq(directWalletLedger.kind, 'reserve'),
           ),
         );
-      expect(entries.map(({ amount }) => amount)).toEqual([-form.totalCost]);
+      expect(entries.map(({ amountCents, orderId }) => ({ amountCents, orderId }))).toEqual([
+        { amountCents: -2700, orderId: form.directOrderId },
+      ]);
+      const [paidOrder] = await mockDatabase
+        .select()
+        .from(directOrders)
+        .where(eq(directOrders.id, form.directOrderId));
+      expect(paidOrder).toMatchObject({ status: 'consumed', actionId: request.id, stripeCents: 0 });
       await expect(hasPaidOrderForStory(story.storyId)).resolves.toBe(true);
       await expect(hasPaidOrderForStory(story.storyId, new Date(0))).resolves.toBe(false);
       await expect(hasPaidOrderForStory(story.storyId, request.requestedAt)).resolves.toBe(true);
       await expect(hasPaidOrderForStory(randomUUID())).resolves.toBe(false);
 
       const asset = { bucket: 'b', object: 'o', generation: '1', size: 1, sha256: 'a'.repeat(64) };
-      const manual = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
+      const manual = await startPrintCheckout(await newForm(), author);
       const cover = { ...asset, object: 'cover', generation: '2', sha256: 'b'.repeat(64) };
       mockRenderOrderProof.mockResolvedValue({
         interior: asset,
@@ -588,15 +607,15 @@ import {
         expect.objectContaining({ shippingLevel: 'EXPRESS' }),
       );
       const debits = await mockDatabase
-        .select({ amount: creditLedger.amount })
-        .from(creditLedger)
+        .select({ amountCents: directWalletLedger.amountCents })
+        .from(directWalletLedger)
         .where(
           and(
-            eq(creditLedger.authorId, author.authorId),
-            eq(creditLedger.creditEventType, 'printOrder'),
+            eq(directWalletLedger.authorId, author.authorId),
+            eq(directWalletLedger.kind, 'reserve'),
           ),
         );
-      expect(debits.map(({ amount }) => amount)).toEqual([-form.totalCost, -form.totalCost]);
+      expect(debits.map(({ amountCents }) => amountCents)).toEqual([-2700, -2700]);
       const submitted = await withPrintTicket(request.id, fulfillment.ticketId!);
       expect(submitted.fulfillment).toMatchObject({
         status: 'submitted',
@@ -625,11 +644,7 @@ import {
       });
 
       // A paid, already assigned backlog order must not be sent until consent or expiry.
-      await mockDatabase
-        .update(authorCreditBalances)
-        .set({ totalCredits: form.totalCost + 20 })
-        .where(eq(authorCreditBalances.authorId, author.authorId));
-      const backlog = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
+      const backlog = await startPrintCheckout(await newForm(), author);
       const backlogId = backlog.request.id;
       const reread = () => withPrintTicket(backlogId, backlog.fulfillment.ticketId!);
       await assignPrinter(backlog, partner.id, 1);
@@ -732,7 +747,7 @@ import {
         printRequestId: backlogId,
       });
 
-      const urgentOrder = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
+      const urgentOrder = await startPrintCheckout(await newForm(), author);
       const urgentId = urgentOrder.request.id;
       await assignPrinter(urgentOrder, partner.id, 1);
       const readyUrgent = await processPrintProof(urgentId);
@@ -896,6 +911,7 @@ import {
         PRINT_INTERNAL_AUDIENCE: 'https://webapp.test',
         PRINT_ADMIN_SERVICE_ACCOUNT: 'admin@example.test',
         PRINT_SCHEDULER_SERVICE_ACCOUNT: 'scheduler@example.test',
+        DIRECT_PAYMENTS_ENABLED: 'true',
         LULU_PREMIUM_SQUARE_POD_PACKAGE_ID: PREMIUM_SQUARE_PACKAGE,
         LULU_PREMIUM_SQUARE_CUSTOMER_COUNTRIES: 'PT',
         LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
@@ -966,23 +982,13 @@ import {
           prices: {},
           availableCountries: ['PT'],
         });
-        await mockDatabase.insert(authorCreditBalances).values({
+        await mockDatabase.insert(directWallets).values({
           authorId: author.authorId,
-          totalCredits: 50,
+          balanceCents: 15000,
         });
-        for (const [serviceCode, credits] of [
-          ['shippingCost', 3],
-          ['extraBookCopy', 4],
-          ['extraChapterCost', 50],
-        ] as const) {
-          await mockDatabase
-            .insert(pricing)
-            .values({ serviceCode, credits, isActive: true })
-            .onConflictDoUpdate({ target: pricing.serviceCode, set: { credits, isActive: true } });
-        }
         const actor = 'operator@example.test';
         await setPrintSettings(
-          { defaultProvider: 'lulu', maxEurPerCopy: 20, hardcoverCredits: 12 },
+          { defaultProvider: 'lulu', maxEurPerCopy: 20, hardcoverEnabled: true },
           actor,
         );
         const recipient = {
@@ -993,8 +999,7 @@ import {
         const form = {
           storyId,
           shippingId: address.addressId,
-          intentId: randomUUID(),
-          totalCost: 19,
+          ...(await reservePrintPayment(author, storyId, 'square', 2)),
           numberOfCopies: 2,
           printingOption: {
             serviceCode: 'printedHardCover' as const,
@@ -1052,10 +1057,12 @@ import {
         expect(fulfillment).toMatchObject({
           provider: 'lulu',
           binding: 'hardcover',
-          creditsSpent: 19,
+          creditsSpent: 0,
         });
         expect(request.printingOptions).toMatchObject({
           extraChapters: 0,
+          paidAmountCents: 6700,
+          directOrderId: form.directOrderId,
           premiumEdition: { premiumBook: originalMarker, pageCount },
         });
         const [squareAuthorAfterFirst] = await mockDatabase
@@ -1204,14 +1211,16 @@ import {
         );
         const [balance] = await mockDatabase
           .select()
-          .from(authorCreditBalances)
-          .where(eq(authorCreditBalances.authorId, author.authorId));
-        expect(balance.totalCredits).toBe(31);
+          .from(directWallets)
+          .where(eq(directWallets.authorId, author.authorId));
+        expect(balance.balanceCents).toBe(8300);
         const debitEntries = await mockDatabase
           .select()
-          .from(creditLedger)
-          .where(eq(creditLedger.authorId, author.authorId));
-        expect(debitEntries.map(({ amount }) => amount)).toEqual([-19]);
+          .from(directWalletLedger)
+          .where(eq(directWalletLedger.authorId, author.authorId));
+        expect(debitEntries.map(({ amountCents, orderId }) => ({ amountCents, orderId }))).toEqual([
+          { amountCents: -6700, orderId: form.directOrderId },
+        ]);
       } finally {
         jest.restoreAllMocks();
       }

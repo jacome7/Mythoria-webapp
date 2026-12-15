@@ -28,7 +28,7 @@ async function postToolAuth(
   });
 }
 
-function resultErrorMessage(body: JsonRecord) {
+function resultText(body: JsonRecord) {
   return ((body.result as JsonRecord)?.content as Array<{ text?: string }> | undefined)?.[0]?.text;
 }
 
@@ -68,7 +68,7 @@ function skipOnInsufficientScope(body: JsonRecord, toolName: string) {
 test.describe('MCP authenticated flows', () => {
   test.skip(!bearerToken, 'Set MCP_E2E_BEARER_TOKEN to run authenticated MCP E2E coverage.');
 
-  test('authenticated user can list stories and check credits eligibility', async ({ request }) => {
+  test('authenticated user can list stories and read payment history', async ({ request }) => {
     const listResponse = await postToolAuth(request, 'mythoria.account.story_list', { limit: 5 });
     expect(listResponse.ok()).toBeTruthy();
     const listBody = (await listResponse.json()) as JsonRecord;
@@ -84,20 +84,16 @@ test.describe('MCP authenticated flows', () => {
     expect(typeof listStructured?.authorId).toBe('string');
     expect(Array.isArray(listStructured?.stories)).toBeTruthy();
 
-    const eligibilityResponse = await postToolAuth(request, 'mythoria.credits.check_eligibility', {
-      locale: 'en-US',
-      action: 'ebook',
+    const historyResponse = await postToolAuth(request, 'mythoria.account.payment_history', {
+      limit: 5,
     });
-    expect(eligibilityResponse.ok()).toBeTruthy();
-    const eligibilityBody = (await eligibilityResponse.json()) as JsonRecord;
-    expect((eligibilityBody.result as JsonRecord)?.isError).not.toBe(true);
-    const eligibilityStructured = (eligibilityBody.result as JsonRecord)
-      ?.structuredContent as JsonRecord;
-    expect((eligibilityStructured?.action as string) === 'ebook').toBeTruthy();
-    expect((eligibilityStructured?.eligibility as JsonRecord)?.requiredCredits).toBeGreaterThan(0);
-    expect(
-      ((eligibilityStructured?.eligibility as JsonRecord)?.availableCredits as number) >= 0,
-    ).toBeTruthy();
+    expect(historyResponse.ok()).toBeTruthy();
+    const historyBody = (await historyResponse.json()) as JsonRecord;
+    skipOnInsufficientScope(historyBody, 'mythoria.account.payment_history');
+    expect((historyBody.result as JsonRecord)?.isError).not.toBe(true);
+    const history = JSON.parse(resultText(historyBody) ?? '{}') as JsonRecord;
+    expect(history.authorId).toBe(listStructured?.authorId);
+    expect(Array.isArray(history.transactions)).toBe(true);
   });
 
   test('authenticated sharing lifecycle works for at least one owned story', async ({
@@ -190,7 +186,7 @@ test.describe('MCP authenticated flows', () => {
     expect(response.ok()).toBeTruthy();
     const body = (await response.json()) as JsonRecord;
     expect((body.result as JsonRecord)?.isError).toBe(true);
-    expect(resultErrorMessage(body)).toMatch(/invalid|Authentication required|Access token/i);
+    expect(resultText(body)).toMatch(/invalid|Authentication required|Access token/i);
     expect(
       ((body.result as JsonRecord)?._meta as JsonRecord)?.['mcp/www_authenticate'],
     ).toBeTruthy();

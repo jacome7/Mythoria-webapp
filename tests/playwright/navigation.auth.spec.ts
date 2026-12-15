@@ -20,9 +20,11 @@ for (const locale of ['en-US', 'pt-PT', 'es-ES', 'fr-FR', 'de-DE']) {
       }),
     ).toBeVisible();
 
-    const profileResponses = ['/api/profile', '/api/stories/count', '/api/my-credits'].map((path) =>
-      page.waitForResponse((response) => new URL(response.url()).pathname === path),
-    );
+    const profileResponses = [
+      '/api/profile',
+      '/api/stories/count',
+      '/api/direct-payments/balance',
+    ].map((path) => page.waitForResponse((response) => new URL(response.url()).pathname === path));
     const [responses] = await Promise.all([
       Promise.all(profileResponses),
       gotoAndCheck(page, `/${locale}/profile`),
@@ -32,13 +34,18 @@ for (const locale of ['en-US', 'pt-PT', 'es-ES', 'fr-FR', 'de-DE']) {
       page.getByRole('heading', { name: messages('ProfilePage').ProfilePage.title, exact: true }),
     ).toBeVisible();
 
+    await gotoAndCheck(page, `/${locale}/credits-and-payments`);
+    await expect(
+      page.getByRole('heading', { name: messages('EuroPayments').title, exact: true }),
+    ).toBeVisible();
+
     await gotoAndCheck(page, `/${locale}/buy-credits`);
     await expect(
-      page.getByRole('heading', {
-        name: messages('CreditsDisplay').Voucher.sectionHeading,
+      page.getByRole('link', {
+        name: messages('DirectPayments').DirectPayments.viewPrices,
         exact: true,
       }),
-    ).toBeVisible();
+    ).toHaveAttribute('href', `/${locale}/pricing`);
   });
 
   test(`Continue from the story entry page to step two in ${locale}`, async ({ page }) => {

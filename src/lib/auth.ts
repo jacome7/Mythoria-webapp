@@ -2,7 +2,8 @@ import { currentUser, auth } from '@clerk/nextjs/server';
 import { isClerkAPIResponseError } from '@clerk/nextjs/errors';
 import { db } from '@/db';
 import { authors } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { accountAvailable } from '@/lib/direct-payments/account';
 import { authorService } from '@/db/services';
 
 async function readCurrentUser() {
@@ -47,7 +48,7 @@ export async function getCurrentAuthor() {
     [author] = await db
       .update(authors)
       .set({ lastLoginAt: currentTime })
-      .where(eq(authors.clerkUserId, user.id))
+      .where(and(eq(authors.clerkUserId, user.id), accountAvailable()))
       .returning();
   }
 

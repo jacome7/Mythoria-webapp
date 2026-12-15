@@ -9,7 +9,8 @@ import {
   stories,
   qualifiedShareOpens,
   creditLedger,
-  authorCreditBalances,
+  directWallets,
+  directWalletLedger,
   analyticsOutbox,
   analyticsAttributions,
   paymentOrders,
@@ -96,7 +97,7 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
       scope: 'public',
     });
   }
-  it('settles a credit payment exactly once without an analytics receipt', async () => {
+  it('settles a historical Stripe session into euros exactly once without an analytics receipt', async () => {
     const authorId = randomUUID();
     await mockDatabase.insert(authors).values({
       authorId,
@@ -117,9 +118,33 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
       .returning();
     await paymentService.completeOrder(order, { source: 'stripe' });
     await paymentService.completeOrder(order, { source: 'stripe' });
+    // Both handlers loaded the pending row before another worker committed the capture.
+    const stale = jest.spyOn(paymentService, 'getOrderByStripeSessionId').mockResolvedValue(order);
+    try {
+      const session = { id: 'cs_test', payment_status: 'unpaid' } as Stripe.Checkout.Session;
+      await paymentService.handleStripeCheckoutExpired(session);
+      await paymentService.handleStripeCheckoutFailed(
+        session,
+        'checkout.session.async_payment_failed',
+      );
+    } finally {
+      stale.mockRestore();
+    }
+    expect(
+      await mockDatabase
+        .select()
+        .from(paymentOrders)
+        .where(eq(paymentOrders.orderId, order.orderId)),
+    ).toMatchObject([{ status: 'completed', metadata: { stripe: { paymentStatus: 'paid' } } }]);
     expect(
       await mockDatabase.select().from(creditLedger).where(eq(creditLedger.authorId, authorId)),
-    ).toMatchObject([{ amount: 25 }]);
+    ).toHaveLength(0);
+    expect(
+      await mockDatabase
+        .select()
+        .from(directWalletLedger)
+        .where(eq(directWalletLedger.authorId, authorId)),
+    ).toMatchObject([{ amountCents: 2500, idempotencyKey: 'legacy-payment:' + order.orderId }]);
     expect(
       await mockDatabase
         .select()
@@ -248,13 +273,13 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
           ).toBe('completed');
         expect(
           await mockDatabase.select().from(creditLedger).where(eq(creditLedger.authorId, authorId)),
-        ).toHaveLength(1);
+        ).toHaveLength(0);
         expect(
           await mockDatabase
             .select()
-            .from(authorCreditBalances)
-            .where(eq(authorCreditBalances.authorId, authorId)),
-        ).toMatchObject([{ totalCredits: 50 }]);
+            .from(directWallets)
+            .where(eq(directWallets.authorId, authorId)),
+        ).toMatchObject([{ balanceCents: 5000 }]);
         expect(
           await mockDatabase
             .select()
@@ -312,7 +337,7 @@ const target = process.env.MARKETING_TEST_DATABASE_URL;
         const refund = (amount: number) =>
           settledStripeRefundEvidence(order, charge, {
             charge: charge.id,
-            id: 're_' + amount,
+            id: 're_' + orderId.replaceAll('-', '') + amount,
             amount,
             currency: 'eur',
             status: 'succeeded',

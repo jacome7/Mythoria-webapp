@@ -47,7 +47,6 @@ GET /api/user/profile
   "name": "John Doe",
   "avatar": "https://example.com/avatar.jpg",
   "plan": "premium",
-  "credits": 100,
   "preferences": {
     "language": "en",
     "theme": "light",
@@ -286,8 +285,7 @@ POST /api/ai/generate-outline
     ],
     "themes": ["friendship", "courage", "self-discovery"]
   },
-  "generation_id": "gen_123",
-  "credits_used": 5
+  "generation_id": "gen_123"
 }
 ```
 
@@ -413,7 +411,7 @@ Requires an authenticated author who owns a published story. Optional `Idempoten
 - `includeBackgroundMusic` (optional, default `true`).
 - `analyticsContext` (optional): browser analytics context.
 
-**Response (202):** `{ success, message, storyId, runId, voice, status, creditsDeducted, newBalance }`. Other errors: `401`, `402` (insufficient credits), `404`, `409` (previous request failed).
+Include the confirmed `directOrderId` for a paid request and reuse it on retry. A newly queued run returns HTTP 202 with `success`, `message`, `storyId`, `runId`, `voice`, `status` and `adEventId`. HTTP 402 indicates that payment is required.
 
 ### Analytics
 
@@ -466,7 +464,7 @@ GET /api/user/analytics?period=30d
 - `AUTHORIZATION_ERROR` - Insufficient permissions
 - `NOT_FOUND` - Resource not found
 - `RATE_LIMIT_EXCEEDED` - Too many requests
-- `INSUFFICIENT_CREDITS` - Not enough credits for operation
+- `payment_required` - Review and confirm the direct order before starting the paid action
 - `GENERATION_ERROR` - AI generation failed
 - `EXPORT_ERROR` - Export processing failed
 
@@ -555,9 +553,13 @@ See the [referral implementation and operations guide](referrals.md) for this se
 
 ## Direct payments
 
-Direct-payment quote, balance, checkout and order endpoints are under `/api/direct-payments`; the WebApp owns the ledger and internal command and reconciliation routes. The feature is off unless `DIRECT_PAYMENTS_ENABLED=true`. See the [cross-service contract and rollout guide](../../docs/DIRECT_PAYMENTS.md) before changing contracts or activation.
+The same-origin `DELETE /api/user/delete-account` requires `expectedUserId` (the signed-in Clerk ID), `expectedBalanceCents` and `confirmForfeit` set to true. A changed identity, changed balance or unresolved activity returns HTTP 409. This includes open purchases by other customers of the author's public books. An external identity deletion holds the account for review without forfeiture.
+
+Direct-payment quote, balance, checkout and order endpoints are under `/api/direct-payments`; the WebApp owns the ledger and internal command and reconciliation routes. When checkout is paused, retain history, signed callbacks, refunds and recovery. No setting restores the former cart. See the [cross-service contract and rollout guide](../../docs/DIRECT_PAYMENTS.md) before changing contracts or activation.
 
 Stripe collects the billing address for externally funded orders. For printed books, checkout also records the validated delivery country and fulfillment provider mode with the payment. These details support fiscal review when invoice issuance cannot be automated.
+
+Admin uses the OIDC-protected `POST /api/internal/direct-payments/command`. A `grant` takes the author UUID, a stable request UUID (`requestKey`), a private reason and integer `amountCents` from 1 through 100000. Use `grantStatus` with the original `authorId` and `requestKey` to reconcile an uncertain result. Verify the journal receipt before notifying the customer.
 
 The Admin overview from `POST /api/internal/direct-payments/command` includes each order's `refundedCents`, `pendingRefundCents` and `refundableCents`. Refunds in `pending` or `requires_action` reserve part of the captured amount. Available cents exclude completed refunds and these reservations. The refund command rechecks availability and supplier eligibility before reserving another refund.
 

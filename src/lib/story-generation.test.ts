@@ -56,6 +56,7 @@ function createTransaction(selectResults: unknown[][]) {
 }
 
 const input = {
+  directOrderId: 'order-1',
   authorId: 'author-1',
   clerkUserId: 'clerk-1',
   storyId: 'story-1',
@@ -81,11 +82,11 @@ describe('startStoryGeneration', () => {
     });
   });
 
-  it('debits and enqueues in one locked transaction', async () => {
+  it('consumes an order and enqueues in one locked transaction', async () => {
     const { tx, insertValues } = createTransaction([
       [],
       [],
-      [{ storyId: 'story-1' }],
+      [{ storyId: 'story-1', status: 'draft' }],
       [{ totalCredits: 10 }],
     ]);
 
@@ -95,17 +96,22 @@ describe('startStoryGeneration', () => {
     expect(result).toMatchObject({
       storyId: 'story-1',
       status: 'queued',
-      remainingCredits: 7,
+      remainingCredits: 0,
       duplicate: false,
     });
-    expect(insertValues).toHaveBeenCalledWith(
+    expect(consumeDirectOrderMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        amount: -3,
-        idempotencyKey: expect.stringContaining('story_generation:'),
+        orderId: input.directOrderId,
+        product: 'ebook',
+        actionId: result.runId,
       }),
+      tx,
     );
     expect(insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ idempotencyKey: 'request-1', creditsSpent: 3 }),
+      expect.objectContaining({
+        idempotencyKey: 'direct:order-1:' + result.runId,
+        creditsSpent: 0,
+      }),
     );
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'story_generation_requested' }),
@@ -120,7 +126,7 @@ describe('startStoryGeneration', () => {
 
     await expect(startStoryGeneration(input)).resolves.toMatchObject({
       runId: 'run-existing',
-      remainingCredits: 7,
+      remainingCredits: 0,
       duplicate: true,
     });
     expect(tx.insert).not.toHaveBeenCalled();
@@ -128,10 +134,17 @@ describe('startStoryGeneration', () => {
     expect(calculateCreditsMock).not.toHaveBeenCalled();
   });
 
-  it('rejects insufficient balance before any debit or enqueue', async () => {
-    const { tx } = createTransaction([[], [], [{ storyId: 'story-1' }], [{ totalCredits: 2 }]]);
+  it('requires a paid order before enqueueing', async () => {
+    const { tx } = createTransaction([
+      [],
+      [],
+      [{ storyId: 'story-1', status: 'draft' }],
+      [{ totalCredits: 2 }],
+    ]);
 
-    await expect(startStoryGeneration(input)).rejects.toThrow('Insufficient credits');
+    await expect(startStoryGeneration({ ...input, directOrderId: undefined })).rejects.toThrow(
+      'payment_required',
+    );
     expect(tx.insert).not.toHaveBeenCalled();
     expect(tx.update).not.toHaveBeenCalled();
   });
@@ -157,7 +170,7 @@ describe('startStoryGeneration', () => {
       },
       tx,
     );
-    expect(result).toMatchObject({ status: 'queued', duplicate: false, remainingCredits: 1 });
+    expect(result).toMatchObject({ status: 'queued', duplicate: false, remainingCredits: 0 });
     expect(calculateCreditsMock).not.toHaveBeenCalled();
     expect(tx.update).toHaveBeenCalledTimes(1);
     expect(insertValues).not.toHaveBeenCalledWith(
@@ -186,7 +199,7 @@ describe('startStoryGeneration', () => {
     });
 
     it.each(['children_0-2', 'children_3-6'])(
-      'freezes %s in the same request as the debit',
+      'freezes %s in the same request as the order consumption',
       async (audience) => {
         const { updateSet, insertValues } = createTransaction([
           [],
@@ -197,7 +210,7 @@ describe('startStoryGeneration', () => {
           [{ totalCredits: 10 }],
         ]);
         const result = await startStoryGeneration(input);
-        expect(calculateCreditsMock).toHaveBeenCalledWith(input.features, 'standard');
+        expect(calculateCreditsMock).not.toHaveBeenCalled();
         expect(updateSet).toHaveBeenCalledWith(
           expect.objectContaining({
             features: {
@@ -214,7 +227,7 @@ describe('startStoryGeneration', () => {
           }),
         );
         expect(insertValues).toHaveBeenCalledWith(
-          expect.objectContaining({ runId: result.runId, creditsSpent: 3 }),
+          expect.objectContaining({ runId: result.runId, creditsSpent: 0 }),
         );
       },
     );
@@ -252,7 +265,7 @@ describe('startStoryGeneration', () => {
     const { insertValues } = createTransaction([
       [],
       [],
-      [{ storyId: 'story-1' }],
+      [{ storyId: 'story-1', status: 'draft' }],
       [{ totalCredits: 10 }],
     ]);
 
@@ -270,7 +283,7 @@ describe('startStoryGeneration', () => {
     const { insertValues } = createTransaction([
       [],
       [],
-      [{ storyId: 'story-1' }],
+      [{ storyId: 'story-1', status: 'draft' }],
       [{ totalCredits: 10 }],
     ]);
 
@@ -291,7 +304,12 @@ describe('startStoryGeneration', () => {
   });
 
   it('enqueues the lead_created conversion in the same transaction when an ad context is given', async () => {
-    const { tx } = createTransaction([[], [], [{ storyId: 'story-1' }], [{ totalCredits: 10 }]]);
+    const { tx } = createTransaction([
+      [],
+      [],
+      [{ storyId: 'story-1', status: 'draft' }],
+      [{ totalCredits: 10 }],
+    ]);
     const adContext = {
       adConsent: 'granted' as const,
       oppref: 'opp-1',
@@ -312,7 +330,7 @@ describe('startStoryGeneration', () => {
   });
 
   it('does not enqueue a conversion without an ad context (MCP) or for a duplicate run', async () => {
-    createTransaction([[], [], [{ storyId: 'story-1' }], [{ totalCredits: 10 }]]);
+    createTransaction([[], [], [{ storyId: 'story-1', status: 'draft' }], [{ totalCredits: 10 }]]);
     await startStoryGeneration(input);
     createTransaction([
       [{ authorId: 'author-1', storyId: 'story-1', runId: 'run-existing', status: 'published' }],

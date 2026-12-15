@@ -212,7 +212,7 @@
     },
     "cta": {
       "title": "Prêt à créer une histoire ?",
-      "subtitle": "Inscrivez-vous aujourd'hui et obtenez 5 crédits gratuits pour créer votre première histoire personnalisée!",
+      "subtitle": "Ton premier livre numérique illustré complet est offert. Lis-le en ligne et partage-le.",
       "button": "Essayez-le gratuitement"
     },
     "whyChooseMythoria": {
@@ -255,8 +255,8 @@
           "details": "Une plateforme, voix infinies."
         },
         "gentleCreditSystem": {
-          "title": "Système de Crédits Simple",
-          "description": "Commencez avec 5 crédits gratuits. Rechargez uniquement lorsque vous avez besoin de chapitres, d'illustrations ou d'impressions supplémentaires.",
+          "title": "Voir les tarifs",
+          "description": "Vérifie le prix TTC avant de confirmer. Audio, PDF, livres premium et impression sont en option.",
           "details": "Pas d'abonnements, pas de pression—payez au fur et à mesure que vous rêvez."
         },
         "inspirationOnTap": {

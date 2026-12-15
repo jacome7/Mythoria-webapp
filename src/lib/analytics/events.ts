@@ -118,6 +118,7 @@ const identityFreeRun = {
   print_request_ref: reference,
   landing_slug: landingSlug,
   credits_spent: nonnegative,
+  funding_source: oneOf('direct_payment', 'survey_reward'),
   duration_seconds: nonnegative,
   action_type: oneOf(
     'ebook',
@@ -241,7 +242,11 @@ const events: Record<GA4EventName, Record<string, Validator>> = {
   audiobook_generation_requested: identityFreeRun,
   audiobook_generation_completed: identityFreeRun,
   audiobook_generation_failed: identityFreeRun,
-  print_order_requested: identityFreeRun,
+  print_order_requested: {
+    ...identityFreeRun,
+    action_type: oneOf('print_order'),
+    number_of_copies: nonnegative,
+  },
   view_item_list: {},
   select_item: {},
   add_to_cart: commerce,

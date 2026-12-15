@@ -1,0 +1,12 @@
+{
+  "Voucher": {
+    "haveCode": "Tu as un code promo ?",
+    "placeholder": "Saisis ton code",
+    "apply": "Appliquer",
+    "invalid": "Code invalide ou inactif.",
+    "checking": "Vérification…",
+    "sectionHeading": "Code promo",
+    "sectionSubheading": "Saisis un code promo pour ajouter son montant à ton solde Mythoria.",
+    "unavailable": "Les codes sont momentanément indisponibles. Réessaie plus tard."
+  }
+}

@@ -6,6 +6,10 @@ const enqueueAdConversionMock = jest.fn();
 jest.mock('@/lib/openai-ads/outbox', () => ({
   enqueueAdConversion: (...args: unknown[]) => enqueueAdConversionMock(...args),
 }));
+const mockRegistration = jest.fn();
+jest.mock('@/lib/direct-payments', () => ({
+  grantDirectRegistrationAllowances: (...args: unknown[]) => mockRegistration(...args),
+}));
 jest.mock('./index', () => ({
   db: {
     transaction: (...args: unknown[]) => transactionMock(...args),
@@ -92,6 +96,7 @@ describe('transactional signup producers', () => {
       authorService.syncUserOnSignIn({ id: 'clerk-1', createdAt: created.getTime() }),
     ).resolves.toMatchObject({ authorId: 'author-1' });
     expect(transactionMock).toHaveBeenCalledTimes(3);
+    expect(mockRegistration).toHaveBeenCalledTimes(1);
     expect(valuesMock).toHaveBeenCalledTimes(1);
     expect(enqueueAdConversionMock).toHaveBeenCalledTimes(1);
   });

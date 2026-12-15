@@ -1,0 +1,12 @@
+{
+  "Voucher": {
+    "haveCode": "Hast du einen Aktionscode?",
+    "placeholder": "Code eingeben",
+    "apply": "Einlösen",
+    "invalid": "Der Code ist ungültig oder inaktiv.",
+    "checking": "Prüfung läuft…",
+    "sectionHeading": "Aktionscode",
+    "sectionSubheading": "Gib deinen Aktionscode ein, um den Betrag zu deinem Mythoria-Guthaben hinzuzufügen.",
+    "unavailable": "Zurzeit kannst du keine Codes einlösen. Versuche es später erneut."
+  }
+}

@@ -124,9 +124,6 @@ export async function POST(request: NextRequest) {
     if (error instanceof Error && error.message === 'Story not found') {
       return NextResponse.json({ error: 'Story not found' }, { status: 404 });
     }
-    if (error instanceof Error && error.message === 'Insufficient credits') {
-      return NextResponse.json({ error: 'Insufficient credits' }, { status: 409 });
-    }
     console.error('Error completing story:', error);
     return NextResponse.json({ error: 'Failed to complete story' }, { status: 500 });
   }

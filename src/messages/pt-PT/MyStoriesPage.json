@@ -55,7 +55,7 @@
   },
   "signedOut": {
     "welcome": "Bem-vindo às Minhas Histórias",
-    "needSignIn": "Todo contador precisa de uma conta para guardar os seus créditos mágicos!",
+    "needSignIn": "Inicie sessão para guardar os seus livros e pagamentos.",
     "signIn": "Entrar",
     "createAccount": "Criar Conta"
   },

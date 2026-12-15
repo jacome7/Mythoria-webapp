@@ -1,7 +1,8 @@
-import { directFaqEntries, euroCopy } from '@/lib/direct-content';
+import { presentFaqEntry, presentFaqSection } from '@/lib/faq-editorial';
+import { matchesFaq } from '@/lib/faq-search';
 import { db } from '../index';
 import { faqSections, faqEntries } from '../schema';
-import { eq, and, asc, sql, or, inArray } from 'drizzle-orm';
+import { eq, and, asc, sql, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
 const faqEntryId = z.guid();
@@ -28,7 +29,7 @@ export const faqService = {
       return [];
     }
 
-    const sectionIds = activeSections.map((s: any) => s.id);
+    const sectionIds = activeSections.map((section) => section.id);
 
     // Build WHERE clause for entries
     const entryConditions = [
@@ -37,17 +38,6 @@ export const faqService = {
       inArray(faqEntries.sectionId, sectionIds),
     ];
 
-    // Add search condition if provided
-    if (searchQuery && searchQuery.trim()) {
-      const searchPattern = `%${searchQuery.trim()}%`;
-      entryConditions.push(
-        or(
-          sql`LOWER(${faqEntries.title}) LIKE LOWER(${searchPattern})`,
-          sql`LOWER(${faqEntries.contentMdx}) LIKE LOWER(${searchPattern})`,
-        )!,
-      );
-    }
-
     // Fetch published entries for these sections
     const entries = await db
       .select()
@@ -55,25 +45,15 @@ export const faqService = {
       .where(and(...entryConditions))
       .orderBy(asc(faqEntries.sectionId), asc(faqEntries.questionSortOrder));
 
-    // Group entries by section
-    const sectionsWithEntries = activeSections
+    return activeSections
       .map((section) => ({
-        ...section,
-        entries: entries.filter((entry) => entry.sectionId === section.id),
+        ...presentFaqSection(section),
+        entries: entries
+          .filter((entry) => entry.sectionId === section.id)
+          .map((entry) => presentFaqEntry(entry, section.sectionKey))
+          .filter((entry) => !searchQuery || matchesFaq(entry, searchQuery)),
       }))
-      .filter((section) => section.entries.length > 0); // Only include sections with entries
-
-    if (process.env.DIRECT_PAYMENTS_ENABLED !== 'true') return sectionsWithEntries;
-    return sectionsWithEntries
-      .map((s) => ({
-        ...s,
-        ...(s.sectionKey === 'credits-pricing-and-payments' && {
-          defaultLabel: euroCopy(locale).title,
-          description: euroCopy(locale).intro,
-        }),
-        entries: directFaqEntries(s.entries, s.sectionKey, locale, searchQuery),
-      }))
-      .filter((s) => s.entries.length > 0);
+      .filter((section) => section.entries.length > 0);
   },
 
   /**
@@ -99,71 +79,21 @@ export const faqService = {
       );
 
     if (!entry) return null;
-    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-      const [updated] = directFaqEntries([entry.entry], entry.section.sectionKey, locale);
-      if (!updated) return null;
-      const section =
-        entry.section.sectionKey === 'credits-pricing-and-payments'
-          ? {
-              ...entry.section,
-              defaultLabel: euroCopy(locale).title,
-              description: euroCopy(locale).intro,
-            }
-          : entry.section;
-      return { ...updated, section };
-    }
-
     return {
-      ...entry.entry,
-      section: entry.section,
+      ...presentFaqEntry(entry.entry, entry.section.sectionKey),
+      section: presentFaqSection(entry.section),
     };
   },
 
-  /**
-   * Search FAQs using PostgreSQL full-text search
-   */
-  async searchFaqs(locale: string, searchQuery: string) {
-    if (!searchQuery.trim()) {
-      return [];
-    }
-
-    if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-      const sections = await faqService.getFaqData(locale);
-      const query = searchQuery.trim().toLocaleLowerCase();
-      return sections
-        .flatMap(({ entries, ...section }) =>
-          entries
-            .filter((e) => (e.title + ' ' + e.contentMdx).toLocaleLowerCase().includes(query))
-            .map((e) => ({ ...e, section, relevanceScore: 1 })),
-        )
-        .slice(0, 50);
-    }
-    const rankExpression = sql<number>`ts_rank(to_tsvector('english', ${faqEntries.title} || ' ' || ${faqEntries.contentMdx}), plainto_tsquery('english', ${searchQuery}))`;
-
-    const results = await db
-      .select({
-        entry: faqEntries,
-        section: faqSections,
-        rank: rankExpression.as('rank'),
-      })
-      .from(faqEntries)
-      .innerJoin(faqSections, eq(faqEntries.sectionId, faqSections.id))
-      .where(
-        and(
-          eq(faqEntries.locale, locale),
-          eq(faqEntries.isPublished, true),
-          eq(faqSections.isActive, true),
-          sql`(to_tsvector('english', ${faqEntries.title} || ' ' || ${faqEntries.contentMdx}) @@ plainto_tsquery('english', ${searchQuery}))`,
-        ),
+  /** Search displayed FAQ questions and answers. */
+  async searchFaqs(locale: string, searchQuery: string, sectionKey?: string) {
+    if (!searchQuery.trim()) return [];
+    const sections = await faqService.getFaqData(locale, sectionKey, searchQuery);
+    return sections
+      .flatMap(({ entries, ...section }) =>
+        entries.map((entry) => ({ ...entry, section, relevanceScore: 1 })),
       )
-      .orderBy(sql`${rankExpression} DESC`)
-      .limit(50);
-
-    return results.map((r) => ({
-      ...r.entry,
-      section: r.section,
-      relevanceScore: r.rank,
-    }));
+      .slice(0, 50);
   },
 
   /**

@@ -11,11 +11,7 @@ export default async function TermsAndConditionsPage({ params }: TermsAndConditi
   const { locale } = await params;
   setRequestLocale(locale);
   const filePath = path.join(process.cwd(), 'src', 'messages', locale, 'termsAndConditions.html');
-  let bodyHtml = await fs.readFile(filePath, 'utf8');
-  if (process.env.DIRECT_PAYMENTS_ENABLED === 'true') {
-    const { directTerms } = await import('@/lib/direct-content');
-    bodyHtml = directTerms(bodyHtml, locale);
-  }
+  const bodyHtml = await fs.readFile(filePath, 'utf8');
   const t = await getTranslations('CookieConsent');
 
   return (

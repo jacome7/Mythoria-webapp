@@ -26,9 +26,7 @@
       "loadingFailed": "Failed to load story data",
       "missingRequiredFields": "Please complete all required fields",
       "orderFailed": "Failed to place print order",
-      "insufficientCredits": "Insufficient credits.",
-      "loadPricingFailed": "Failed to load pricing information",
-      "fetchCreditsFailed": "Failed to fetch credit balance"
+      "loadPricingFailed": "Failed to load pricing information"
     },
     "addressInfo": {
       "selectShipping": "Please select a shipping address for your printed book.",
@@ -55,16 +53,8 @@
       "included": "Included",
       "printOrderFee": "Print Order Processing",
       "total": "Total",
-      "credits": "credits",
-      "cost": "Cost",
-      "yourCredits": "Your Credits",
-      "insufficientCreditsTitle": "Insufficient Credits",
-      "needMoreCredits": "You need {count} more credits to place this order.",
-      "getMoreCredits": "Get More Credits",
       "method": "Payment Method",
-      "creditsInfo": "Payment will be deducted from your credits balance when you place the order.",
       "confirmOrder": "Confirm Your Print Order",
-      "confirmOrderDescription": "Confirm to pay {count, plural, one {# credit} other {# credits}} and place your print order.",
       "hardcoverTitle": "Hardcover",
       "binding": "Binding",
       "recipient": "Delivery contact",

@@ -451,11 +451,32 @@ function classifiedAuthorsCte(preferences: string[]): SQL {
     ),
     paid as (
       select distinct author_id from payment_orders where status = 'completed' and amount > 0
+        and metadata->'stripe'->>'livemode' is distinct from 'false'
     ),
     used_service as (
       select distinct author_id from credit_ledger
       where amount < 0
         and credit_event_type::text in ('eBookGeneration', 'audioBookGeneration', 'printOrder', 'selfPrinting', 'textEdit', 'imageEdit')
+      union
+      select author_id from direct_orders
+      where status = 'consumed' and not is_free and wallet_cents + stripe_cents > 0
+        and action_id is not null
+        and product in ('ebook', 'premium_ebook', 'audiobook', 'self_print', 'print')
+      union
+      select spend.author_id from direct_entitlement_ledger spend
+      where spend.kind = 'spend' and (spend.purchased_image_edits < 0 or spend.purchased_text_edits < 0)
+        and not exists (
+          select 1 from direct_entitlement_ledger released
+          where released.author_id = spend.author_id and released.action_id = spend.action_id
+            and released.kind = 'release'
+        )
+        and (
+          spend.action_id like 'premium:%' or exists (
+            select 1 from direct_edit_jobs job
+            where job.author_id = spend.author_id and job.job_id::text = split_part(spend.action_id, ':', 1)
+              and job.status = 'completed'
+          )
+        )
     ),
     started as (
       select distinct author_id from stories where status::text in ('draft', 'writing')

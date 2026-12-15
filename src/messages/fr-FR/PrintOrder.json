@@ -26,9 +26,7 @@
       "loadingFailed": "Échec de charger les données de l'histoire",
       "missingRequiredFields": "Veuillez compléter tous les champs requis",
       "orderFailed": "Échec de la commande d'impression",
-      "insufficientCredits": "Crédits insuffisants.",
-      "loadPricingFailed": "Impossible de charger les informations sur les prix",
-      "fetchCreditsFailed": "Échec de l'obtention du solde de crédit"
+      "loadPricingFailed": "Impossible de charger les informations sur les prix"
     },
     "addressInfo": {
       "selectShipping": "Veuillez sélectionner une adresse de livraison pour votre livre imprimé.",
@@ -55,16 +53,8 @@
       "included": "Compris",
       "printOrderFee": "Traitement des commandes d'impression",
       "total": "Total",
-      "credits": "crédits",
-      "cost": "Coût",
-      "yourCredits": "Vos crédits",
-      "insufficientCreditsTitle": "Crédits insuffisants",
-      "needMoreCredits": "Vous avez besoin de {compter} plus de crédits pour passer cette commande.",
-      "getMoreCredits": "Obtenez plus de crédits",
       "method": "Mode de paiement",
-      "creditsInfo": "Le paiement sera déduit de votre solde de crédits lorsque vous passez la commande.",
       "confirmOrder": "Confirmez votre commande d'impression",
-      "confirmOrderDescription": "Confirme pour payer {count, plural, one {# crédit} other {# crédits}} et passer ta commande.",
       "hardcoverTitle": "Couverture rigide",
       "binding": "Reliure",
       "recipient": "Contact pour la livraison",

@@ -45,9 +45,10 @@ describe('protected product launches', () => {
     mockPublish.mockRejectedValue(new Error('deadline exceeded'));
     mockSgwFetch.mockResolvedValue(Response.json({ run: { runId, storyId, status: 'running' } }));
 
-    await expect(
-      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true }),
-    ).resolves.toEqual({ ok: true, messageId: runId });
+    await expect(launchAudiobookWorkflow({ ...audiobook })).resolves.toEqual({
+      ok: true,
+      messageId: runId,
+    });
     expect(mockSgwFetch).toHaveBeenCalledWith('/internal/runs/run-1', expect.anything());
     expect(mockCompensate).not.toHaveBeenCalled();
     expect(mockUpdateStory).not.toHaveBeenCalledWith(storyId, { audiobookStatus: null });
@@ -61,16 +62,18 @@ describe('protected product launches', () => {
     const errorLog = jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     mockPublish.mockRejectedValue(new Error('deadline exceeded'));
     mockSgwFetch.mockResolvedValueOnce(Response.json({}, { status: 404 }));
-    await expect(
-      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true }),
-    ).resolves.toEqual({ ok: false, retryable: true });
+    await expect(launchAudiobookWorkflow({ ...audiobook })).resolves.toEqual({
+      ok: false,
+      retryable: true,
+    });
 
     mockSgwFetch.mockResolvedValueOnce(
       Response.json({ run: { runId, storyId, status: 'completed' } }),
     );
-    await expect(
-      launchAudiobookWorkflow({ ...audiobook, preserveAmbiguous: true, retry: true }),
-    ).resolves.toEqual({ ok: true, messageId: runId });
+    await expect(launchAudiobookWorkflow({ ...audiobook, retry: true })).resolves.toEqual({
+      ok: true,
+      messageId: runId,
+    });
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockCompensate).not.toHaveBeenCalled();
     expect(errorLog).toHaveBeenCalledWith(
@@ -96,9 +99,7 @@ describe('protected product launches', () => {
         }),
       );
 
-    await expect(
-      launchSelfPrintWorkflow({ ...selfPrint, preserveAmbiguous: true }),
-    ).resolves.toMatchObject({
+    await expect(launchSelfPrintWorkflow({ ...selfPrint })).resolves.toMatchObject({
       ok: true,
       result: { executionId: 'execution-1', recipients: ['stored@example.com'] },
     });

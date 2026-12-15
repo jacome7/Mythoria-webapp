@@ -1,11 +1,10 @@
+import { reviewLegacyFailure } from '@/lib/direct-payments/review';
 import { createHash, randomUUID } from 'crypto';
 import { PremiumBookContractError } from '@/lib/premium-children-book/contract';
 import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   analyticsOutbox,
-  authorCreditBalances,
-  creditLedger,
   productGenerationRequests,
   surveyRewardEntitlements,
   type AnalyticsConsent,
@@ -17,7 +16,6 @@ import type { ClientAnalyticsContext } from '@/lib/analytics/ecommerce';
 import {
   consumeDirectOrder,
   DirectPaymentError,
-  isDirectPaymentsEnabled,
   restoreDirectOrderByAction,
 } from '@/lib/direct-payments';
 import { analyticsReference } from '@/lib/analytics/reference';
@@ -31,7 +29,7 @@ import {
 
 type ProductCreditEvent = 'audioBookGeneration' | 'selfPrinting';
 
-/** Funding other than the author's credit balance. Absent means "paid with credits". */
+/** A survey reward replaces the usual direct order. */
 export type ProductGenerationFunding = { type: 'survey_reward'; entitlementId: string };
 
 export type SurveyRewardFundingErrorCode =
@@ -104,12 +102,11 @@ export class InsufficientProductCreditsError extends Error {
   }
 }
 
-export interface PrintOrderRequestedAnalyticsInput {
+export type PrintOrderRequestedAnalyticsInput = {
   printRequestId: string;
   storyId: string;
   authorId: string;
   userId?: string;
-  creditsSpent: number;
   numberOfCopies: number;
   occurredAt: Date;
   attributionId?: string;
@@ -117,7 +114,7 @@ export interface PrintOrderRequestedAnalyticsInput {
   analyticsConsent?: AnalyticsConsent;
   primaryIntent?: string;
   landingSlug?: string;
-}
+} & ({ fundingSource: 'direct_payment' } | { creditsSpent: number });
 
 export function printOrderRequestedOutboxEntry(
   input: PrintOrderRequestedAnalyticsInput,
@@ -140,7 +137,9 @@ export function printOrderRequestedOutboxEntry(
       item_id: analyticsReference(input.storyId),
       action_type: 'print_order',
       print_request_ref: analyticsReference(input.printRequestId),
-      credits_spent: input.creditsSpent,
+      ...('fundingSource' in input
+        ? { funding_source: input.fundingSource }
+        : { credits_spent: input.creditsSpent }),
       number_of_copies: input.numberOfCopies,
       ...(input.primaryIntent ? { primary_intent: input.primaryIntent } : {}),
       ...(input.landingSlug ? { landing_slug: input.landingSlug } : {}),
@@ -171,8 +170,9 @@ const referenceParams = (request: ProductGenerationRequest) =>
 const eventParams = (request: ProductGenerationRequest): Record<string, unknown> => ({
   item_id: analyticsReference(request.storyId),
   action_type: request.actionType,
-  credits_spent: request.creditsSpent,
-  ...(request.fundingSource === 'survey_reward' ? { funding_source: 'survey_reward' } : {}),
+  ...(request.fundingSource === 'credits'
+    ? { credits_spent: request.creditsSpent }
+    : { funding_source: request.fundingSource }),
   ...referenceParams(request),
   ...(request.primaryIntent ? { primary_intent: request.primaryIntent } : {}),
   ...(request.landingSlug ? { landing_slug: request.landingSlug } : {}),
@@ -181,7 +181,7 @@ const eventParams = (request: ProductGenerationRequest): Record<string, unknown>
 export async function startProductGeneration(
   input: StartProductGenerationInput,
 ): Promise<StartProductGenerationResult> {
-  const direct = !input.funding && (isDirectPaymentsEnabled() || Boolean(input.directOrderId));
+  const direct = !input.funding;
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 255) {
     throw new Error('Invalid idempotency key');
   }
@@ -194,8 +194,6 @@ export async function startProductGeneration(
   if (direct && !input.directOrderId) throw new DirectPaymentError('payment_required', 402);
   if (input.funding) {
     if (input.creditsSpent !== 0) throw new Error('Reward-funded requests cannot spend credits');
-  } else if (!direct && (!Number.isInteger(input.creditsSpent) || input.creditsSpent <= 0)) {
-    throw new Error('Invalid product generation credit cost');
   }
 
   return db.transaction(async (tx) => {
@@ -244,7 +242,7 @@ export async function startProductGeneration(
         }
         return {
           request: existingByKey,
-          remainingCredits: await readCreditBalance(tx, input.authorId),
+          remainingCredits: 0,
           duplicate: true,
         };
       }
@@ -263,33 +261,14 @@ export async function startProductGeneration(
       );
     if (activeRequest) {
       assertProductFundingMatch(activeRequest, directPrefix, directFingerprint);
-      if (directPrefix) {
-        // Existing launches for this exact order were resolved above. A route may not
-        // launch an unrelated pending request when the current paid order is ready.
-        throw new DirectPaymentError('product_generation_in_progress', 409);
-      }
-      const [balance] = await tx
-        .select({ totalCredits: authorCreditBalances.totalCredits })
-        .from(authorCreditBalances)
-        .where(eq(authorCreditBalances.authorId, input.authorId));
-      return {
-        request: activeRequest,
-        remainingCredits: balance?.totalCredits ?? 0,
-        duplicate: true,
-      };
+      throw new DirectPaymentError('product_generation_in_progress', 409);
     }
-
-    const [balance] = await tx
-      .select({ totalCredits: authorCreditBalances.totalCredits })
-      .from(authorCreditBalances)
-      .where(eq(authorCreditBalances.authorId, input.authorId));
     if (input.premiumSelfPrint?.premiumBook.readingProof) {
       throw new PremiumBookContractError(
         'Reading proof editions are unavailable for paid printing',
       );
     }
-    const currentBalance = balance?.totalCredits ?? 0;
-    const creditsSpent = direct ? 0 : input.creditsSpent;
+    const creditsSpent = 0;
     const runId = randomUUID();
     if (direct) {
       if (!input.directOrderId) throw new DirectPaymentError('payment_required', 402);
@@ -303,24 +282,7 @@ export async function startProductGeneration(
         },
         tx,
       );
-    } else {
-      if (currentBalance < creditsSpent) throw new InsufficientProductCreditsError(currentBalance);
-      await tx.insert(creditLedger).values({
-        authorId: input.authorId,
-        amount: -creditsSpent,
-        creditEventType: input.creditEventType,
-        storyId: input.storyId,
-        idempotencyKey: `product_generation:${runId}`,
-      });
-      await tx
-        .update(authorCreditBalances)
-        .set({
-          totalCredits: sql`${authorCreditBalances.totalCredits} - ${creditsSpent}`,
-          lastUpdated: new Date(),
-        })
-        .where(eq(authorCreditBalances.authorId, input.authorId));
     }
-
     const analyticsConsent = input.analyticsContext?.consent || input.analyticsConsent;
     const [created] = await tx
       .insert(productGenerationRequests)
@@ -354,7 +316,7 @@ export async function startProductGeneration(
 
     return {
       request: created,
-      remainingCredits: currentBalance - creditsSpent,
+      remainingCredits: 0,
       duplicate: false,
     };
   });
@@ -380,14 +342,6 @@ function assertProductFundingMatch(
 }
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-async function readCreditBalance(tx: DbTransaction, authorId: string): Promise<number> {
-  const [balance] = await tx
-    .select({ totalCredits: authorCreditBalances.totalCredits })
-    .from(authorCreditBalances)
-    .where(eq(authorCreditBalances.authorId, authorId));
-  return balance?.totalCredits ?? 0;
-}
 
 /**
  * Survey-reward start. Runs inside the author advisory-lock transaction of
@@ -432,7 +386,7 @@ async function startRewardFundedGeneration(
     ) {
       return {
         request: linked,
-        remainingCredits: await readCreditBalance(tx, input.authorId),
+        remainingCredits: 0,
         duplicate: true,
       };
     }
@@ -463,7 +417,7 @@ async function startRewardFundedGeneration(
     }
     return {
       request: existingByKey,
-      remainingCredits: await readCreditBalance(tx, input.authorId),
+      remainingCredits: 0,
       duplicate: true,
     };
   }
@@ -531,7 +485,7 @@ async function startRewardFundedGeneration(
 
   return {
     request: created,
-    remainingCredits: await readCreditBalance(tx, input.authorId),
+    remainingCredits: 0,
     duplicate: false,
   };
 }
@@ -642,6 +596,7 @@ export async function compensateProductGeneration(
     if (!request || request.compensatedAt || request.status !== 'pending') return false;
 
     const terminalAt = new Date();
+    let compensated = true;
     if (request.fundingSource === 'survey_reward') {
       // Gift-funded start: nothing was debited, so nothing is refunded. The entitlement goes back
       // to a retryable state instead.
@@ -668,34 +623,14 @@ export async function compensateProductGeneration(
         tx,
       );
     } else {
-      const [refund] = await tx
-        .insert(creditLedger)
-        .values({
-          authorId: request.authorId,
-          amount: request.creditsSpent,
-          creditEventType: 'refund',
-          storyId: request.storyId,
-          idempotencyKey: `product_generation_refund:${request.runId}`,
-        })
-        .onConflictDoNothing({ target: creditLedger.idempotencyKey })
-        .returning();
-      if (refund) {
-        await tx
-          .update(authorCreditBalances)
-          .set({
-            totalCredits: sql`${authorCreditBalances.totalCredits} + ${request.creditsSpent}`,
-            lastUpdated: terminalAt,
-          })
-          .where(eq(authorCreditBalances.authorId, request.authorId));
-      }
+      compensated = await reviewLegacyFailure(tx, 'product', request);
     }
-
     await tx
       .update(productGenerationRequests)
       .set({
         status: 'failed',
         terminalAt,
-        compensatedAt: terminalAt,
+        compensatedAt: compensated ? terminalAt : null,
         failureStage,
         failureCode,
         updatedAt: terminalAt,

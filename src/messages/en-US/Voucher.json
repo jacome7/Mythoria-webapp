@@ -1,0 +1,12 @@
+{
+  "Voucher": {
+    "haveCode": "Have a promo code?",
+    "placeholder": "Enter your code",
+    "apply": "Apply",
+    "invalid": "Invalid or inactive code.",
+    "checking": "Checking…",
+    "sectionHeading": "Promo code",
+    "sectionSubheading": "Enter a promotional code to add its value to your Mythoria balance.",
+    "unavailable": "Code redemption is temporarily unavailable. Please try again later."
+  }
+}

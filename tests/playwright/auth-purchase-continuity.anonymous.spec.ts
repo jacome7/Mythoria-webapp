@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './support/fixtures';
 
 // Run with SKIP_AUTH_SETUP=1 and a local server. Never uses the saved authenticated state.
@@ -29,23 +30,7 @@ async function installReadOnlyRoutes(page: Page) {
       return;
     }
     if (url.pathname.startsWith('/api/')) {
-      const body =
-        url.pathname === '/api/pricing/credit-packages'
-          ? {
-              success: true,
-              packages: [
-                {
-                  id: 2,
-                  key: 'ten',
-                  credits: 10,
-                  price: 9,
-                  icon: 'FaShoppingCart',
-                  dbId: 'fixture-only',
-                },
-              ],
-            }
-          : { success: true, data: [], faqs: [], items: [], credits: 0 };
-      await route.fulfill({ status: 200, json: body });
+      await route.fulfill({ status: 200, json: { success: true, data: [], faqs: [], items: [] } });
       return;
     }
     await route.continue();
@@ -99,22 +84,20 @@ for (const [locale, slug] of romances) {
 }
 
 for (const locale of locales) {
-  test(`${locale}: mobile purchase retains its package through auth entry`, async ({ page }) => {
-    await page.goto(`/${locale}/buy-credits?package=2`, { waitUntil: 'domcontentloaded' });
-    const signup = page.locator(`a[href^="/${locale}/sign-up?redirect="]`);
-    await expect(signup).toBeVisible({ timeout: 30000 });
-    const entry = new URL((await signup.getAttribute('href'))!, page.url());
-    expect(entry.searchParams.get('redirect')).toBe(`/${locale}/buy-credits?package=2`);
-    const signin = page.locator(`a[href^="/${locale}/sign-in?redirect="]`);
-    expect(
-      new URL((await signin.getAttribute('href'))!, page.url()).searchParams.get('redirect'),
-    ).toBe(`/${locale}/buy-credits?package=2`);
-    await dismissConsent(page);
-    await signup.click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/sign-up\\?`));
-    expect(new URL(page.url()).searchParams.get('redirect')).toBe(
-      `/${locale}/buy-credits?package=2`,
+  test(`${locale}: a legacy package link reaches current pricing on mobile`, async ({ page }) => {
+    const legacy = `/${locale}/buy-credits?package=2`;
+    const { DirectPayments: copy } = JSON.parse(
+      readFileSync(`src/messages/${locale}/DirectPayments.json`, 'utf8'),
     );
+    await page.goto(legacy, { waitUntil: 'domcontentloaded' });
+    const pricing = page.getByRole('link', { name: copy.viewPrices, exact: true });
+    await expect(pricing).toBeVisible({ timeout: 30000 });
+    await expect(pricing).toHaveAttribute('href', `/${locale}/pricing`);
+    await expect(page.locator('main a[href*="sign-up"]')).toHaveCount(0);
+    await dismissConsent(page);
+    await pricing.click();
+    await expect(page).toHaveURL((url) => url.pathname === `/${locale}/pricing` && !url.search);
+    await expect(page.getByRole('link', { name: copy.pricing.create, exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);

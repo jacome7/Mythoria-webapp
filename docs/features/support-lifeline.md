@@ -1,8 +1,10 @@
 # Support Lifeline
 
+For an order, distinguish the euro balance, payment due, external capture, any refund and any amounts returned to the balance. Verify the order before telling the customer what happened. [direct-payment runbook](../../../docs/DIRECT_PAYMENTS.md)
+
 ## Mythoria's Take
 
-When you need a teammate, the support form lets you pick the signal flare: bug, delivery question, credit puzzle, or fresh feature pitch. Signed-in authors see their name and email auto-filled, so sending a ticket is as quick as a heartbeat. Submit the note and Mythoria logs the details, shoots a gentle confirmation, and gets you back to storytelling.
+When you need a teammate, the support form lets you pick the signal flare: bug, delivery question, balance or payment question, or fresh feature pitch. Signed-in authors see their name and email auto-filled, so sending a ticket is as quick as a heartbeat. Submit the note and Mythoria logs the details, shoots a gentle confirmation, and gets you back to storytelling.
 
 ## Technical Deep Dive
 

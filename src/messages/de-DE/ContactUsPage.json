@@ -8,17 +8,17 @@
       "featureIdeas": "Feature-Ideen",
       "reportBug": "Fehler melden",
       "delivery": "Lieferung gedruckter Bücher",
-      "credits": "Credits & Zahlungen",
       "general": "Allgemeiner Support",
-      "businessPartnership": "Geschäftspartnerschaft"
+      "businessPartnership": "Geschäftspartnerschaft",
+      "balanceAndPayments": "Guthaben und Zahlungen"
     },
     "categoriesShort": {
       "featureIdeas": "Feature-Ideen",
       "reportBug": "Fehler melden",
       "delivery": "Lieferung gedruckter Bücher",
-      "credits": "Credits & Zahlungen",
       "businessPartnership": "Geschäftspartnerschaft",
-      "general": "Allgemeiner Support"
+      "general": "Allgemeiner Support",
+      "balanceAndPayments": "Guthaben und Zahlungen"
     },
     "form": {
       "title": "Kontaktformular",
@@ -42,8 +42,8 @@
     },
     "bonus": {
       "title": "Hilf uns, Mythoria zu verbessern",
-      "content": "Wenn du einen gültigen Fehler meldest oder eine nützliche Funktion für andere Geschichtenerzähler vorschlägst, können wir uns mit Bonus-Credits bedanken.",
-      "disclaimer": "(*) Bonus-Credits werden vom Mythoria-Team geprüft und nach unserem Ermessen vergeben.",
+      "content": "Melde einen Fehler, den wir nachvollziehen können, oder teile eine Idee, die anderen beim Erzählen hilft. Das Team kann sich dafür mit einer Belohnung bedanken.",
+      "disclaimer": "Das Team prüft Meldungen und entscheidet im Einzelfall über Belohnungen.",
       "closing": "Danke, dass du uns hilfst, Mythorias nächstes Kapitel zu schreiben."
     },
     "faqTitle": "Häufig Gestellte Fragen"

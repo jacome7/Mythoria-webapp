@@ -7,20 +7,33 @@
       "help": "Damit alles persönlich und locker bleibt, sag uns, wie du genannt werden möchtest.",
       "label": "Dein bevorzugter Name"
     },
-    "tailor": { "section": "Hilf uns, dein Erlebnis zu personalisieren (optional)" },
-    "gender": { "label": "Geschlecht" },
-    "literaryAge": { "label": "Literarisches Alter" },
+    "tailor": {
+      "section": "Hilf uns, dein Erlebnis zu personalisieren (optional)"
+    },
+    "gender": {
+      "label": "Geschlecht"
+    },
+    "literaryAge": {
+      "label": "Literarisches Alter"
+    },
     "primaryGoal": {
       "label": "Was ist dein Hauptziel, wenn du mit uns ein Buch erschaffst?",
       "otherPlaceholder": "(Optional) Erzähl uns mehr"
     },
-    "audience": { "label": "Für wen erzählst du normalerweise Geschichten?" },
-    "interests": { "label": "Welche Art von Geschichten magst du?" },
+    "audience": {
+      "label": "Für wen erzählst du normalerweise Geschichten?"
+    },
+    "interests": {
+      "label": "Welche Art von Geschichten magst du?"
+    },
     "pickOne": "Wähle eine Option",
     "gift": {
       "section": "Ein kleines Geschenk zum Start!",
-      "copy": "Kreativität verdient einen kleinen Schub. Wir schenken dir {credits} kostenlose Credits für deine erste Geschichte – ganz ohne Haken.",
-      "button": { "claimed": "Du hast deine Credits bereits", "start": "Starte deine Geschichte" }
+      "copy": "Dein erstes vollständiges illustriertes E-Book ist kostenlos. Lies und teile es online.",
+      "button": {
+        "claimed": "Dein kostenloses E-Book ist schon verfügbar",
+        "start": "Starte deine Geschichte"
+      }
     },
     "ideas": {
       "section": "Was kannst du erschaffen? Hier ein paar Ideen:",

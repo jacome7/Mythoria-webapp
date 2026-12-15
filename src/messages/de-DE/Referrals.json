@@ -80,7 +80,7 @@
     },
     "purchases": {
       "q": "Zählen bestehende Kunden und wiederholte Käufe?",
-      "a": "Ja. Berechtigte Käufe von Guthabenpaketen in EUR nach der Zuordnung zählen, auch wiederholte Käufe. Frühere Käufe und die spätere Nutzung des Guthabens erzeugen keine Provision."
+      "a": "Berechtigte Zahlungen in Euro nach der Zuordnung können auch bei Folgebestellungen eine Provision auslösen. Es zählen nur neu eingegangene externe Zahlungen. Der Einsatz von Guthaben zählt kein zweites Mal."
     },
     "rate": {
       "q": "Wie hoch ist mein Satz und wie wird die Provision berechnet?",
@@ -88,7 +88,7 @@
     },
     "discount": {
       "q": "Erhalten Kunden durch meinen Code einen Rabatt?",
-      "a": "Ein Empfehlungscode ordnet dir Käufe zu. Er gewährt nicht automatisch Rabatte oder kostenloses Guthaben. Aktionscodes sind davon getrennt."
+      "a": "Der Empfehlungscode zeigt, welcher Partner Mythoria empfohlen hat. Rabatte und Belohnungen sind Teil eigener Aktionen."
     },
     "change": {
       "q": "Was passiert, wenn ein Kunde den Code ändert?",

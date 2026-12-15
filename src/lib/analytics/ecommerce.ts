@@ -123,7 +123,7 @@ export function directEcommerceItem(product: string) {
 export interface GA4CheckoutPayload {
   currency: string;
   value: number;
-  credits_purchased: number;
+  credits_purchased?: number;
   items: GA4EcommerceItem[];
 }
 

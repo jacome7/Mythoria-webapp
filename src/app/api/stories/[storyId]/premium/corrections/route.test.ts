@@ -5,7 +5,13 @@ const mockGet = jest.fn(),
   mockAuthor = jest.fn(),
   mockPermission = jest.fn();
 const mockTx = jest.fn();
-const mockCost = jest.fn();
+const mockCost = jest.fn(),
+  mockSpend = jest.fn();
+jest.mock('@/lib/direct-payments', () => ({
+  isDirectPaymentsEnabled: () => true,
+  getDirectBalance: async () => ({ freeImageEdits: 0, purchasedImageEdits: 1 }),
+  spendDirectEntitlement: (...args: unknown[]) => mockSpend(...args),
+}));
 jest.mock('@/db', () => ({ db: { transaction: (callback: unknown) => mockTx(callback) } }));
 jest.mock('@/lib/auth', () => ({ getCurrentAuthor: () => mockAuthor() }));
 jest.mock('@/db/services', () => ({
@@ -86,19 +92,14 @@ it('publishes and charges a prepared edit once and replays a lost response', asy
   let features = publishedFeatures();
   const modified = jest.fn();
   const inserted = jest.fn();
-  const update = jest
-    .fn()
-    .mockImplementationOnce(() => ({
-      set: () => ({ where: () => ({ returning: async () => [{ id: 'owner' }] }) }),
-    }))
-    .mockImplementation(() => ({
-      set: (record: { features: typeof features }) => ({
-        where: async () => {
-          features = record.features;
-          modified();
-        },
-      }),
-    }));
+  const update = jest.fn().mockImplementation(() => ({
+    set: (record: { features: typeof features }) => ({
+      where: async () => {
+        features = record.features;
+        modified();
+      },
+    }),
+  }));
   const tx = {
     execute: jest.fn(),
     select: () => ({ from: () => ({ where: () => ({ for: async () => [{ features }] }) }) }),
@@ -119,15 +120,15 @@ it('publishes and charges a prepared edit once and replays a lost response', asy
     expect.any(String),
     expect.objectContaining({ body: expect.stringContaining('\"targetSide\":\"right\"') }),
   );
-  expect(inserted).toHaveBeenCalledWith(
-    expect.objectContaining({ metadata: expect.objectContaining({ targetSide: 'right' }) }),
-  );
+
   expect(modified).toHaveBeenCalledTimes(1);
-  expect(inserted).toHaveBeenCalledTimes(2);
-  expect(inserted).toHaveBeenCalledWith(
+  expect(inserted).not.toHaveBeenCalled();
+  expect(mockSpend).toHaveBeenCalledTimes(1);
+  expect(mockSpend).toHaveBeenCalledWith(
     expect.objectContaining({
-      amount: -1,
-      idempotencyKey: expect.stringContaining(edit.correctionId),
+      product: 'image_edit',
+      actionId: expect.stringContaining(edit.correctionId),
     }),
+    tx,
   );
 });

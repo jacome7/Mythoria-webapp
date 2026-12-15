@@ -1,3 +1,4 @@
+import { reviewLateWorkflowFailures } from '@/lib/direct-payments/review';
 import { verifySchedulerRequest } from '@/lib/scheduler-auth';
 import { directPaymentLogger } from '@/lib/direct-payments/http';
 import { directReconciliationCandidates } from '@/lib/direct-payments/orders';
@@ -26,8 +27,9 @@ export async function POST(request: Request) {
       }
     }
     const refunds = await reconcileDirectRefunds();
+    const legacyReviewed = await reviewLateWorkflowFailures();
     return Response.json(
-      { scanned: orders.length, statusChanges, failures, refunds },
+      { scanned: orders.length, statusChanges, failures, refunds, legacyReviewed },
       { status: failures || refunds.failures ? 503 : 200 },
     );
   } catch (error) {

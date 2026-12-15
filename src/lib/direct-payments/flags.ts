@@ -13,5 +13,5 @@ export class DirectPaymentError extends Error {
 }
 
 export function requireDirectPayments() {
-  if (!isDirectPaymentsEnabled()) throw new DirectPaymentError('direct_payments_disabled', 404);
+  if (!isDirectPaymentsEnabled()) throw new DirectPaymentError('direct_payments_disabled', 503);
 }

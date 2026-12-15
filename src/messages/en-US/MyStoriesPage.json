@@ -55,7 +55,7 @@
   },
   "signedOut": {
     "welcome": "Welcome to My Stories",
-    "needSignIn": "Every storyteller needs an account to keep their magical credits safe!",
+    "needSignIn": "Sign in to keep your stories and payments together.",
     "signIn": "Sign In",
     "createAccount": "Create Account"
   },

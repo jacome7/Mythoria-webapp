@@ -84,7 +84,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
       cookies: { get: () => undefined },
     }) as unknown as NextRequest;
 
-  it('enforces ownership and published-state checks before charging credits', async () => {
+  it('enforces ownership and published-state checks before consuming the order', async () => {
     getStoryByIdMock.mockResolvedValueOnce({
       storyId: 'story-1',
       authorId: 'other-author',
@@ -117,7 +117,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
     expect(startProductGenerationMock).not.toHaveBeenCalled();
   });
 
-  it('rejects an invalid voice with 400 before charging credits', async () => {
+  it('rejects an invalid voice with 400 before consuming the order', async () => {
     getStoryByIdMock.mockResolvedValue({
       storyId: 'story-1',
       authorId: 'author-1',
@@ -164,7 +164,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
     expect(loadPublishedPremiumBookMock).toHaveBeenCalledWith('story-1', 'author-1', features);
     expect(startProductGenerationMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        creditsSpent: 5,
+        creditsSpent: 0,
         idempotencyKey: expect.stringMatching(`^premium-audiobook:${revision}:`),
       }),
     );
@@ -251,7 +251,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
         authorId: 'author-1',
         storyId: 'story-1',
         idempotencyKey: 'request-1',
-        creditsSpent: 5,
+        creditsSpent: 0,
         adContext: mockAdContext,
       }),
     );
@@ -268,7 +268,7 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
     });
   });
 
-  it('compensates credits idempotently and reverts status when publish fails', async () => {
+  it('preserves the paid run when publish outcome is unknown', async () => {
     getStoryByIdMock.mockResolvedValue({
       storyId: 'story-1',
       authorId: 'author-1',
@@ -289,20 +289,17 @@ describe('POST /api/stories/[storyId]/generate-audiobook', () => {
       params: Promise.resolve({ storyId: 'story-1' }),
     })) as { status: number; json: () => Promise<unknown> };
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({
+      retryable: true,
       error: 'Failed to start audiobook generation workflow',
     });
 
     expect(updateStoryMock).toHaveBeenNthCalledWith(1, 'story-1', {
       audiobookStatus: 'generating',
     });
-    expect(updateStoryMock).toHaveBeenNthCalledWith(2, 'story-1', { audiobookStatus: null });
-    expect(compensateProductGenerationMock).toHaveBeenCalledWith(
-      'run-fixed-123',
-      'queue',
-      'pubsub_publish_failed',
-    );
+    expect(updateStoryMock).toHaveBeenCalledTimes(1);
+    expect(compensateProductGenerationMock).not.toHaveBeenCalled();
     expect(errorLog).toHaveBeenCalledWith(
       'Failed to publish audiobook request:',
       new Error('pubsub down'),

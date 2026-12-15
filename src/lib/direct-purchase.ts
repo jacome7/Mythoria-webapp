@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
 import { paymentOrders } from '@/db/schema';
 import { referralOutbox } from '@/db/schema/referrals';
 import {
@@ -8,7 +8,7 @@ import {
   type ReferralTransaction,
 } from '@/db/services/referrals';
 import {
-  buildDirectOrderConversionInput,
+  buildDirectPurchaseAdInput,
   buildPurchaseAnalyticsOutboxEntry,
   enqueuePaymentAnalytics,
   snapshotOrderAnalytics,
@@ -16,9 +16,7 @@ import {
 import { resolveServerAnalyticsContext } from '@/lib/analytics/server-context';
 import { linkReferralFromRequest } from '@/lib/referrals/http';
 import { resolveAdContextSafely } from '@/lib/openai-ads/context';
-import { sanitizeAdContext } from '@/lib/openai-ads/types';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
-import { conversions } from '@/lib/openai-ads/events';
 import {
   growthMeasurementEnabled,
   snapshotShareFirstPayment,
@@ -106,24 +104,19 @@ export async function recordDirectPurchase(
   const [totals] = await tx
     .select({ value: count() })
     .from(paymentOrders)
-    .where(and(eq(paymentOrders.authorId, authorId), eq(paymentOrders.status, 'completed')));
+    .where(
+      and(
+        eq(paymentOrders.authorId, authorId),
+        eq(paymentOrders.status, 'completed'),
+        gt(paymentOrders.amount, 0),
+        sql`${paymentOrders.metadata}->'stripe'->>'livemode' IS DISTINCT FROM 'false'`,
+      ),
+    );
   const analytics = buildPurchaseAnalyticsOutboxEntry(
     order,
     totals.value <= 1 ? 'new' : 'returning',
   );
   await enqueuePaymentAnalytics(tx, analytics);
-  const adContext = sanitizeAdContext((order.metadata as { ads?: unknown })?.ads);
-  const conversion = buildDirectOrderConversionInput(order);
-  if (
-    analytics?.consent?.adUserData === 'granted' &&
-    adContext?.adConsent === 'granted' &&
-    conversion
-  ) {
-    await enqueueAdConversion(tx, {
-      conversion: conversions.orderCreated(conversion),
-      authorId,
-      adContext,
-      occurredAt: order.completedAt ?? undefined,
-    });
-  }
+  const ad = buildDirectPurchaseAdInput(order);
+  if (ad) await enqueueAdConversion(tx, { ...ad, authorId });
 }

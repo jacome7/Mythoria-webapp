@@ -15,6 +15,7 @@ export async function GET(
   { params }: { params: Promise<{ leadId: string; linkId: string }> },
 ) {
   const { leadId, linkId } = await params;
+  const destination = linkId === 'buy-credits' ? 'pricing' : linkId;
 
   // Validate UUID format
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,7 +23,7 @@ export async function GET(
     // Non-UUID leadId (e.g. 'sample' from test sends) — redirect gracefully
     const defaultLocale = routing.defaultLocale;
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt';
-    const target = linkId === 'homepage' ? `/${defaultLocale}` : `/${defaultLocale}/${linkId}`;
+    const target = linkId === 'homepage' ? `/${defaultLocale}` : `/${defaultLocale}/${destination}`;
     return NextResponse.redirect(new URL(target, baseUrl), { status: 302 });
   }
 
@@ -98,7 +99,7 @@ export async function GET(
       // Still redirect to avoid broken experience, but don't set session
       const defaultLocale = routing.defaultLocale;
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt';
-      const redirectUrl = new URL(`/${defaultLocale}/${linkId}`, baseUrl);
+      const redirectUrl = new URL(`/${defaultLocale}/${destination}`, baseUrl);
       return NextResponse.redirect(redirectUrl);
     }
 
@@ -121,7 +122,7 @@ export async function GET(
 
     // Build redirect URL: /[locale]/[linkId]
     // linkId can be paths like 'sign-up', 'aboutUs', 'tell-your-story', etc.
-    const redirectPath = `/${locale}/${linkId}`;
+    const redirectPath = `/${locale}/${destination}`;
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt';
     const redirectUrl = new URL(redirectPath, baseUrl);
 
@@ -140,7 +141,7 @@ export async function GET(
     // Fallback redirect to avoid broken links
     const defaultLocale = routing.defaultLocale;
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://mythoria.pt';
-    const redirectUrl = new URL(`/${defaultLocale}/${linkId}`, baseUrl);
+    const redirectUrl = new URL(`/${defaultLocale}/${destination}`, baseUrl);
     return NextResponse.redirect(redirectUrl);
   }
 }

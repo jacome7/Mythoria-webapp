@@ -42,6 +42,7 @@ export interface LandingPageBook {
 export interface LandingPageFaq {
   question: string;
   answer: string;
+  link?: { href: string; label: string };
 }
 
 export interface LandingPageUseCase {

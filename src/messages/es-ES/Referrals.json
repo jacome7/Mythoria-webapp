@@ -80,7 +80,7 @@
     },
     "purchases": {
       "q": "¿Cuentan los clientes existentes y las compras recurrentes?",
-      "a": "Sí. Cuentan las compras elegibles de paquetes de créditos en EUR posteriores a la asociación, incluidas las recurrentes. Las compras anteriores y el uso posterior de créditos no generan comisiones."
+      "a": "Los pagos elegibles en euros realizados tras la vinculación pueden generar comisión, incluidas las compras posteriores. Solo cuentan los nuevos cobros externos. Usar el saldo no vuelve a generar comisión."
     },
     "rate": {
       "q": "¿Cuál es mi porcentaje y cómo se calcula?",
@@ -88,7 +88,7 @@
     },
     "discount": {
       "q": "¿Mi código da un descuento?",
-      "a": "El código de recomendación te atribuye compras. No concede descuentos ni créditos gratuitos automáticamente. Los códigos promocionales son independientes."
+      "a": "El código de recomendación identifica al colaborador que recomendó Mythoria. Los descuentos y recompensas dependen de promociones aparte."
     },
     "change": {
       "q": "¿Qué pasa si el cliente cambia de código?",

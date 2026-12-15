@@ -4,7 +4,7 @@ import { referralLogger } from './logger';
 import { and, eq, lte, or, isNull, sql } from 'drizzle-orm';
 import { clerkClient } from '@clerk/nextjs/server';
 import { db } from '@/db';
-import { paymentOrders, fiscalDocuments, authors } from '@/db/schema';
+import { paymentOrders, fiscalDocuments } from '@/db/schema';
 import {
   referralCommissions,
   referralCommissionEvents,
@@ -21,7 +21,11 @@ import {
   matureCommissions,
   referralService,
 } from '@/db/services/referrals';
-import { getStripeClient, paymentService } from '@/db/services/payment';
+import {
+  getStripeClient,
+  paymentService,
+  sendLegacyPaymentNotification,
+} from '@/db/services/payment';
 import { retryablePaymentEvents } from './inbox';
 import { commissionCents, REFERRAL_POLICY, ReferralError } from './policy';
 import { notificationClient } from '@/lib/notifications/client';
@@ -298,23 +302,7 @@ export async function drainReferralOutbox() {
           )
             throw new Error('fiscal_document_not_issued');
         } else {
-          const [author] = await db
-            .select()
-            .from(authors)
-            .where(eq(authors.authorId, order.authorId));
-          if (author && !author.accountClosedAt) {
-            const bundle = order.creditBundle as { credits: number };
-            const response = await notificationClient.sendCreditsAddedNotification({
-              email: author.email,
-              name: author.displayName,
-              credits: bundle.credits,
-              preferredLocale: author.preferredLocale,
-              authorId: author.authorId,
-              source: order.provider,
-              entityId: order.orderId,
-            });
-            if (!response.success) throw new Error('notification_failed');
-          }
+          await sendLegacyPaymentNotification(order);
         }
       } else {
         const [settlement] = await db

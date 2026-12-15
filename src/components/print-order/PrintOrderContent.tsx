@@ -1,20 +1,18 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { formatEuros } from '@/components/direct-payments/checkout-client';
 import { useLocale, useTranslations } from 'next-intl';
 import { ArrowLeft, BookOpen, MapPin, Printer } from 'lucide-react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { type Address as AddressType } from '@/components/AddressCard';
-import { getGoogleAnalyticsContext, trackPaidAction } from '@/lib/analytics';
+import { getGoogleAnalyticsContext } from '@/lib/analytics';
 import { conversions } from '@/lib/openai-ads/events';
 import { trackOpenAiAdsEvent } from '@/lib/openai-ads/pixel';
 import type { PrintDeliveryPriority } from '@/lib/print/contracts';
 import { printOrderNumber, printOrderPath, printOrdersPath } from '@/lib/print/order-links';
-import type {
-  PaymentOrderDetails,
-  PrintingOption,
-} from '@/components/print-order/steps/PaymentStep';
+import type { PrintingOption } from '@/components/print-order/steps/PaymentStep';
 import PrintOrderTiming, { type CheckoutPrintTiming } from './PrintOrderTiming';
 import { usePrintOrderNavigation } from './PrintOrderNavigationProvider';
 
@@ -49,12 +47,6 @@ interface Address {
 
 type Step = 'story' | 'address' | 'payment';
 
-interface PrintOrderSubmission {
-  body: string;
-  numberOfCopies?: number;
-  totalCost?: number;
-}
-
 interface PrintOrderContentProps {
   storyId: string;
 }
@@ -65,6 +57,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
     timing?: CheckoutPrintTiming;
     deliveryPriority?: PrintDeliveryPriority;
     fasterDeliveryCredits?: number;
+    fasterDeliveryCents?: number;
   } | null>(null);
   const storageKey = `mythoria:print-intent:story:${storyId}`;
   const submittingOrder = useRef(false);
@@ -91,10 +84,7 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
   const [orderLoading, setOrderLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [pendingSubmission, setPendingSubmission] = useState<PrintOrderSubmission | null>(null);
   const [recoveringIntent, setRecoveringIntent] = useState<string | null>(null);
-  const [topUpRequired, setTopUpRequired] = useState(false);
-  const [paymentRefreshVersion, setPaymentRefreshVersion] = useState(0);
   const [showCreateAddress, setShowCreateAddress] = useState(false);
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
 
@@ -161,68 +151,22 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
     }
   };
 
-  const handlePlaceOrder = async (details?: PaymentOrderDetails) => {
-    if (submittingOrder.current) return;
+  const checkExistingOrder = async () => {
+    if (!recoveringIntent || submittingOrder.current) return;
 
     submittingOrder.current = true;
-    let submission = pendingSubmission;
+    setOrderLoading(true);
+    setOrderError(null);
     try {
-      setOrderLoading(true);
-      setOrderError(null);
-      if (!submission) {
-        const analyticsContext = await getGoogleAnalyticsContext();
-        if (recoveringIntent) {
-          submission = {
-            body: JSON.stringify({
-              recover: { storyId, intentId: recoveringIntent, analyticsContext },
-            }),
-          };
-        } else {
-          if (!details || !story || !selectedAddress || !selectedPrintingOption) {
-            setOrderError(tPrintOrder('errors.missingRequiredFields'));
-            return;
-          }
-          if (story.editionRevision !== selectedPrintingOption.editionRevision) {
-            await reviewCurrentEdition();
-            return;
-          }
-          const { numberOfCopies, totalCost, recipient, recipientSource, deliveryPriority } =
-            details;
-          const { serviceCode, editionRevision } = selectedPrintingOption;
-          const intentId = sessionStorage.getItem(storageKey) ?? crypto.randomUUID();
-          // Persist before submitting so a lost response can be recovered without saving contact details.
-          sessionStorage.setItem(storageKey, intentId);
-          submission = {
-            numberOfCopies,
-            totalCost,
-            body: JSON.stringify({
-              checkout: {
-                storyId: story.storyId,
-                shippingId: selectedAddress.addressId,
-                recipient,
-                recipientSource,
-                intentId,
-                printingOption: { serviceCode, editionRevision },
-                deliveryPriority,
-                totalCost,
-                numberOfCopies,
-                analyticsContext,
-              },
-            }),
-          };
-        }
-      }
-
+      const analyticsContext = await getGoogleAnalyticsContext();
       const response = await fetch('/api/print-requests/checkout', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: submission.body,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recover: { storyId, intentId: recoveringIntent, analyticsContext },
+        }),
       });
-
       const data = await response.json();
-
       if (data.success) {
         const printRequestId = typeof data.request?.id === 'string' ? data.request.id : undefined;
         setAccepted({
@@ -230,86 +174,37 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
           timing: data.request?.timing,
           deliveryPriority: data.request?.deliveryPriority,
           fasterDeliveryCredits: data.request?.fasterDeliveryCredits,
+          fasterDeliveryCents: data.request?.fasterDeliveryCents,
         });
         refreshPrintOrders();
-        setPendingSubmission(null);
         setRecoveringIntent(null);
-        setTopUpRequired(false);
         sessionStorage.removeItem(storageKey);
-        const creditsSpent = data.request?.creditsSpent ?? submission.totalCost;
-        const copies = data.request?.copies ?? submission.numberOfCopies;
-        if (typeof creditsSpent === 'number') {
-          trackPaidAction({ action_type: 'print', story_id: storyId, credits_spent: creditsSpent });
-        }
-        if (typeof data.adEventId === 'string' && data.adEventId && typeof copies === 'number') {
+        if (
+          typeof data.adEventId === 'string' &&
+          data.adEventId &&
+          typeof data.request?.copies === 'number'
+        ) {
           trackOpenAiAdsEvent({
-            ...conversions.printOrderRequested(printRequestId ?? '', copies),
+            ...conversions.printOrderRequested(printRequestId ?? '', data.request.copies),
             eventId: data.adEventId,
           });
         }
-      } else if (response.status >= 500) {
-        setPendingSubmission(submission);
-        setOrderError(tPrintOrder('errors.orderPending'));
+      } else if (data.code === 'print_intent_not_found') {
+        sessionStorage.removeItem(storageKey);
+        setRecoveringIntent(null);
+        setOrderError(tPrintOrder('errors.orderFailed'));
       } else {
-        setPendingSubmission(null);
-        if (data.code === 'print_intent_not_found') {
-          setRecoveringIntent(null);
-          setTopUpRequired(false);
-          setOrderError(tPrintOrder('errors.orderFailed'));
-        } else if (
-          data.code === 'print_intent_conflict' ||
-          data.code === 'print_reserved_insufficient_credits'
-        ) {
-          setRecoveringIntent(sessionStorage.getItem(storageKey));
-          setTopUpRequired(data.code === 'print_reserved_insufficient_credits');
-          setOrderError(
-            tPrintOrder(
-              data.code === 'print_reserved_insufficient_credits'
-                ? 'errors.insufficientCredits'
-                : 'errors.orderPending',
-            ),
-          );
-        } else if (response.status === 402) {
-          setOrderError(tPrintOrder('errors.insufficientCredits'));
-          setPaymentRefreshVersion((version) => version + 1);
-        } else if (data.code === 'print_edition_changed') {
-          await reviewCurrentEdition();
-        } else if (data.code === 'faster_delivery_unavailable') {
-          setDeliveryPriority('normal');
-          setOrderError(tPrintOrder('errors.fasterDeliveryUnavailable'));
-          setPaymentRefreshVersion((version) => version + 1);
-        } else if (data.code === 'pricing_changed' || data.code === 'printing_option_unavailable') {
-          setOrderError(tPrintOrder('errors.pricingChanged'));
-          setPaymentRefreshVersion((version) => version + 1);
-        } else if (
-          data.code === 'square_print_unavailable' ||
-          data.code === 'square_edition_unavailable'
-        ) {
-          setOrderError(tPrintOrder('errors.squareUnavailable'));
-          setPaymentRefreshVersion((version) => version + 1);
-        } else if (
-          data.code === 'country_unsupported' ||
-          data.code === 'square_lulu_country_unavailable' ||
-          data.code === 'address_unavailable'
-        ) {
-          setOrderError(tPrintOrder('errors.destinationUnavailable'));
-          setCurrentStep('address');
-        } else if (data.code === 'shipping_address_review_required') {
-          setOrderError(tPrintOrder('errors.shippingAddressReviewRequired'));
-          setEditingAddress(selectedAddress);
-          setShowCreateAddress(false);
-          setCurrentStep('address');
-        } else if (data.code === 'shipping_details_required') {
-          setOrderError(tPrintOrder('errors.shippingDetailsRequired'));
-          setPaymentRefreshVersion((version) => version + 1);
-        } else {
-          setOrderError(tPrintOrder('errors.orderFailed'));
-        }
+        setOrderError(
+          tPrintOrder(
+            response.status >= 500 || data.code === 'print_intent_conflict'
+              ? 'errors.orderPending'
+              : 'errors.orderFailed',
+          ),
+        );
       }
-    } catch (err) {
-      console.error('Error placing order:', err);
-      setPendingSubmission(submission);
-      setOrderError(tPrintOrder(submission ? 'errors.orderPending' : 'errors.orderFailed'));
+    } catch (error) {
+      console.error('Error checking print order:', error);
+      setOrderError(tPrintOrder('errors.orderPending'));
     } finally {
       submittingOrder.current = false;
       setOrderLoading(false);
@@ -426,7 +321,12 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
                 <dt className="text-sm text-base-content/70">{tPrintOrder('delivery.title')}</dt>
                 <dd className="font-semibold">
                   {tPrintOrder(`delivery.${accepted.deliveryPriority}`)}
-                  {accepted.deliveryPriority === 'faster' && accepted.fasterDeliveryCredits ? (
+                  {accepted.deliveryPriority === 'faster' &&
+                  accepted.fasterDeliveryCents != null ? (
+                    <span className="block text-sm font-normal">
+                      +{formatEuros(accepted.fasterDeliveryCents, locale)}
+                    </span>
+                  ) : accepted.deliveryPriority === 'faster' && accepted.fasterDeliveryCredits ? (
                     <span className="block text-sm font-normal">
                       {tPrintOrder('delivery.extraCredits', {
                         count: accepted.fasterDeliveryCredits,
@@ -467,15 +367,10 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
             type="button"
             className="btn btn-primary"
             disabled={orderLoading}
-            onClick={() => void handlePlaceOrder()}
+            onClick={() => void checkExistingOrder()}
           >
             {tPrintOrder('buttons.checkOrder')}
           </button>
-          {topUpRequired && (
-            <Link className="btn btn-outline" href={`/${locale}/pricing#buy-credits`}>
-              {tPrintOrder('payment.getMoreCredits')}
-            </Link>
-          )}
         </div>
       </main>
     );
@@ -558,16 +453,6 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
           {orderError && (
             <div className="alert alert-warning mb-3" role="alert">
               <span>{orderError}</span>
-              {pendingSubmission && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => void handlePlaceOrder()}
-                  disabled={orderLoading}
-                >
-                  {tPrintOrder('buttons.checkOrder')}
-                </button>
-              )}
             </div>
           )}
           {currentStep === 'story' && story && (
@@ -592,21 +477,17 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
             />
           )}
           {currentStep === 'payment' && story && selectedAddress && (
-            <fieldset className="min-w-0" disabled={orderLoading || Boolean(pendingSubmission)}>
-              <PaymentStep
-                address={selectedAddress}
-                story={story}
-                selectedPrintingOption={selectedPrintingOption}
-                onSelectPrintingOption={setSelectedPrintingOption}
-                deliveryPriority={deliveryPriority}
-                onSelectDeliveryPriority={setDeliveryPriority}
-                onBack={() => setCurrentStep('address')}
-                onPlaceOrder={handlePlaceOrder}
-                loading={orderLoading}
-                refreshVersion={paymentRefreshVersion}
-                showDeliveryRoles
-              />
-            </fieldset>
+            <PaymentStep
+              address={selectedAddress}
+              story={story}
+              selectedPrintingOption={selectedPrintingOption}
+              onSelectPrintingOption={setSelectedPrintingOption}
+              deliveryPriority={deliveryPriority}
+              onSelectDeliveryPriority={setDeliveryPriority}
+              onBack={() => setCurrentStep('address')}
+              onEditionChanged={() => void reviewCurrentEdition()}
+              showDeliveryRoles
+            />
           )}
         </div>
       </div>

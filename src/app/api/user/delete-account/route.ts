@@ -11,8 +11,10 @@ import {
 import { db } from '@/db';
 import {
   authors,
+  directOrders,
+  printRequests,
+  printFulfillments,
   stories,
-  credits,
   addresses,
   events,
   shareLinks,
@@ -27,20 +29,32 @@ import {
   chapters,
   analyticsAttributions,
   analyticsOutbox,
+  adConversionOutbox,
+  productGenerationRequests,
   storyRatings,
   promotionCodes,
   keyInvoiceCustomers,
 } from '@/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 
-export async function DELETE() {
+import {
+  closureConsent,
+  settleAccountClosure,
+  financialEvidence,
+} from '@/lib/direct-payments/closure';
+import { directHttpError } from '@/lib/direct-payments/http';
+import { requireSameOrigin } from '@/lib/referrals/http';
+export async function DELETE(request: Request) {
   try {
     const { userId } = await auth();
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    console.log(`Account deletion requested for user: ${userId}`);
+    requireSameOrigin(request);
+    const consent = closureConsent.parse(await request.json());
+    if (consent.expectedUserId !== userId)
+      return NextResponse.json({ error: 'account_unavailable' }, { status: 409 });
 
     // Get the author record first to verify ownership
     const [author] = await db
@@ -49,15 +63,16 @@ export async function DELETE() {
       .where(eq(authors.clerkUserId, userId))
       .limit(1);
     if (!author) {
+      if (consent.expectedBalanceCents !== 0)
+        return NextResponse.json({ error: 'balance_changed' }, { status: 409 });
       const clerk = await clerkClient();
       await clerk.users.deleteUser(userId);
       return NextResponse.json({ message: 'Account successfully deleted' });
     }
 
-    console.log(`Starting account deletion process for author: ${author.authorId}`);
-
     // Start a transaction to ensure all data is deleted atomically
     await db.transaction(async (tx) => {
+      await settleAccountClosure(tx, author.authorId, userId, consent.expectedBalanceCents);
       // Get all story IDs for this author
       const userStories = await tx
         .select({ storyId: stories.storyId })
@@ -68,24 +83,6 @@ export async function DELETE() {
 
       // Delete related data if there are stories
       if (storyIds.length > 0) {
-        // MOVED TO WORKFLOWS_DB - Story generation runs and steps are now in workflows database
-        // These tables will need to be cleaned up via the story-generation-workflow service
-        // const storyRuns = await tx.select({ runId: storyGenerationRuns.runId })
-        //   .from(storyGenerationRuns)
-        //   .where(inArray(storyGenerationRuns.storyId, storyIds));
-        //
-        // const runIds = storyRuns.map(r => r.runId);
-        //
-        // // Delete story generation steps for all runs
-        // if (runIds.length > 0) {
-        //   await tx.delete(storyGenerationSteps)
-        //     .where(inArray(storyGenerationSteps.runId, runIds));
-        // }
-        //
-        // // Delete story generation runs
-        // await tx.delete(storyGenerationRuns)
-        //   .where(inArray(storyGenerationRuns.storyId, storyIds));
-
         // Delete share links
         await tx.delete(shareLinks).where(inArray(shareLinks.storyId, storyIds));
 
@@ -99,6 +96,15 @@ export async function DELETE() {
       // Delete events
       await tx.delete(events).where(eq(events.authorId, author.authorId));
 
+      // Only terminal orders with no receipt pending reach this point. Preserve amounts and dispatch references.
+      await tx
+        .update(printFulfillments)
+        .set({ shippingSnapshot: { anonymized: true }, emailVariables: { anonymized: true } })
+        .where(eq(printFulfillments.authorId, author.authorId));
+      await tx
+        .update(printRequests)
+        .set({ pdfUrl: '', shippingId: null })
+        .where(eq(printRequests.authorId, author.authorId));
       // Delete addresses
       await tx.delete(addresses).where(eq(addresses.authorId, author.authorId));
 
@@ -108,6 +114,21 @@ export async function DELETE() {
       await tx.delete(characters).where(eq(characters.authorId, author.authorId));
       await tx.delete(writingPersonas).where(eq(writingPersonas.authorId, author.authorId));
       await tx.delete(aiEdits).where(eq(aiEdits.authorId, author.authorId));
+      // Purchases of other authors' public books survive the story cascade.
+      await tx
+        .update(productGenerationRequests)
+        .set({
+          userId: null,
+          clientId: null,
+          sessionId: null,
+          attributionId: null,
+          consent: null,
+          pageLocation: null,
+          pageReferrer: null,
+          adContext: null,
+        })
+        .where(eq(productGenerationRequests.authorId, author.authorId));
+      await tx.delete(adConversionOutbox).where(eq(adConversionOutbox.authorId, author.authorId));
       await tx.delete(analyticsOutbox).where(eq(analyticsOutbox.authorId, author.authorId));
       await tx
         .delete(analyticsAttributions)
@@ -120,9 +141,6 @@ export async function DELETE() {
         .update(promotionCodes)
         .set({ referrerAuthorId: null })
         .where(eq(promotionCodes.referrerAuthorId, author.authorId));
-
-      // Delete credits
-      await tx.delete(credits).where(eq(credits.authorId, author.authorId));
 
       // Preserve an anonymized financial subject so existing non-null financial
       // foreign keys remain compatible across services during additive rollout.
@@ -165,33 +183,27 @@ export async function DELETE() {
         .where(eq(keyInvoiceCustomers.authorId, author.authorId));
       // Fiscal identity stays in the fiscal archive; operational order metadata
       // retains only the provider references needed for reconciliation.
+      await tx
+        .update(directOrders)
+        .set({ returnUrl: null })
+        .where(eq(directOrders.authorId, author.authorId));
       const orders = await tx
         .select()
         .from(paymentOrders)
         .where(eq(paymentOrders.authorId, author.authorId));
       for (const order of orders) {
-        await tx
-          .update(paymentEvents)
-          .set({ data: { provider: order.provider, anonymized: true } })
+        const evidence = await tx
+          .select()
+          .from(paymentEvents)
           .where(eq(paymentEvents.orderId, order.orderId));
-        const metadata = order.metadata as {
-          stripe?: Record<string, unknown>;
-          orderTotals?: unknown;
-        } | null;
-        const stripe = metadata?.stripe;
+        for (const event of evidence)
+          await tx
+            .update(paymentEvents)
+            .set({ data: financialEvidence(event.data) })
+            .where(eq(paymentEvents.eventId, event.eventId));
         await tx
           .update(paymentOrders)
-          .set({
-            metadata: {
-              orderTotals: metadata?.orderTotals,
-              stripe: {
-                checkoutSessionId: stripe?.checkoutSessionId,
-                paymentIntentId: stripe?.paymentIntentId,
-                amountTotal: stripe?.amountTotal,
-                paymentStatus: stripe?.paymentStatus,
-              },
-            },
-          })
+          .set({ metadata: financialEvidence(order.metadata) })
           .where(eq(paymentOrders.orderId, order.orderId));
       }
       const tombstone = randomUUID();
@@ -229,20 +241,8 @@ export async function DELETE() {
     const clerk = await clerkClient();
     await clerk.users.deleteUser(userId);
 
-    console.log(`Account deletion completed successfully for user: ${userId}`);
-
     return NextResponse.json({ message: 'Account successfully deleted' }, { status: 200 });
   } catch (error) {
-    console.error('Error deleting account:', error);
-
-    // Check if it's a Clerk error
-    if (error && typeof error === 'object' && 'status' in error) {
-      return NextResponse.json(
-        { error: 'Failed to delete account from authentication system' },
-        { status: 500 },
-      );
-    }
-
-    return NextResponse.json({ error: 'Failed to delete account' }, { status: 500 });
+    return directHttpError(error);
   }
 }

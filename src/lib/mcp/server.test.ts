@@ -6,7 +6,6 @@ import { DEFAULT_CURRENCY } from '@/config/currency';
 import {
   chapterService,
   characterService,
-  creditPackagesService,
   creditService,
   paymentService,
   printRequestService,
@@ -498,64 +497,6 @@ describe('story sharing tools', () => {
   });
 });
 
-describe('mythoria.credits.check_eligibility tool', () => {
-  const mockedCreditService = creditService as jest.Mocked<typeof creditService>;
-  const mockedPricingService = pricingService as jest.Mocked<typeof pricingService>;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('returns eligible=true when balance covers audiobook action', async () => {
-    mockedCreditService.getAuthorCreditBalance.mockResolvedValue(12);
-    mockedPricingService.getPricingByServiceCode.mockResolvedValue({
-      credits: 3,
-    } as any);
-
-    const handler = getToolHandler('mythoria.credits.check_eligibility', authenticatedContext);
-    const result = await handler({ action: 'audiobook', locale: 'en-US' });
-    const payload = result.structuredContent as Record<string, any>;
-
-    expect(payload.eligibility).toMatchObject({
-      eligible: true,
-      requiredCredits: 3,
-      availableCredits: 12,
-      shortfall: 0,
-    });
-    expect(payload.recommendedNextTools).toContain('mythoria.story.narration_request');
-  });
-
-  it('returns insufficient guidance when user lacks credits', async () => {
-    mockedCreditService.getAuthorCreditBalance.mockResolvedValue(1);
-    mockedPricingService.getPricingByServiceCode.mockResolvedValue({
-      credits: 10,
-    } as any);
-
-    const handler = getToolHandler('mythoria.credits.check_eligibility', authenticatedContext);
-    const result = await handler({ action: 'print', locale: 'en-US' });
-    const payload = result.structuredContent as Record<string, any>;
-
-    expect(payload.eligibility).toMatchObject({
-      eligible: false,
-      requiredCredits: 10,
-      availableCredits: 1,
-      shortfall: 9,
-    });
-    expect(payload.recommendedNextTools).toEqual([
-      'mythoria.account.credit_usage',
-      'mythoria.account.payment_history',
-    ]);
-  });
-
-  it('returns auth challenge metadata for anonymous users', async () => {
-    const handler = getToolHandler('mythoria.credits.check_eligibility', anonymousContext);
-    const result = await handler({ action: 'ebook' });
-
-    expect(result.isError).toBe(true);
-    expect(result._meta?.['mcp/www_authenticate']?.[0]).toContain(protectedScope);
-  });
-});
-
 describe('story reading tools', () => {
   const mockedStoryService = storyService as jest.Mocked<typeof storyService>;
   const mockedChapterService = chapterService as jest.Mocked<typeof chapterService>;
@@ -828,34 +769,22 @@ describe('story listening tools', () => {
     const result = await handler({ storyId: 'story-narrate-preview', voiceId: 'Sulafat' });
     const payload = result.structuredContent as Record<string, any>;
 
-    expect(payload.status).toBe('confirmation_required');
-    expect(payload.creditCheck.required).toBe(5);
+    expect(payload.status).toBe('open_listener');
+    expect(payload).not.toHaveProperty('creditCheck');
   });
 
-  it('queues narration when confirmed and credits are sufficient', async () => {
-    mockedStoryService.getStoryById
-      .mockResolvedValueOnce({
-        storyId: 'story-narrate-queue',
-        authorId: 'author-1',
-        title: 'Narrate Queue',
-        status: 'published',
-        storyLanguage: 'en-US',
-        isPublic: false,
-        slug: null,
-        hasAudio: false,
-        audiobookStatus: null,
-      } as any)
-      .mockResolvedValueOnce({
-        storyId: 'story-narrate-queue',
-        authorId: 'author-1',
-        title: 'Narrate Queue',
-        status: 'published',
-        storyLanguage: 'en-US',
-        isPublic: false,
-        slug: null,
-        hasAudio: false,
-        audiobookStatus: 'generating',
-      } as any);
+  it('hands off confirmed narration to the listener', async () => {
+    mockedStoryService.getStoryById.mockResolvedValueOnce({
+      storyId: 'story-narrate-queue',
+      authorId: 'author-1',
+      title: 'Narrate Queue',
+      status: 'published',
+      storyLanguage: 'en-US',
+      isPublic: false,
+      slug: null,
+      hasAudio: false,
+      audiobookStatus: null,
+    } as any);
     mockedPricingService.getPricingByServiceCode.mockResolvedValue({
       serviceCode: 'audioBookGeneration',
       credits: 4,
@@ -883,21 +812,10 @@ describe('story listening tools', () => {
     });
     const payload = result.structuredContent as Record<string, any>;
 
-    expect(startProductGenerationMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: 'audiobook_generation',
-        authorId: 'author-1',
-        creditsSpent: 4,
-        storyId: 'story-narrate-queue',
-      }),
-    );
-    expect(publishAudiobookRequestMock).toHaveBeenCalled();
-    expect(markProductGenerationQueuedMock).toHaveBeenCalledWith('audio-run-1', 'audio-msg-1');
-    expect(payload.status).toBe('queued');
-    expect(payload.job.type).toBe('audiobook_generation');
-    expect(typeof payload.job.jobId).toBe('string');
+    expect(startProductGenerationMock).not.toHaveBeenCalled();
+    expect(publishAudiobookRequestMock).not.toHaveBeenCalled();
+    expect(payload.status).toBe('open_listener');
   });
-
   it('lists voice catalog without auth', async () => {
     const handler = getToolHandler('mythoria.story.voice_catalog', anonymousContext);
     const result = await handler({ locale: 'en-US' });
@@ -1042,7 +960,7 @@ describe('story creation tools', () => {
     expect(payload.skipped).toEqual([]);
   });
 
-  it('starts generation when confirmed and credits are sufficient', async () => {
+  it('hands off generation to checkout even after confirmation', async () => {
     mockedStoryService.getStoryById
       .mockResolvedValueOnce({
         ...baseStory,
@@ -1086,59 +1004,10 @@ describe('story creation tools', () => {
     });
     const payload = result.structuredContent as Record<string, any>;
 
-    expect(startStoryGenerationMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        authorId: 'author-1',
-        storyId: 'story-generate',
-        features: { ebook: true, audiobook: false, printed: false },
-      }),
-    );
-    expect(payload.status).toBe('queued');
-    expect(payload.job.type).toBe('story_generation');
-    expect(typeof payload.job.jobId).toBe('string');
-    expect(payload.creditUsage.deducted).toBe(3);
+    expect(startStoryGenerationMock).not.toHaveBeenCalled();
+    expect(payload.status).toBe('open_checkout');
   });
 });
-
-describe('mythoria.account.credit_usage tool', () => {
-  const mockedCreditService = creditService as jest.Mocked<typeof creditService>;
-
-  it('returns balance and history for an authenticated user', async () => {
-    mockedCreditService.getAuthorCreditBalance.mockResolvedValue(42);
-    mockedCreditService.getCreditHistory.mockResolvedValue([
-      {
-        id: 'ledger-1',
-        amount: 10,
-        creditEventType: 'creditPurchase',
-        createdAt: new Date('2024-03-01'),
-        storyId: 'story-1',
-        purchaseId: 'purchase-1',
-      },
-    ] as any);
-
-    const handler = getToolHandler('mythoria.account.credit_usage', authenticatedContext);
-    const result = await handler({ limit: 25 });
-    const payload = JSON.parse(result.content[0].text);
-
-    expect(mockedCreditService.getAuthorCreditBalance).toHaveBeenCalledWith('author-1');
-    expect(mockedCreditService.getCreditHistory).toHaveBeenCalledWith('author-1', 25);
-    expect(payload.balance).toBe(42);
-    expect(payload.entries[0]).toMatchObject({
-      id: 'ledger-1',
-      amount: 10,
-      type: 'creditPurchase',
-    });
-  });
-
-  it('returns auth challenge metadata when token is missing', async () => {
-    const handler = getToolHandler('mythoria.account.credit_usage', anonymousContext);
-    const result = await handler({});
-
-    expect(result.isError).toBe(true);
-    expect(result._meta?.['mcp/www_authenticate']?.[0]).toContain(protectedScope);
-  });
-});
-
 describe('mythoria.account.payment_history tool', () => {
   const mockedPaymentService = paymentService as jest.Mocked<typeof paymentService>;
 
@@ -1175,35 +1044,6 @@ describe('mythoria.account.payment_history tool', () => {
   });
 });
 
-describe('mythoria.catalog.credit_packages tool', () => {
-  const mockedCreditPackagesService = creditPackagesService as jest.Mocked<
-    typeof creditPackagesService
-  >;
-
-  it('lists active credit packages without auth', async () => {
-    mockedCreditPackagesService.getActiveCreditPackages.mockResolvedValue([
-      {
-        id: 'pkg-1',
-        key: 'credits10',
-        credits: 10,
-        price: '9.00',
-        currency: DEFAULT_CURRENCY,
-        bestValue: false,
-        popular: true,
-        icon: 'star',
-      },
-    ] as any);
-
-    const handler = getToolHandler('mythoria.catalog.credit_packages', anonymousContext);
-    const result = await handler();
-    const payload = JSON.parse(result.content[0].text);
-
-    expect(mockedCreditPackagesService.getActiveCreditPackages).toHaveBeenCalled();
-    expect(payload.total).toBe(1);
-    expect(payload.options[0]).toMatchObject({ key: 'credits10', credits: 10 });
-  });
-});
-
 describe('fulfillment tools', () => {
   const mockedStoryService = storyService as jest.Mocked<typeof storyService>;
 
@@ -1221,10 +1061,20 @@ describe('fulfillment tools', () => {
     const result = await handler({ storyId: 'story-123', format: 'pdf' });
     const payload = result.structuredContent as Record<string, any>;
 
-    expect(payload.type).toBe('export');
-    expect(payload.storyId).toBe('story-123');
-    expect(payload.jobId).toBeTruthy();
-    expect(payload.recommendedNextTools).toContain('mythoria.jobs.status');
+    expect(payload).toMatchObject({
+      status: 'open_reader',
+      storyId: 'story-123',
+      readerPath: expect.stringContaining('/stories/read/story-123'),
+    });
+    expect(payload).not.toHaveProperty('jobId');
+    const print = await getToolHandler(
+      'mythoria.story.print_request',
+      authenticatedContext,
+    )({ storyId: 'story-123' });
+    expect(print.structuredContent).toMatchObject({
+      status: 'open_checkout',
+      checkoutPath: expect.stringContaining('/stories/print/story-123'),
+    });
   });
 
   it('returns auth challenge for unauthenticated fulfillment', async () => {
@@ -1404,9 +1254,9 @@ describe('tools/list metadata', () => {
     expect(sharingCreateTool._meta?.securitySchemes).toEqual(protectedSecuritySchemes);
     expect(sharingRevokeTool.securitySchemes).toEqual(protectedSecuritySchemes);
     expect(sharingRevokeTool._meta?.securitySchemes).toEqual(protectedSecuritySchemes);
-    expect(eligibilityTool.securitySchemes).toEqual(protectedSecuritySchemes);
-    expect(eligibilityTool._meta?.securitySchemes).toEqual(protectedSecuritySchemes);
-
+    expect(eligibilityTool).toBeUndefined();
+    for (const name of ['mythoria.account.credit_usage', 'mythoria.catalog.credit_packages'])
+      expect(tools).not.toContainEqual(expect.objectContaining({ name }));
     expect(storyWriteTool.securitySchemes).toEqual(protectedSecuritySchemes);
     expect(storyWriteTool._meta?.securitySchemes).toEqual(protectedSecuritySchemes);
 
