@@ -25,10 +25,11 @@ type RenderInput = {
   podPackageId?: PremiumSquareEdition['podPackageId'];
 };
 
-export async function renderOrderProof(
+async function requestOrderProof(
   input: RenderInput,
   coverDimensions?: { width: number; height: number },
   coverPageCount?: number,
+  recheckOnly = false,
 ) {
   const config = getEnvironmentConfig();
   const response = await fetch(
@@ -36,14 +37,29 @@ export async function renderOrderProof(
     {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': config.storyGeneration.apiKey },
-      body: JSON.stringify({ ...input, coverDimensions, coverPageCount }),
-      signal: AbortSignal.timeout(8 * 60_000),
+      body: JSON.stringify({
+        ...input,
+        coverDimensions,
+        coverPageCount,
+        ...(recheckOnly && { recheckOnly }),
+      }),
+      signal: AbortSignal.timeout((recheckOnly ? 3 : 8) * 60_000),
     },
   );
   if (!response.ok) {
-    throw new PrintError('proof_render_failed', 'The print proof could not be rendered.', 502);
+    throw recheckOnly
+      ? new PrintError('proof_recheck_failed', 'The saved print proof could not be checked.', 502)
+      : new PrintError('proof_render_failed', 'The print proof could not be rendered.', 502);
   }
-  const raw: unknown = await response.json();
+  return (await response.json()) as unknown;
+}
+
+export async function renderOrderProof(
+  input: RenderInput,
+  coverDimensions?: { width: number; height: number },
+  coverPageCount?: number,
+) {
+  const raw = await requestOrderProof(input, coverDimensions, coverPageCount);
   if (input.provider === 'lulu' && !coverDimensions) {
     return z.object({ interior: assetSchema, pageCount: z.number().int().positive() }).parse(raw);
   }
@@ -51,6 +67,14 @@ export async function renderOrderProof(
     return proofSchema.extend({ coverPageCount: z.literal(coverPageCount) }).parse(raw);
   }
   return proofSchema.parse(raw);
+}
+
+export async function recheckOrderProof(
+  input: RenderInput,
+  coverDimensions?: { width: number; height: number },
+  coverPageCount?: number,
+) {
+  return proofSchema.parse(await requestOrderProof(input, coverDimensions, coverPageCount, true));
 }
 
 export function assetFile(asset: PrintAsset, input: RenderInput, kind: 'interior' | 'cover') {

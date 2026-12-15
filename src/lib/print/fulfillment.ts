@@ -65,6 +65,7 @@ import {
 import {
   assetFile,
   ensureProofFileAvailable,
+  recheckOrderProof,
   renderOrderProof,
   signedProofLink,
   verifyProofFile,
@@ -77,7 +78,10 @@ import {
   reviewedProof,
   acceptedLayout,
   editorialOnly,
+  layoutReviewEntry,
+  manuscriptMissingCode,
   readLuluPreparation,
+  withManuscriptRecheck,
   type CompletedProof,
   type LuluPreparation,
 } from './proof-validation';
@@ -1125,6 +1129,7 @@ export async function printOrderView(order: Order) {
       correction: proof.correction,
       layoutAccepted: acceptedLayout(row, proof),
       canAcceptLayout: canReviewLayout(order, proof) && editorialOnly(proof),
+      canRecheckLayout: canReviewLayout(order, proof) && canRecheckManuscript(proof),
       canFixLayout: canReviewLayout(order, proof) && canCorrect(proof),
       qaPassed: proof.qaPassed && !proof.qaCriticalCount,
       issues: proof.issues,
@@ -1148,6 +1153,7 @@ function canReviewLayout(order: Order, proof: CompletedProof) {
     row.status === 'manual_review' &&
     !readPrintCancellation(order.request.printingOptions).cancellationRequestedAt &&
     !row.vendor &&
+    !row.luluExternalId &&
     !row.holdReason &&
     !row.leaseId &&
     !row.proofSentAt &&
@@ -1163,15 +1169,24 @@ function canCorrect(proof: CompletedProof) {
     proof.issues.every((c) => c === 'chapter_sparse_last_page' || c === 'image_below_300_ppi')
   );
 }
-export async function reviewLayout(
-  order: Order,
-  expected: { proofVersion: number; proofIdentity: string },
-  actor: string,
-  fix: boolean,
-) {
+
+function canRecheckManuscript(proof: CompletedProof) {
+  const critical = proof.findings?.filter(({ severity }) => severity === 'critical') ?? [];
+  return (
+    critical.length > 0 &&
+    proof.qaCriticalCount === critical.length &&
+    critical.every(({ code }) => code === manuscriptMissingCode)
+  );
+}
+
+type ExpectedLayoutProof = { proofVersion: number; proofIdentity: string };
+
+function requireCurrentLayoutProof(order: Order, expected: ExpectedLayoutProof) {
   const row = order.fulfillment;
-  const proof = readCompletedProof(row.proof);
+  const original = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   if (
+    !original ||
     !proof ||
     !canReviewLayout(order, proof) ||
     row.proofVersion !== expected.proofVersion ||
@@ -1181,23 +1196,12 @@ export async function reviewLayout(
       'layout_unavailable',
       'Reload the current proof before reviewing its layout.',
     );
-  if (fix) {
-    if (!canCorrect(proof))
-      throw new PrintError('layout_exhausted', 'There is no new correction to try.');
-    await Promise.all([
-      verifyProofFile(proof.interior, renderInput(order), 'interior'),
-      verifyProofFile(proof.cover, renderInput(order), 'cover'),
-    ]);
-    return editableUpdate(order, { ...proofRevisionChanges(order), priorSourceRunId: row.runId });
-  }
-  if (!editorialOnly(proof))
-    throw new PrintError('layout_blocked', 'This proof has a blocking defect.');
-  await Promise.all([
-    verifyProofFile(proof.interior, renderInput(order), 'interior'),
-    verifyProofFile(proof.cover, renderInput(order), 'cover'),
-  ]);
+  return { original, proof };
+}
+
+function resumeReviewedProof(order: Order, proof: CompletedProof): Changes {
   let resume: unknown = proof;
-  if (row.provider === 'lulu') {
+  if (order.fulfillment.provider === 'lulu') {
     if (
       !proof.podPackageId ||
       !proof.coverDimensions ||
@@ -1219,7 +1223,98 @@ export async function reviewLayout(
       },
     };
   }
+  return { status: 'pending', lastError: null, proof: resume, quote: null };
+}
+
+export async function recheckLayout(order: Order, expected: ExpectedLayoutProof, actor: string) {
+  const row = order.fulfillment;
+  const { original, proof } = requireCurrentLayoutProof(order, expected);
+  if (!canRecheckManuscript(proof))
+    throw new PrintError(
+      'layout_recheck_unavailable',
+      'This proof has no eligible manuscript check.',
+    );
+  const input = renderInput(order);
+  const rechecked = await recheckOrderProof(
+    input,
+    proof.coverDimensions,
+    proof.normalizedPageCount === proof.pageCount ? undefined : proof.normalizedPageCount,
+  );
+  if (
+    proof.pageCount !== rechecked.pageCount ||
+    !sameProofAsset(proof.interior, rechecked.interior) ||
+    !sameProofAsset(proof.cover, rechecked.cover)
+  ) {
+    throw new PrintError(
+      'print_proof_mismatch',
+      'The checked files do not match the current proof.',
+    );
+  }
+  if (
+    !rechecked.findings ||
+    rechecked.qaCriticalCount !== 0 ||
+    rechecked.findings.some(
+      ({ severity, code }) =>
+        severity === 'critical' ||
+        code === manuscriptMissingCode ||
+        !proof.findings?.some((finding) => finding.code === code && finding.severity === severity),
+    ) ||
+    rechecked.issues.some(
+      (code) => !rechecked.findings?.some((finding) => finding.code === code),
+    ) ||
+    (!rechecked.qaPassed && !rechecked.findings.length)
+  ) {
+    throw new PrintError(
+      'print_manuscript_unverified',
+      'The current proof still has a blocking defect.',
+      422,
+    );
+  }
+  // SGW checks the frozen source and reads both pinned PDFs in recheck-only mode.
+  const layoutReviews = {
+    ...(row.layoutReviews as object),
+    [row.proofVersion]: {
+      ...layoutReviewEntry(row),
+      manuscriptRecheck: {
+        ...expected,
+        actor,
+        checkedAt: new Date().toISOString(),
+        runId: row.runId,
+      },
+    },
+  };
+  return editableUpdate(order, {
+    layoutReviews,
+    ...(withManuscriptRecheck({ ...row, layoutReviews }, original).qaPassed &&
+      resumeReviewedProof(order, original)),
+  });
+}
+
+export async function reviewLayout(
+  order: Order,
+  expected: ExpectedLayoutProof,
+  actor: string,
+  fix: boolean,
+) {
+  const row = order.fulfillment;
+  const { original, proof } = requireCurrentLayoutProof(order, expected);
+  if (fix) {
+    if (!canCorrect(proof))
+      throw new PrintError('layout_exhausted', 'There is no new correction to try.');
+    await Promise.all([
+      verifyProofFile(proof.interior, renderInput(order), 'interior'),
+      verifyProofFile(proof.cover, renderInput(order), 'cover'),
+    ]);
+    return editableUpdate(order, { ...proofRevisionChanges(order), priorSourceRunId: row.runId });
+  }
+  if (!editorialOnly(proof))
+    throw new PrintError('layout_blocked', 'This proof has a blocking defect.');
+  await Promise.all([
+    verifyProofFile(proof.interior, renderInput(order), 'interior'),
+    verifyProofFile(proof.cover, renderInput(order), 'cover'),
+  ]);
   const acceptance = {
+    ...layoutReviewEntry(row),
     ...expected,
     actor,
     acceptedAt: new Date().toISOString(),
@@ -1229,11 +1324,8 @@ export async function reviewLayout(
     findings: proof.findings,
   };
   return editableUpdate(order, {
+    ...resumeReviewedProof(order, original),
     layoutReviews: { ...(row.layoutReviews as object), [row.proofVersion]: acceptance },
-    status: 'pending',
-    lastError: null,
-    proof: resume,
-    quote: null,
   });
 }
 

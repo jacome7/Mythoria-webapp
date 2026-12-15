@@ -110,6 +110,7 @@ const editorial = new Set([
   'minor_typography',
 ]);
 const advisory = new Set(['image_below_300_ppi']);
+export const manuscriptMissingCode = 'chapter_content_missing';
 export function editorialOnly(proof: CompletedProof) {
   const findings = proof.findings ?? [];
   return (
@@ -121,29 +122,60 @@ export function editorialOnly(proof: CompletedProof) {
     proof.issues.every((code) => advisory.has(code) || findings.some((f) => f.code === code))
   );
 }
-const acceptedLayoutSchema = z.object({
+const proofDecisionSchema = z.object({
   actor: z.string(),
-  acceptedAt: z.iso.datetime(),
   proofIdentity: z.string(),
   runId: z.string(),
   proofVersion: z.number(),
 });
-export function acceptedLayout(row: ProofRow, proof: CompletedProof) {
-  const entry = acceptedLayoutSchema.safeParse(
-    (row.layoutReviews as Record<string, unknown> | null)?.[row.proofVersion],
-  ).data;
-  return entry &&
+const acceptedLayoutSchema = proofDecisionSchema.extend({ acceptedAt: z.iso.datetime() });
+const manuscriptRecheckSchema = proofDecisionSchema.extend({ checkedAt: z.iso.datetime() });
+
+export function layoutReviewEntry(row: ProofRow) {
+  const history = row.layoutReviews as Record<string, Record<string, unknown>> | null | undefined;
+  return history?.[row.proofVersion];
+}
+
+function matchesProof(
+  row: ProofRow,
+  proof: CompletedProof,
+  entry: z.infer<typeof proofDecisionSchema>,
+) {
+  return (
     entry.runId === row.runId &&
     entry.proofVersion === row.proofVersion &&
-    entry.proofIdentity === proofReviewIdentity(row, proof) &&
-    editorialOnly(proof)
-    ? entry
-    : undefined;
+    entry.proofIdentity === proofReviewIdentity(row, proof)
+  );
+}
+
+export function acceptedLayout(row: ProofRow, proof: CompletedProof) {
+  const entry = acceptedLayoutSchema.safeParse(layoutReviewEntry(row)).data;
+  return entry && matchesProof(row, proof, entry) && editorialOnly(proof) ? entry : undefined;
+}
+
+export function withManuscriptRecheck(row: ProofRow, proof: CompletedProof) {
+  const entry = manuscriptRecheckSchema.safeParse(layoutReviewEntry(row)?.manuscriptRecheck).data;
+  if (!entry || !matchesProof(row, proof, entry) || !proof.findings) return proof;
+  const findings = proof.findings.filter(
+    (finding) => finding.code !== manuscriptMissingCode || finding.severity !== 'critical',
+  );
+  const removed = proof.findings.length - findings.length;
+  if (!removed || removed > proof.qaCriticalCount) return proof;
+  const issues = findings.some(({ code }) => code === manuscriptMissingCode)
+    ? proof.issues
+    : proof.issues.filter((code) => code !== manuscriptMissingCode);
+  const qaCriticalCount = proof.qaCriticalCount - removed;
+  const qaPassed =
+    qaCriticalCount === 0 &&
+    findings.every(({ code, severity }) => severity === 'warning' && advisory.has(code)) &&
+    issues.every((code) => advisory.has(code));
+  return { ...proof, qaPassed, qaCriticalCount, findings, issues };
 }
 // Never persist the effective value back over the renderer's original QA evidence.
 export function reviewedProof(row: ProofRow, raw: unknown = row.proof) {
-  const proof = readCompletedProof(raw);
-  if (!proof) return null;
+  const original = readCompletedProof(raw);
+  if (!original) return null;
+  const proof = withManuscriptRecheck(row, original);
   if (proof.qaCriticalCount || proof.findings?.some((f) => f.severity === 'critical'))
     return { ...proof, qaPassed: false };
   if (proof.findings?.some((f) => editorial.has(f.code)))

@@ -151,6 +151,8 @@ An authenticated Admin user can assign an active local printer, preview the spec
 
 ### Internal print commands
 
+`recheckLayout` requires the ticket, request, proof version and SHA-256 proof identity. It applies to unsent standard proofs in manual review when all critical findings report missing chapter content. SGW verifies the pinned files and checks the saved interior against the frozen manuscript. A successful recheck records evidence against the current proof identity and retains the original QA record. Any existing editorial warning still needs a separate acceptance. The order then resumes its normal supplier validation and purchaser proof email. Verification failures and other critical findings keep the proof blocked.
+
 Admin uses the authenticated order command API. All order mutations include the linked ticket and request IDs. `revise` requires the displayed version. `fixLayout` and `acceptLayout` also require the SHA-256 proof identity. A legacy sparse-only failure can use the prior runâ€™s frozen source for a new assessment. A failed safety check has no acceptance path.
 
 `assignPrinter` saves the active recipient against the order. `previewPrinter` and `sendPrinter` share a version, subject, `deliveryMethod` (`pickup` or `ship`) and editable `bodyText`. Use the ticket’s `printerEmailDefaults` for the initial drafts. The selected method is part of the preview digest. An optional `urgentReason` on `sendPrinter` is stored with the reservation, actor, version and timestamp and is never included in the printer email.

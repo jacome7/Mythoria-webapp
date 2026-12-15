@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { printOrderView, withPrintTicket } from '@/lib/print/fulfillment';
+import { printOrderView, recheckLayout, withPrintTicket } from '@/lib/print/fulfillment';
 import { sendPrinter } from '@/lib/print/partner-dispatch';
 import { createAdminPrintOrder } from '@/lib/print/staff-proof';
 import { POST } from './route';
@@ -9,6 +9,7 @@ jest.mock('@/lib/premium-children-book/storage', () => ({}));
 jest.mock('@/lib/print/checkout', () => ({}));
 jest.mock('@/lib/print/fulfillment', () => ({
   printOrderView: jest.fn().mockResolvedValue({}),
+  recheckLayout: jest.fn(),
   withPrintTicket: jest.fn(),
 }));
 jest.mock('@/lib/print/partner-dispatch', () => ({ sendPrinter: jest.fn() }));
@@ -75,6 +76,30 @@ it('returns a conflict to the original client when it cannot show a potential ma
   const response = await createOrder('createAdminOrder');
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: { code: 'print_order_match' } });
+});
+
+describe('saved proof manuscript recheck', () => {
+  const order = {} as Awaited<ReturnType<typeof withPrintTicket>>;
+  const ids = {
+    printRequestId: '12345678-1234-4234-8234-123456789015',
+    ticketId: '12345678-1234-4234-8234-123456789014',
+  };
+  const expected = { proofVersion: 1, proofIdentity: 'a'.repeat(64) };
+
+  it('rechecks the version and identity for the linked ticket and Admin actor', async () => {
+    jest.mocked(withPrintTicket).mockResolvedValueOnce(order);
+    jest.mocked(recheckLayout).mockResolvedValueOnce(order);
+    const response = await POST(
+      new Request('http://localhost/api/internal/print/command', {
+        method: 'POST',
+        body: JSON.stringify({ actor, operation: 'recheckLayout', input: { ...ids, ...expected } }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(withPrintTicket).toHaveBeenCalledWith(ids.printRequestId, ids.ticketId);
+    expect(recheckLayout).toHaveBeenCalledWith(order, expected, actor.email);
+    expect(printOrderView).toHaveBeenCalledWith(order);
+  });
 });
 
 describe('manual printer send', () => {

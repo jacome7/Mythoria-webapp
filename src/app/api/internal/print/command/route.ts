@@ -27,6 +27,7 @@ import {
 } from '@/lib/print/contracts';
 import {
   cancelSubmittedLuluOrder,
+  recheckLayout,
   reviewLayout,
   correctPrintShipping,
   correctSquareEdition,
@@ -57,6 +58,10 @@ import {
 export const dynamic = 'force-dynamic';
 
 const ticket = z.object({ printRequestId: z.string().uuid(), ticketId: z.string().uuid() });
+const layoutProof = z.object({
+  proofVersion: z.number().int().positive(),
+  proofIdentity: z.string().regex(/^[a-f0-9]{64}$/),
+});
 const shippingQuoteVersion = z.object({
   confirmationId: z.uuid(),
   proofVersion: z.number().int().positive(),
@@ -91,6 +96,7 @@ const commandSchema = z.object({
     'cancelBeforeDispatch',
     'acceptLayout',
     'fixLayout',
+    'recheckLayout',
     'assignPrinter',
     'previewPrinter',
     'sendPrinter',
@@ -378,20 +384,12 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
         await correctPrintShipping(order, shippingAddress, actor.email, expectedProofVersion),
       );
     }
+    case 'recheckLayout':
+      return printOrderView(await recheckLayout(order, layoutProof.parse(input), actor.email));
     case 'fixLayout':
     case 'acceptLayout':
       return printOrderView(
-        await reviewLayout(
-          order,
-          z
-            .object({
-              proofVersion: z.number().int().positive(),
-              proofIdentity: z.string().regex(/^[a-f0-9]{64}$/),
-            })
-            .parse(input),
-          actor.email,
-          operation === 'fixLayout',
-        ),
+        await reviewLayout(order, layoutProof.parse(input), actor.email, operation === 'fixLayout'),
       );
     case 'assignPrinter': {
       const data = z
