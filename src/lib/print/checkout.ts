@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { CHRISTMAS_DELIVERY_BY, christmasDeliveryApplies } from '@/lib/christmas-gifts';
 import { isDeepStrictEqual } from 'node:util';
 import { luluConfigured, quoteLuluOrderOptions } from '@/lib/lulu/client';
 import { fasterLuluShippingOffer } from '@/lib/lulu/shipping-service';
@@ -586,6 +587,10 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
           deliveryPriority,
           chapterCount: story.chapterCount,
           paidAmountCents: payment.priceCents,
+          ...(christmasDeliveryApplies(
+            { country: shipping.country_code, postalCode: shipping.postcode },
+            payment.capturedAt,
+          ) && { christmasDeliveryBy: CHRISTMAS_DELIVERY_BY }),
           extraChapters,
           numberOfCopies: input.numberOfCopies,
           ...(payment && {

@@ -3,6 +3,7 @@
 import { BookOpen, Download, Headphones, Paintbrush, PenLine } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
+import ChristmasDeliveryNotice from '@/components/ChristmasDeliveryNotice';
 import FaqComponent from '@/components/faq/FaqComponent';
 import {
   DIRECT_PRICES,
@@ -130,6 +131,7 @@ export default function DirectPricing() {
         <h2 id="print-prices" className="text-2xl font-bold">
           {t('pricing.print')}
         </h2>
+        <ChristmasDeliveryNotice />
         <p className="text-sm">{t('pricing.printShipping')}</p>
         <PrintPrices
           formatLabel={t('pricing.format')}

@@ -18,6 +18,7 @@ import {
   providerSchema,
   quoteSchema,
   readPrintDeliveryPriority,
+  readChristmasDeliveryBy,
   shippingSchema,
 } from './contracts';
 import { printOrderNumber, printOrderPath } from './order-links';
@@ -417,9 +418,11 @@ export async function getPurchaserPrintOrder(authorId: string, printRequestId: s
       : undefined;
   const { cancellation, cancellationRequestedAt } = readPrintCancellation(row.printingOptions);
   const external = row.externalRefund;
+  const christmasDeliveryBy = readChristmasDeliveryBy(row.printingOptions);
   return {
     ...summary,
     delivery: deliveryView(row.shippingSnapshot),
+    ...(christmasDeliveryBy && { christmasDeliveryBy }),
     reviewDeadline: review.deadline,
     reviewStatus: review.status,
     reviewDurationHours: review.durationHours ?? receiptPolicy?.proofReviewHours ?? null,

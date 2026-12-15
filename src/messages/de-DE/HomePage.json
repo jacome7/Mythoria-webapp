@@ -3,22 +3,21 @@
     "heroFreeEbook": "Dein erstes Standard-E-Book ist völlig kostenlos. Keine Kreditkarte nötig.",
     "christmasGifts": {
       "deliveryTitle": "Es ist noch Zeit bis Weihnachten!",
-      "deliveryBody": "Bestelle bis Freitag, 18. Dezember, für eine Lieferung in Portugal vor Weihnachten. Oder verschenke ein personalisiertes eBook oder Hörbuch, wo immer du bist. Lieber ein Geschenk zum Anfassen? Lade deine druckfertigen PDFs herunter und lass sie vor Ort drucken.",
+      "deliveryBody": "Bezahle dein gedrucktes Buch bis zum 19.12. um 23:59 Uhr (Lissabonner Zeit) für eine Lieferung bis zum 24.12. auf dem portugiesischen Festland.",
       "lastMinuteTitle": "Das perfekte Weihnachtsgeschenk ist noch in Reichweite!",
-      "lastMinuteBody": "Verschenke ein personalisiertes eBook oder Hörbuch, überall auf der Welt. Oder lade deine druckfertigen PDFs herunter und lass sie vor Ort drucken, bei teilnehmenden Partnern sogar am selben Tag.",
+      "lastMinuteBody": "Verschenke ein persönliches eBook oder Hörbuch. Für den Druck vor Ort kaufst du die PDFs und klärst Preis und Termin mit der Druckerei.",
       "explore": "Weihnachtsgeschenke entdecken",
       "heading": "Eine Geschichte. Vier Arten, sie zu verschenken.",
-
       "close": "Schließen",
       "printedAfter": "Die Bestellfrist für eine Lieferung zu Weihnachten ist vorbei. Du kannst weiterhin ein gedrucktes Buch für später bestellen.",
       "printed": {
         "title": "Gedrucktes Buch",
-        "body": "Bestelle bis zum 18. Dezember für eine Lieferung in Portugal vor Weihnachten.",
+        "body": "Bezahle dein gedrucktes Buch bis zum 19.12. um 23:59 Uhr (Lissabonner Zeit) für eine Lieferung bis zum 24.12. auf dem portugiesischen Festland.",
         "cta": "Gedrucktes Geschenk erstellen"
       },
       "local": {
         "title": "Vor Ort drucken",
-        "body": "Fordere die PDFs für Umschlag und Innenteil per E-Mail an und lass sie vor Ort drucken, wo verfügbar sogar am selben Tag.",
+        "body": "Kaufe die PDFs für Umschlag und Innenteil. Bezahle den Druck direkt bei der Druckerei und kläre vorab den Liefertermin.",
         "cta": "Druckpartner finden"
       },
       "ebook": {
@@ -30,7 +29,13 @@
         "title": "Hörbuch",
         "body": "Füge nach der Veröffentlichung eine separat bezahlte Vertonung mit optionaler Musik hinzu und teile deine Geschichte.",
         "cta": "Hörbuch erstellen"
-      }
+      },
+      "digitalAlternative": "Die Frist für die Weihnachtslieferung ist abgelaufen. Verschenke das eBook, erstelle ein Hörbuch oder fordere PDFs für den Druck vor Ort an.",
+      "outsideMainland": "Für diese Adresse ist die Lieferung bis Weihnachten nicht garantiert. Du kannst das eBook oder Hörbuch verschenken.",
+      "giftGuide": "Weihnachtsideen für Kinder",
+      "confirmedDelivery": "Lieferung bis zum 24.12. auf dem portugiesischen Festland.",
+      "giftAction": "Dieses Buch verschenken",
+      "printOffer": "Ein Exemplar für {price} inklusive Standardversand."
     },
     "title": "Willkommen",
     "intents": {

@@ -23,6 +23,7 @@ import {
   printReceiptPolicySchema,
   readDirectPrintOrderId,
   readPrintDeliveryPriority,
+  readChristmasDeliveryBy,
 } from '@/lib/print/contracts';
 import { sendDuePrintReceipt } from '@/lib/print/order-receipt';
 import { requireSameOrigin } from '@/lib/referrals/http';
@@ -219,6 +220,7 @@ export async function POST(request: NextRequest) {
           : { creditsSpent: order.fulfillment.creditsSpent, fasterDeliveryCredits }),
         timing: {
           usesLulu: order.fulfillment.provider === 'lulu',
+          christmasDeliveryBy: readChristmasDeliveryBy(order.request.printingOptions),
           ...(policy && {
             reviewHours: policy.proofReviewHours,
             automaticLuluRelease: policy.automaticFulfillment,

@@ -179,13 +179,18 @@ export default async function GuideRoute({ params, searchParams }: GuideRoutePro
             observar o ritmo, as imagens, o capítulo de amostra e os limites editoriais sem expor
             dados de uma pessoa real.
           </p>
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link className="btn btn-primary h-auto py-3" href={guide.featuredSample.href}>
               {guide.featuredSample.label}
             </Link>
             <Link className="btn btn-outline btn-primary h-auto py-3" href={guide.landingPage.href}>
               {guide.landingPage.label}
             </Link>
+            {guide.relatedLinks?.map(({ href, label }) => (
+              <Link key={href} className="btn btn-outline btn-primary h-auto py-3" href={href}>
+                {label}
+              </Link>
+            ))}
           </div>
         </aside>
 

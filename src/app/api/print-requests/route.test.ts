@@ -123,7 +123,12 @@ describe('POST /api/print-requests', () => {
         storyId,
         status: 'requested',
         requestedAt: new Date(),
-        printingOptions: { directOrderId: intentId, paidAmountCents: 2700, fasterDeliveryCents: 0 },
+        printingOptions: {
+          directOrderId: intentId,
+          paidAmountCents: 2700,
+          fasterDeliveryCents: 0,
+          christmasDeliveryBy: '2026-12-24',
+        },
       },
       fulfillment: { creditsSpent: 0, copies: 1 },
     });
@@ -137,7 +142,11 @@ describe('POST /api/print-requests', () => {
     );
     expect(response.status).toBe(200);
     const { request: recovered } = await response.json();
-    expect(recovered).toMatchObject({ paidAmountCents: 2700, fasterDeliveryCents: 0 });
+    expect(recovered).toMatchObject({
+      paidAmountCents: 2700,
+      fasterDeliveryCents: 0,
+      timing: { christmasDeliveryBy: '2026-12-24' },
+    });
     expect(recovered).not.toHaveProperty('creditsSpent');
     expect(recovered).not.toHaveProperty('fasterDeliveryCredits');
     expect(mockRecoverPrintCheckout).toHaveBeenCalledWith({ directOrderId: intentId }, 'author-1');

@@ -1,4 +1,13 @@
+import { DIRECT_PRICES, DIRECT_PRINT_PRICES } from '@/lib/direct-payments/catalog';
 import type { LandingPageContent } from './types';
+
+const euro = (cents: number) =>
+  new Intl.NumberFormat('pt-PT', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 0,
+  }).format(cents / 100);
+const printPrice = euro(DIRECT_PRINT_PRICES.softcover.firstCopy);
 
 const landingBase = '/landing-pages/livro-personalizado-crianca/assets';
 const bookBase = `${landingBase}/books`;
@@ -9,14 +18,14 @@ export const childrenBooksLandingPage: LandingPageContent = {
   slug: 'livro-personalizado-crianca',
   locale: 'pt-PT',
   title: 'Livro personalizado para crianças',
-  metaTitle: 'Livro Personalizado para Crianças | Mythoria',
+  metaTitle: 'Livro personalizado infantil em português | Mythoria',
   metaDescription:
-    'Transforme o nome, os interesses, as memórias ou um desenho da criança numa história ilustrada para ler, ouvir, imprimir ou oferecer.',
+    'Transforme o nome, os interesses ou um desenho da criança num livro infantil ilustrado em português. Explore exemplos por idade e veja quanto custa imprimir em Portugal.',
   breadcrumbLabel: 'Livro personalizado para crianças',
   ogImageSrc: `${landingBase}/hero/og-cover.jpeg`,
   primaryIntent: 'kids_adventures',
   riskRating: 'yellow',
-  updatedAt: '2026-11-24',
+  updatedAt: '2026-12-15',
   editorialReviewDaysAgo: 0,
   indexable: true,
   showInLandingPageIndex: true,
@@ -50,16 +59,28 @@ export const childrenBooksLandingPage: LandingPageContent = {
     pageViewEvent: 'landing_page_view',
     variant: 'personalized-children-books-v1',
   },
+  relatedGuide: {
+    title: 'Como criar uma banda desenhada personalizada',
+    description:
+      'Passe de um desenho a uma cena com movimento e descubra o que pode pedir ao escolher o estilo de banda desenhada europeia.',
+    href: '/pt-PT/guias/banda-desenhada-personalizada',
+    sampleTitle: 'A Equipa que Marcou um Golo nas Estrelas',
+    sampleHref: '/pt-PT/sample-books/a-equipa-que-marcou-um-golo-nas-estrelas',
+  },
   hero: {
     eyebrow: 'Uma história feita à medida da criança',
     heading: 'Crie um livro personalizado onde a criança é a heroína.',
     headline:
-      'Transforme nomes, interesses, pessoas, animais, lugares, memórias ou desenhos numa história que parece ter sido feita só para ela.',
-    subheadline:
-      'Escolha os detalhes, o tom e o estilo. Veja o preço antes de confirmar. O audiolivro, os PDFs e a impressão são opcionais.',
-    imageSrc: `${landingBase}/hero/hero.jpeg`,
+      'Escolha o nome, a idade e uma aventura. Pode começar com uma frase ou um desenho, sem precisar de fotografias.',
+    subheadline: `Primeiro e-book standard grátis. Impressão A5 em capa mole desde ${printPrice} com entrega normal em Portugal, até quatro capítulos.`,
+    imageSrc: '/seasonal-books/ines/pt-PT/spread.webp',
     imageAlt:
-      'Livro infantil Mia e a Pastelaria da Lua num cenário de leitura noturna, criado com a Mythoria',
+      'A Inês segura o seu barco de papel vermelho junto ao ribeiro seco, entre pedras e areia.',
+    samplePdf: {
+      href: '/seasonal-books/ines/pt-PT/leitura.pdf',
+      label: 'Ler O barco que tinha sede (PDF)',
+      description: 'Exemplo de álbum ilustrado premium, dos 3 aos 6 anos.',
+    },
   },
   trustBadges: ['Conta adulta', 'Privado por defeito', 'Custo antes de confirmar'],
   quickAnswer: {
@@ -87,7 +108,7 @@ export const childrenBooksLandingPage: LandingPageContent = {
     items: [
       {
         title: 'A criança como heroína',
-        body: 'Uma aventura construída à volta de um lugar, criatura ou objeto favorito.',
+        body: 'Comece com uma frase. “A Leonor descobriu um túnel para a Lua debaixo da cama.”',
         iconSrc: `${iconBase}/fa-child-careful-ages-papercut.webp`,
         iconAlt: 'Ícone Paper Cut de uma criança',
       },
@@ -99,7 +120,7 @@ export const childrenBooksLandingPage: LandingPageContent = {
       },
       {
         title: 'Um desenho transformado em história',
-        body: 'Use a fotografia autorizada de um desenho como semente criativa para personagens e mundos.',
+        body: 'Parta de um desenho da criança. “Este dragão de botas vermelhas quer aprender a dançar.”',
         iconSrc: `${iconBase}/fa-pencil-alt-papercut.webp`,
         iconAlt: 'Ícone Paper Cut de um lápis',
       },
@@ -427,7 +448,7 @@ export const childrenBooksLandingPage: LandingPageContent = {
     {
       question: 'Para que idades pode ser adaptada a história?',
       answer:
-        'A criação permite escolher uma faixa etária e orientar o vocabulário, o ritmo e o tipo de história. Confirme sempre se o resultado é adequado à criança antes de o partilhar.',
+        'Dos 3 aos 6 anos, experimente frases curtas e imagens com pistas. Dos 6 aos 9, escolha uma aventura para ler a dois. Dos 9 aos 12, proponha um mistério com vários capítulos. Ajuste o vocabulário e o ritmo à experiência de leitura da criança.',
     },
     {
       question: 'A criança pode ser a personagem principal?',
@@ -445,9 +466,9 @@ export const childrenBooksLandingPage: LandingPageContent = {
         'Pode usar a fotografia autorizada de um desenho como ponto de partida quando essa opção estiver disponível no percurso de criação. Evite personagens protegidas e confirme como os elementos do desenho aparecem no resultado.',
     },
     {
-      question: 'Posso usar fotografias?',
+      question: 'Preciso de uma fotografia da criança?',
       answer:
-        'Pode usar fotografias próprias e autorizadas através das opções disponíveis. Evite documentos, moradas, nomes de escolas, localizações precisas e imagens de terceiros sem consentimento adequado.',
+        'Não. Basta descrever a personagem. Se quiser juntar fotografias, use apenas imagens próprias e autorizadas. Evite documentos, moradas, nomes de escolas, localizações precisas e imagens de terceiros sem consentimento adequado.',
     },
     {
       question: 'Posso escolher uma história de adormecer mais calma?',
@@ -476,13 +497,12 @@ export const childrenBooksLandingPage: LandingPageContent = {
     },
     {
       question: 'Quanto custa?',
-      answer:
-        'Consulte a página de preços e o valor apresentado no percurso antes de confirmar. O preço depende da opção escolhida; esta landing não publica valores ou promoções separados da oferta atual.',
+      answer: `O primeiro e-book standard é grátis. Cada e-book standard seguinte custa ${euro(DIRECT_PRICES.ebook)}. Um exemplar A5 de capa mole até quatro capítulos custa mais ${printPrice}, com entrega normal em Portugal. O audiolivro e o PDF para impressão são opcionais e pagos à parte. Veja o preço antes de confirmar.`,
     },
     {
       question: 'Quanto tempo demora a criação e a entrega?',
       answer:
-        'O tempo pode variar com a história e com o formato. Quando existir impressão ou entrega para a opção escolhida, o prazo aplicável deve ser apresentado antes da confirmação. Esta página não promete um prazo fixo.',
+        'Pode ler e partilhar o e-book assim que estiver pronto. Para oferecer em papel, reveja a prova, escolha o formato e consulte o prazo de entrega para a sua morada antes de pagar. A impressão e o transporte levam tempo adicional.',
     },
     {
       question: 'O livro pode ser criado noutra língua?',

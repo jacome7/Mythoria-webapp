@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
 import type { Story } from '@/types/story';
+import StoryGiftOffer from './StoryGiftOffer';
 import ThemedArtwork from './ThemedArtwork';
 import styles from './StoryGenerationProgress.module.css';
 
@@ -18,7 +19,12 @@ interface StoryGenerationProgressProps {
   retryUrl?: string;
 }
 
-type StoryProgress = Pick<Story, 'storyId' | 'title' | 'status' | 'storyGenerationStatus'> & {
+type StoryProgress = Pick<
+  Story,
+  'storyId' | 'title' | 'status' | 'storyGenerationStatus' | 'coverUri'
+> & {
+  bookType?: string;
+  chapterCount?: number | null;
   storyGenerationCompletedPercentage?: number | null;
 };
 
@@ -149,6 +155,14 @@ export default function StoryGenerationProgress({
               {t('completion.buttons.myStories')}
             </button>
           </div>
+          {story.bookType === 'standard' && typeof story.chapterCount === 'number' && (
+            <StoryGiftOffer
+              chapterCount={story.chapterCount}
+              cover={story.coverUri ?? undefined}
+              chapters={[]}
+              onPrint={() => router.push(`/${locale}/stories/print/${storyId}`)}
+            />
+          )}
         </div>
       </div>
     );

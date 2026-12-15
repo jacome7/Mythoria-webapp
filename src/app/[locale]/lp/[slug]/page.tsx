@@ -60,7 +60,7 @@ export async function generateMetadata({ params }: LandingPageRouteProps): Promi
       description: page.metaDescription,
       type: 'website',
       url: canonicalUrl,
-      locale: page.locale,
+      locale: page.locale.replace('-', '_'),
       images: [
         {
           url: imageUrl,

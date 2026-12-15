@@ -9,6 +9,7 @@ import {
   printReceiptPolicySchema,
   readDirectPrintOrderId,
   readPrintDeliveryPriority,
+  readChristmasDeliveryBy,
 } from './contracts';
 
 const recipientAndReceipt = emailVariablesSchema.pick({
@@ -31,7 +32,10 @@ export function printEmailPaymentAmounts(
   }
   return amount.PaidAmountCents === undefined
     ? { CreditCost: amount.CreditCost }
-    : { PaidAmountCents: amount.PaidAmountCents };
+    : {
+        PaidAmountCents: amount.PaidAmountCents,
+        ChristmasDeliveryBy: readChristmasDeliveryBy(printingOptions),
+      };
 }
 
 export async function sendDuePrintReceipt(printRequestId: string) {

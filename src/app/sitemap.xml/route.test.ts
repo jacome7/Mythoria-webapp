@@ -152,7 +152,22 @@ describe('sitemap.xml route', () => {
     const hubEntry = xml.match(
       /<url>\s*<loc>https:\/\/mythoria\.pt\/pt-PT\/lp<\/loc>[\s\S]*?<\/url>/,
     )?.[0];
-    expect(hubEntry).toContain('<lastmod>2026-11-24T00:00:00.000Z</lastmod>');
+    expect(hubEntry).toContain('<lastmod>2026-12-15T00:00:00.000Z</lastmod>');
+
+    for (const path of [
+      'pt-PT/guias/banda-desenhada-personalizada',
+      'pt-PT/guias/livros-personalizados-para-adultos',
+      'pt-PT/lp/prendas-de-natal-para-criancas',
+      'es-ES/lp/regalos-de-navidad-y-reyes-para-ninos',
+      'pt-PT/lp/livro-personalizado-crianca',
+      'pt-PT/lp/livro-personalizado-para-casais',
+    ]) {
+      const entries = xml
+        .split('</url>')
+        .filter((entry) => entry.includes(`<loc>https://mythoria.pt/${path}</loc>`));
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toContain('<lastmod>2026-12-15T00:00:00.000Z</lastmod>');
+    }
 
     const approvedSampleMatches = xml.match(
       /<loc>https:\/\/mythoria\.pt\/pt-PT\/sample-books\/duas-chavenas-uma-vida<\/loc>/g,

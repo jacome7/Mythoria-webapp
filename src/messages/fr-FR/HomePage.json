@@ -3,22 +3,21 @@
     "heroFreeEbook": "Votre premier e-book standard est entièrement gratuit. Aucune carte bancaire requise.",
     "christmasGifts": {
       "deliveryTitle": "Il est encore temps pour Noël !",
-      "deliveryBody": "Commandez avant le vendredi 18 décembre pour une livraison au Portugal avant Noël. Ou offrez un eBook ou un livre audio personnalisé, où que vous soyez. Vous préférez un cadeau physique ? Téléchargez vos PDF prêts à imprimer et faites-les imprimer près de chez vous.",
+      "deliveryBody": "Payez votre livre imprimé au plus tard le 19/12 à 23 h 59 (heure de Lisbonne) pour le recevoir le 24/12 au plus tard au Portugal continental.",
       "lastMinuteTitle": "Le cadeau de Noël idéal est encore à portée de main !",
-      "lastMinuteBody": "Offrez un eBook ou un livre audio personnalisé, partout dans le monde. Ou téléchargez vos PDF prêts à imprimer et faites-les imprimer localement, même le jour même chez les partenaires participants.",
+      "lastMinuteBody": "Offrez un eBook ou un livre audio personnalisé. Pour imprimer sur place, achetez les PDF et vérifiez le prix et les délais auprès de l’imprimeur.",
       "explore": "Découvrir les cadeaux de Noël",
       "heading": "Une histoire. Quatre façons de l’offrir.",
-
       "close": "Fermer",
       "printedAfter": "La date limite de livraison pour Noël est passée, mais vous pouvez toujours commander un livre imprimé pour plus tard.",
       "printed": {
         "title": "Livre imprimé",
-        "body": "Commandez avant le 18 décembre pour une livraison au Portugal avant Noël.",
+        "body": "Payez votre livre imprimé au plus tard le 19/12 à 23 h 59 (heure de Lisbonne) pour le recevoir le 24/12 au plus tard au Portugal continental.",
         "cta": "Créer un cadeau imprimé"
       },
       "local": {
         "title": "Impression locale",
-        "body": "Demandez par e-mail les PDF de la couverture et de l’intérieur et faites-les imprimer localement, même le jour même lorsque c’est possible.",
+        "body": "Achetez les PDF de la couverture et des pages intérieures. Réglez l’impression directement auprès de l’imprimeur et vérifiez ses délais.",
         "cta": "Trouver un imprimeur partenaire"
       },
       "ebook": {
@@ -30,7 +29,13 @@
         "title": "Livre audio",
         "body": "Après publication, ajoutez une narration payante séparément, avec musique facultative, et partagez votre histoire.",
         "cta": "Créer un livre audio"
-      }
+      },
+      "digitalAlternative": "Le délai de livraison pour Noël est passé. Offrez un eBook, créez un livre audio ou demandez les PDF pour une impression locale.",
+      "outsideMainland": "La livraison pour Noël à cette adresse n’est pas garantie. Vous pouvez offrir un eBook ou un livre audio.",
+      "giftGuide": "Idées de Noël pour les enfants",
+      "confirmedDelivery": "Livraison au plus tard le 24/12 au Portugal continental.",
+      "giftAction": "Offrir ce livre",
+      "printOffer": "Un exemplaire à {price}, livraison standard incluse."
     },
     "title": "Accueillir",
     "intents": {

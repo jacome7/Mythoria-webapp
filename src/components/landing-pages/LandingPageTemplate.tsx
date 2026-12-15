@@ -1,3 +1,4 @@
+import ChristmasDeliveryNotice from '@/components/ChristmasDeliveryNotice';
 import Image from 'next/image';
 import Link from 'next/link';
 import LandingCreationLink from './LandingCreationLink';
@@ -14,6 +15,7 @@ import {
   Star,
 } from 'lucide-react';
 import {
+  getLandingPageTranslations,
   getRelatedLandingPageItems,
   type LandingPageContent,
   type LandingPageTemplateIcon,
@@ -44,6 +46,17 @@ export default async function LandingPageTemplate({ page }: LandingPageTemplateP
     intro: t('defaults.booksIntro'),
   };
   const relatedPages = getRelatedLandingPageItems(page.locale, page.slug);
+  const christmasGuide =
+    page.translationKey === 'personalized-children-books'
+      ? getLandingPageTranslations('christmas-gifts').find(
+          (guide) => guide.locale === page.locale && guide.indexable,
+        )
+      : undefined;
+  const showDeliveryNotice =
+    page.locale === 'pt-PT' &&
+    ['christmas-gifts', 'personalized-children-books', 'romance-gifts'].includes(
+      page.translationKey,
+    );
   const sectionLabels = {
     createInPortuguese: t('createInPortuguese'),
     languageOption: t('tables.languageOption'),
@@ -154,31 +167,42 @@ export default async function LandingPageTemplate({ page }: LandingPageTemplateP
             <p className="mt-4 max-w-2xl text-lg leading-relaxed text-base-content/75">
               {page.hero.subheadline}
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <LandingCreationLink
-                href={primaryHref}
-                data-cta-placement="hero_primary"
-                data-capture-attribution="true"
-                className="btn btn-primary btn-lg h-auto min-h-14 gap-2 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap shadow-md"
-              >
-                <span>{page.primaryCta}</span>
-                <CtaArrow icon={page.templateIcons?.ctaArrow} />
-              </LandingCreationLink>
-              {page.hero.samplePdf ? (
-                <a
-                  href={page.hero.samplePdf.href}
-                  data-cta-placement="hero_secondary"
-                  className="btn btn-outline btn-primary btn-lg h-auto min-h-14 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap"
+            <div className="mt-6">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <LandingCreationLink
+                  href={primaryHref}
+                  data-cta-placement="hero_primary"
+                  data-capture-attribution="true"
+                  className="btn btn-primary btn-lg h-auto min-h-14 gap-2 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap shadow-md"
                 >
-                  {page.hero.samplePdf.label}
-                </a>
-              ) : (
+                  <span>{page.primaryCta}</span>
+                  <CtaArrow icon={page.templateIcons?.ctaArrow} />
+                </LandingCreationLink>
+                {page.hero.samplePdf && !page.secondaryCtaHref ? (
+                  <a
+                    href={page.hero.samplePdf.href}
+                    data-cta-placement="hero_secondary"
+                    className="btn btn-outline btn-primary btn-lg h-auto min-h-14 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap"
+                  >
+                    {page.hero.samplePdf.label}
+                  </a>
+                ) : (
+                  <Link
+                    href={secondaryHref}
+                    data-cta-placement="hero_secondary"
+                    className="btn btn-outline btn-primary btn-lg h-auto min-h-14 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap"
+                  >
+                    {page.secondaryCta}
+                  </Link>
+                )}
+              </div>
+              {showDeliveryNotice && <ChristmasDeliveryNotice />}
+              {christmasGuide && (
                 <Link
-                  href={secondaryHref}
-                  data-cta-placement="hero_secondary"
-                  className="btn btn-outline btn-primary btn-lg h-auto min-h-14 whitespace-normal py-3 text-center leading-tight sm:whitespace-nowrap"
+                  className="mt-3 inline-block font-semibold text-primary underline underline-offset-4"
+                  href={`/${christmasGuide.locale}/lp/${christmasGuide.slug}`}
                 >
-                  {page.secondaryCta}
+                  {christmasGuide.title}
                 </Link>
               )}
             </div>
@@ -209,6 +233,7 @@ export default async function LandingPageTemplate({ page }: LandingPageTemplateP
                 alt={page.hero.imageAlt}
                 width={page.hero.samplePdf ? 1320 : 900}
                 height={page.hero.samplePdf ? 660 : 720}
+                sizes="(min-width: 1280px) 532px, (min-width: 1024px) 43vw, 94vw"
                 priority
                 className={
                   page.hero.samplePdf
@@ -218,7 +243,20 @@ export default async function LandingPageTemplate({ page }: LandingPageTemplateP
               />
             </div>
             {page.hero.samplePdf?.description && (
-              <p className="mt-4 text-sm text-base-content/70">{page.hero.samplePdf.description}</p>
+              <p className="mt-4 text-sm text-base-content/70">
+                {page.hero.samplePdf.description}
+                {page.secondaryCtaHref && (
+                  <>
+                    {' '}
+                    <a
+                      href={page.hero.samplePdf.href}
+                      className="font-semibold text-primary underline"
+                    >
+                      {page.hero.samplePdf.label}
+                    </a>
+                  </>
+                )}
+              </p>
             )}
           </div>
         </div>

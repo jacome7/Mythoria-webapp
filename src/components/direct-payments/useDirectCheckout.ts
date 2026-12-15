@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { observeCheckout } from '@/lib/analytics/checkout-signal-client';
 import {
   CheckoutError,
   checkoutReturnPath,
@@ -33,6 +34,16 @@ export function useDirectCheckout(input: CheckoutInput | null) {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const quote = quoted?.key === serialized ? quoted.quote : undefined;
+  const product = input?.product;
+  useEffect(() => {
+    // Audio and edit screens prefetch prices even if an offer isn't shown.
+    if (
+      quote &&
+      !quote.id &&
+      (product === 'ebook' || product === 'premium_ebook' || product === 'self_print')
+    )
+      observeCheckout({ name: 'view_item', product });
+  }, [product, quote]);
   const error =
     failure?.key !== serialized
       ? undefined
@@ -60,7 +71,15 @@ export function useDirectCheckout(input: CheckoutInput | null) {
         if (!controller.signal.aborted) setQuoted({ key: serialized, quote: result });
       })
       .catch((reason) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          observeCheckout({
+            name: 'checkout_error',
+            product: selection.product,
+            code:
+              reason instanceof CheckoutError && reason.code === 'recovery_mismatch'
+                ? 'recovery_mismatch'
+                : 'quote',
+          });
           setFailure({
             key: serialized,
             message:
@@ -68,6 +87,7 @@ export function useDirectCheckout(input: CheckoutInput | null) {
                 ? 'orderSelectionChanged'
                 : 'quoteError',
           });
+        }
       });
     return () => controller.abort();
   }, [serialized, refresh]);
@@ -136,6 +156,15 @@ export function useDirectCheckout(input: CheckoutInput | null) {
       const localReturn = saveConfirmedCheckout(pending, order, locale);
       location.assign(checkoutUrl || localReturn);
     } catch (reason) {
+      observeCheckout({
+        name: 'checkout_error',
+        product: input.product,
+        code:
+          reason instanceof CheckoutError &&
+          (reason.code === 'quote_changed' || reason.code === 'recovery_mismatch')
+            ? reason.code
+            : 'checkout',
+      });
       if (reason instanceof CheckoutError && reason.code === 'quote_changed') {
         if (pendingRequest.current) removeCheckout(pendingRequest.current.requestKey);
         pendingRequest.current = null;

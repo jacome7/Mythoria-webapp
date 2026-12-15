@@ -5,9 +5,9 @@
       'eyebrow'
       'title'
       'book'
+      'detail'
       'actions'
-      'headline'
-      'detail';
+      'headline';
     gap: 0.8rem;
     padding-block: 2rem;
   }

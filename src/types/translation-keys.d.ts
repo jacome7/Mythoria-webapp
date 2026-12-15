@@ -1,5 +1,5 @@
 // AUTO-GENERATED FILE. Run: npm run i18n:keys
-// Total keys: 3545
+// Total keys: 3551
 export type TranslationKey =
   | 'AIImageEditor.buttons.applyPhoto'
   | 'AIImageEditor.cancelButton'
@@ -830,18 +830,24 @@ export type TranslationKey =
   | 'HomePage.christmasGifts.audio.cta'
   | 'HomePage.christmasGifts.audio.title'
   | 'HomePage.christmasGifts.close'
+  | 'HomePage.christmasGifts.confirmedDelivery'
   | 'HomePage.christmasGifts.deliveryBody'
   | 'HomePage.christmasGifts.deliveryTitle'
+  | 'HomePage.christmasGifts.digitalAlternative'
   | 'HomePage.christmasGifts.ebook.body'
   | 'HomePage.christmasGifts.ebook.cta'
   | 'HomePage.christmasGifts.ebook.title'
   | 'HomePage.christmasGifts.explore'
+  | 'HomePage.christmasGifts.giftAction'
+  | 'HomePage.christmasGifts.giftGuide'
   | 'HomePage.christmasGifts.heading'
   | 'HomePage.christmasGifts.lastMinuteBody'
   | 'HomePage.christmasGifts.lastMinuteTitle'
   | 'HomePage.christmasGifts.local.body'
   | 'HomePage.christmasGifts.local.cta'
   | 'HomePage.christmasGifts.local.title'
+  | 'HomePage.christmasGifts.outsideMainland'
+  | 'HomePage.christmasGifts.printOffer'
   | 'HomePage.christmasGifts.printed.body'
   | 'HomePage.christmasGifts.printed.cta'
   | 'HomePage.christmasGifts.printed.title'

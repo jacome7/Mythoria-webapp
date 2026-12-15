@@ -78,6 +78,8 @@ export async function GET(
     // Transform story data for frontend
     const transformedStory = {
       title: story.title,
+      status: story.status,
+      chapterCount: story.chapterCount,
       authorName: story.customAuthor || author.displayName, // Use customAuthor if available, fallback to author.displayName
       dedicationMessage: story.dedicationMessage,
       targetAudience: story.targetAudience,

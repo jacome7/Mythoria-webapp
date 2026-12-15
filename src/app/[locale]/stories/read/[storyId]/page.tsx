@@ -1,5 +1,6 @@
 'use client';
 
+import StoryGiftOffer from '@/components/StoryGiftOffer';
 import QualifiedShareOpen from '@/components/QualifiedShareOpen';
 import { premiumCopyIntent } from '@/lib/premium-children-book/copy-intent';
 import { useEffect, useState } from 'react';
@@ -36,6 +37,7 @@ interface Story {
   targetAudience?: string;
   graphicalStyle?: string;
   coverUri?: string;
+  chapterCount?: number;
   backcoverUri?: string;
   status?: 'draft' | 'writing' | 'published';
   isPublic?: boolean;
@@ -312,6 +314,17 @@ function StoryCover({ storyId }: { storyId: string }) {
           </div>
         </div>
       </div>
+
+      {!editingPremiumBook &&
+        (premiumBook ? canPrintPremiumBook : story.status === 'published') && (
+          <StoryGiftOffer
+            chapterCount={story.chapterCount ?? chapters.length}
+            cover={story.coverUri}
+            chapters={chapters}
+            premiumBook={premiumBook}
+            onPrint={handlePrint}
+          />
+        )}
 
       {/* Story Reader - First page with cover and table of contents */}
       <StoryReader

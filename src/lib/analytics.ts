@@ -2,6 +2,7 @@
 
 import { getStoredConsent } from './consent';
 import { takeAcquisition } from './analytics/acquisition';
+import { startEngagementInterval, takeEngagement } from './analytics/engagement';
 import type { ClientAnalyticsContext, GA4EcommerceItem } from './analytics/ecommerce';
 import { readIntentContextFromDocumentCookie } from './campaign-context';
 import { INTENT_CONTEXT_COOKIE } from '@/types/intent-context';
@@ -73,6 +74,10 @@ export function trackEvent(
   parameters?: Record<string, unknown>,
 ): boolean {
   if (
+    eventName === 'view_item' ||
+    eventName === 'add_shipping_info' ||
+    eventName === 'print_quote_view' ||
+    eventName === 'checkout_error' ||
     eventName === 'begin_checkout' ||
     eventName === 'purchase' ||
     eventName === 'refund' ||
@@ -113,6 +118,7 @@ export function trackEvent(
       ...(isDebugModeEnabled ? { debug_mode: true } : {}),
     };
     gtag('event', eventName, eventParams);
+    startEngagementInterval();
 
     return true;
   } catch {
@@ -240,7 +246,7 @@ async function resolveGoogleAnalyticsContext(
       sessionId,
       ...(primaryIntent ? { primaryIntent } : {}),
       ...currentBrowserPageContext(),
-      engagementTimeMsec: 100,
+      engagementTimeMsec: takeEngagement(grant),
       consent: {
         analyticsStorage: 'granted',
         adUserData: consent.ad_user_data,
@@ -304,7 +310,7 @@ export async function getGoogleAnalyticsContext(
     return {
       ...cachedAnalyticsContext.value,
       ...currentBrowserPageContext(),
-      engagementTimeMsec: 100,
+      engagementTimeMsec: takeEngagement(grant),
     };
   }
 
@@ -335,6 +341,6 @@ export async function getGoogleAnalyticsContext(
     }
   }
   return context && epoch === contextEpoch && browserDestination()
-    ? { ...context, ...currentBrowserPageContext(), engagementTimeMsec: 100 }
+    ? { ...context, ...currentBrowserPageContext() }
     : undefined;
 }

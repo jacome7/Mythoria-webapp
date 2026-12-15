@@ -41,6 +41,11 @@ test.describe('personalized children books landing', () => {
         name: 'Crie um livro personalizado onde a criança é a heroína.',
       }),
     ).toBeVisible();
+    await expect(page).toHaveTitle('Livro personalizado infantil em português | Mythoria');
+    const hero = page.locator('#landing-page-hero');
+    await expect(hero).toContainText(/27\s€ com entrega normal em Portugal/);
+    await expect(hero.locator('a[href="/pt-PT/lp/prendas-de-natal-para-criancas"]')).toBeVisible();
+    await expect(hero.locator('a[href="/seasonal-books/ines/pt-PT/leitura.pdf"]')).toBeVisible();
     const primaryCta = page.getByRole('link', { name: 'Criar um livro para uma criança' }).first();
     await expect(primaryCta).toHaveAttribute('href', /^\/pt-PT\/sign-up\?redirect=/);
     const signup = new URL((await primaryCta.getAttribute('href'))!, page.url());
@@ -68,7 +73,7 @@ test.describe('personalized children books landing', () => {
       month: 'long',
       year: 'numeric',
       timeZone: 'UTC',
-    }).format(new Date('2026-11-24T00:00:00Z'));
+    }).format(new Date('2026-12-15T00:00:00Z'));
     await expect(
       page.getByText(`Conteúdo editorial Mythoria · Revisto em ${expectedReviewDate}`),
     ).toBeVisible();

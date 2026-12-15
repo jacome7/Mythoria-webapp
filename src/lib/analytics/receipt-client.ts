@@ -180,6 +180,7 @@ export function captureAnalyticsAttribution(payload: Record<string, unknown>): P
       const send = () =>
         fetch('/api/analytics/attribution', {
           method: 'POST',
+          referrerPolicy: 'no-referrer',
           headers: { 'Content-Type': 'application/json', 'X-Receipt-Retry': key },
           body,
           keepalive: true,

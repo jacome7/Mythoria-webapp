@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { sendDuePrintReceipt } from './order-receipt';
+import { printEmailPaymentAmounts, sendDuePrintReceipt } from './order-receipt';
 
 const mockUpdate = jest.fn();
 const mockSelect = jest.fn();
@@ -36,6 +36,18 @@ beforeEach(() => {
 });
 afterEach(() => {
   global.fetch = originalFetch;
+});
+
+it('only forwards a recorded Christmas deadline for a paid order', () => {
+  const amount = { CreditCost: 0, PaidAmountCents: 2700 };
+  expect(printEmailPaymentAmounts({ christmasDeliveryBy: '2026-12-24' }, amount)).toEqual({
+    PaidAmountCents: 2700,
+    ChristmasDeliveryBy: '2026-12-24',
+  });
+  expect(printEmailPaymentAmounts({}, amount).ChristmasDeliveryBy).toBeUndefined();
+  expect(
+    printEmailPaymentAmounts({ christmasDeliveryBy: '2027-12-24' }, amount).ChristmasDeliveryBy,
+  ).toBeUndefined();
 });
 
 it('sends the saved purchaser receipt and completes it only on a confirmed send', async () => {

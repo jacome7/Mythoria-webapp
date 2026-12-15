@@ -318,6 +318,9 @@ async function capture(
     };
     // Compare the row at UPDATE time, not the earlier SELECT snapshot: parallel
     // captures must not retain an old boundary after a real acquisition change.
+    // A refresh without acquisition fields retains the previous touch. A
+    // new source with no approved label cannot inherit the prior campaign.
+    const latestCampaign = campaign.utm_source ? (campaign.utm_campaign ?? null) : undefined;
     const temporalContext = {
       clientId: analytics.clientId,
       sessionId: sessionId ?? null,
@@ -326,7 +329,7 @@ async function capture(
       primaryIntent: body.primaryIntent,
       utmSource: campaign.utm_source,
       utmMedium: campaign.utm_medium,
-      utmCampaign: campaign.utm_campaign,
+      utmCampaign: latestCampaign,
       utmId: campaign.utm_id,
       utmTerm: campaign.utm_term,
       utmContent: campaign.utm_content,
@@ -357,7 +360,7 @@ async function capture(
             primaryIntent: body.primaryIntent,
             utmSource: campaign.utm_source,
             utmMedium: campaign.utm_medium,
-            utmCampaign: campaign.utm_campaign,
+            utmCampaign: latestCampaign,
             utmId: campaign.utm_id,
             utmTerm: campaign.utm_term,
             utmContent: campaign.utm_content,
@@ -377,10 +380,16 @@ async function capture(
               existingRow.firstPrimaryIntent || existingRow.primaryIntent || body.primaryIntent,
             firstUtmSource:
               existingRow.firstUtmSource || existingRow.utmSource || campaign.utm_source,
-            firstUtmMedium:
-              existingRow.firstUtmMedium || existingRow.utmMedium || campaign.utm_medium,
-            firstUtmCampaign:
-              existingRow.firstUtmCampaign || existingRow.utmCampaign || campaign.utm_campaign,
+            firstUtmMedium: existingRow.firstUtmSource
+              ? existingRow.firstUtmMedium
+              : existingRow.utmSource
+                ? existingRow.utmMedium
+                : campaign.utm_medium,
+            firstUtmCampaign: existingRow.firstUtmSource
+              ? existingRow.firstUtmCampaign
+              : existingRow.utmSource
+                ? existingRow.utmCampaign
+                : campaign.utm_campaign,
             firstUtmId: existingRow.firstUtmId || existingRow.utmId || campaign.utm_id,
             firstUtmTerm: existingRow.firstUtmTerm || existingRow.utmTerm || campaign.utm_term,
             firstUtmContent:

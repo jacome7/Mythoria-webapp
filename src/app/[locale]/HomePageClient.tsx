@@ -50,7 +50,7 @@ export default function HomePageClient({
 
   return (
     <div className="homepage-paper-bg min-h-screen text-base-content">
-      {initialGiftPhase && <ChristmasCampaign initialPhase={initialGiftPhase} />}
+      <ChristmasCampaign initialPhase={initialGiftPhase ?? 'hidden'} />
       <PaperCutHero />
       <HomepageBookGallery storyTemplatesEnabled={storyTemplatesEnabled} />
       <div className="container mx-auto px-4 py-4">

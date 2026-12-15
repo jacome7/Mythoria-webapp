@@ -287,12 +287,14 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
       headline: 'A vossa história, eternizada.',
       clickKey: 'gclid',
       clickValue: 'google-click-1',
+      label: 'SEA_PT_Romance_Search_AlwaysOn_202607',
     },
     {
       intent: 'grandparents',
       headline: 'As histórias dos avós, eternizadas.',
       clickKey: 'wbraid',
       clickValue: 'google-click-2',
+      label: 'SEA_PT_AvosNetos_Search_Diaspora_202607',
     },
   ]) {
     test(`${campaign.intent} is a direct 200 with persistent context and attribution`, async ({
@@ -342,7 +344,7 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
         });
       });
 
-      const campaignUrl = `/pt-PT?intent=${campaign.intent}&utm_source=google&utm_medium=cpc&utm_campaign=cluster-test&${campaign.clickKey}=${campaign.clickValue}`;
+      const campaignUrl = `/pt-PT?intent=${campaign.intent}&utm_source=google&utm_medium=cpc&utm_campaign=${campaign.label}&${campaign.clickKey}=${campaign.clickValue}`;
       const directResponse = await page.request.get(campaignUrl, { maxRedirects: 0 });
       expect(directResponse.status()).toBe(200);
       expect(directResponse.headers().location).toBeUndefined();
@@ -354,7 +356,7 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
         intent: campaign.intent,
         utm_source: 'google',
         utm_medium: 'cpc',
-        utm_campaign: 'cluster-test',
+        utm_campaign: campaign.label,
         [campaign.clickKey]: campaign.clickValue,
       });
       await expect(page.locator('section.papercut-hero h1')).toContainText(campaign.headline);
@@ -373,7 +375,7 @@ test.describe('Homepage hero — PT-PT campaign URLs', () => {
         campaign: {
           utm_source: 'google',
           utm_medium: 'cpc',
-          utm_campaign: 'cluster-test',
+          utm_campaign: campaign.label,
           [campaign.clickKey]: campaign.clickValue,
         },
       });

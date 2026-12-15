@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { getLandingPage } from '@/content/landing-pages';
 import LandingPageTemplate from '@/components/landing-pages/LandingPageTemplate';
 import spanish from '@/messages/es-ES/LandingPages.json';
 import portuguese from '@/messages/pt-PT/LandingPages.json';
@@ -22,6 +23,13 @@ jest.mock('@/components/landing-pages/LandingPageTemplate', () => ({
   __esModule: true,
   default: jest.fn(() => null),
 }));
+jest.mock(
+  '@/components/ChristmasDeliveryNotice',
+  () =>
+    function MockChristmasDeliveryNotice() {
+      return <span data-testid="delivery-notice" />;
+    },
+);
 jest.mock('@/components/landing-pages/LandingAnalytics', () => () => null);
 jest.mock('@/components/landing-pages/LandingCreationLink', () => () => null);
 jest.mock('@/components/landing-pages/LandingPageBookShowcase', () => () => null);
@@ -53,6 +61,23 @@ describe.each([
     delivery: 'envío estándar a España',
   },
 ])('$locale Christmas landing pricing', ({ locale, slug, free, optional, question, delivery }) => {
+  it('links to the localized Christmas page from the children hero without embedding an expiring promise', async () => {
+    const { default: Template } = jest.requireActual<
+      typeof import('@/components/landing-pages/LandingPageTemplate')
+    >('@/components/landing-pages/LandingPageTemplate');
+    const page = getLandingPage(
+      locale,
+      locale === 'pt-PT' ? 'livro-personalizado-crianca' : 'libro-personalizado-para-ninos',
+    )!;
+    const { container } = render(await Template({ page }));
+    const hero = container.querySelector('#landing-page-hero');
+    expect(hero?.querySelector(`a[href="/${locale}/lp/${slug}"]`)).toBeInTheDocument();
+    expect(Boolean(hero?.querySelector('[data-testid="delivery-notice"]'))).toBe(
+      locale === 'pt-PT',
+    );
+    expect(container).not.toHaveTextContent(/19 de dezembro|19\/12|23h59/);
+  });
+
   async function renderPage(directPaymentsEnabled: boolean) {
     process.env.DIRECT_PAYMENTS_ENABLED = String(directPaymentsEnabled);
     render(await LandingPageRoute({ params: Promise.resolve({ locale, slug }) }));
@@ -81,6 +106,9 @@ describe.each([
     async (enabled) => {
       const { container, answer, script } = await renderPage(enabled);
 
+      expect(
+        Boolean(container.querySelector('#landing-page-hero [data-testid="delivery-notice"]')),
+      ).toBe(locale === 'pt-PT');
       expect(container).toHaveTextContent(free);
       expect(container).toHaveTextContent(optional);
       expect(container).toHaveTextContent(/0\s€.*5\s€.*27\s€/);

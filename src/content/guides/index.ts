@@ -1,3 +1,4 @@
+import { comicGuide, adultBooksGuide } from './gifts.pt-PT';
 import type { GuideContent } from './types';
 
 export const romanceGuide: GuideContent = {
@@ -291,7 +292,12 @@ export const supportiveStoriesGuide: GuideContent = {
   },
 };
 
-const guides = [romanceGuide, supportiveStoriesGuide] satisfies GuideContent[];
+const guides = [
+  romanceGuide,
+  supportiveStoriesGuide,
+  comicGuide,
+  adultBooksGuide,
+] satisfies GuideContent[];
 
 export function getGuideBySlug(slug: string): GuideContent | undefined {
   return guides.find((guide) => guide.slug === slug);

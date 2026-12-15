@@ -109,7 +109,7 @@ describe('landing page content registry', () => {
   });
 
   it('derives a stable hub lastmod from visible editorial dates', () => {
-    expect(getLandingPageHubUpdatedAt()).toBe('2026-11-24');
+    expect(getLandingPageHubUpdatedAt()).toBe('2026-12-15');
   });
 
   it('gives every indexable landing page complete examples, with audio on established families', () => {
@@ -159,12 +159,15 @@ describe('landing page content registry', () => {
     expect(page?.books).toHaveLength(5);
   });
 
-  it('explains the price review without promising a static offer on the Portuguese children page', () => {
+  it('shows a sample spread and explains the first e-book and print costs on the Portuguese children page', () => {
     const page = getLandingPage('pt-PT', 'livro-personalizado-crianca');
 
     expect(page?.primaryCta).toBe('Criar um livro para uma criança');
-    expect(page?.hero.subheadline).toContain('Veja o preço antes de confirmar');
-    expect(page?.hero.subheadline).toContain('O audiolivro, os PDFs e a impressão são opcionais.');
+    expect(page?.metaTitle).toBe('Livro personalizado infantil em português | Mythoria');
+    expect(page?.hero.subheadline).toContain('Primeiro e-book standard grátis');
+    expect(page?.hero.subheadline).toMatch(/27\s€ com entrega normal em Portugal/);
+    expect(page?.hero.imageSrc).toBe('/seasonal-books/ines/pt-PT/spread.webp');
+    expect(page?.hero.samplePdf?.href).toBe('/seasonal-books/ines/pt-PT/leitura.pdf');
     expect(page?.trustBadges).toContain('Custo antes de confirmar');
   });
 

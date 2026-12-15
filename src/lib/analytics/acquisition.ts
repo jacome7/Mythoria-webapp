@@ -1,4 +1,4 @@
-import type { CampaignParams } from '../campaign-context';
+import { collectCampaignParams, type CampaignParams } from '../campaign-context';
 
 const mediums = {
   google: ['cpc', 'organic'],
@@ -27,6 +27,51 @@ const paidLabels = {
     'grandparents',
   ]),
 };
+
+// Use the same allowlist for the first-party receipt and the first clean view.
+// Prefer one explicit approved label over an appended dynamic ID, never guess
+// a campaign when the URL contains conflicting labels or only a click ID.
+export function landingAcquisition(
+  search: URLSearchParams,
+  advertisingGranted: boolean,
+): CampaignParams {
+  const raw = collectCampaignParams(search);
+  if (search.getAll('utm_campaign').includes('story_share')) return { utm_campaign: 'story_share' };
+  const result: CampaignParams = {};
+  if (advertisingGranted) {
+    for (const key of ['gclid', 'gbraid', 'wbraid', 'oppref'] as const) {
+      const value = raw[key];
+      if (value && /^[A-Za-z0-9_.~-]+$/.test(value) && search.getAll(key).length === 1)
+        result[key] = value;
+    }
+  }
+  if (
+    new Set(search.getAll('utm_source')).size > 1 ||
+    new Set(search.getAll('utm_medium')).size > 1
+  )
+    return result;
+  if (
+    !search.has('utm_source') &&
+    !search.has('utm_medium') &&
+    (result.gclid || result.gbraid || result.wbraid) &&
+    !result.oppref
+  ) {
+    raw.utm_source = 'google';
+    raw.utm_medium = 'cpc';
+  }
+  const fields = safeAcquisition(raw);
+  if (!fields) return result;
+  result.utm_source = fields.campaign_source;
+  result.utm_medium = fields.campaign_medium;
+  const names = new Set(
+    search.getAll('utm_campaign').flatMap((utm_campaign) => {
+      const name = safeAcquisition({ ...raw, utm_campaign })?.campaign_name;
+      return name ? [name] : [];
+    }),
+  );
+  if (names.size === 1) result.utm_campaign = [...names][0];
+  return result;
+}
 
 export function safeAcquisition(campaign: CampaignParams) {
   const { utm_source: source, utm_medium: medium, utm_campaign: name } = campaign;

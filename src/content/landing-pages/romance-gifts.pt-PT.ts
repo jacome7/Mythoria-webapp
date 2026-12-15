@@ -12,10 +12,10 @@ export const romanceGiftsLandingPage: LandingPageContent = {
   title: 'Livro personalizado para casais',
   metaTitle: 'Livro Personalizado para Casais | A Vossa História — Mythoria',
   metaDescription:
-    'Transforme encontros, mensagens, viagens e memórias num livro personalizado para oferecer a quem viveu esta história consigo.',
+    'Crie um livro de memórias para o casal. Conte o primeiro encontro, uma viagem ou as bodas, explore cinco exemplos ilustrados e escolha o formato da sua prenda.',
   primaryIntent: 'romance',
   riskRating: 'green',
-  updatedAt: '2026-08-04',
+  updatedAt: '2026-12-15',
   indexable: true,
   showFormatsNearHero: false,
   breadcrumbLabel: 'Livro personalizado para casais',
@@ -64,7 +64,7 @@ export const romanceGiftsLandingPage: LandingPageContent = {
     eyebrow: 'Uma prenda que só podia ser vossa',
     headline: 'A vossa história merece um livro.',
     subheadline:
-      'Do primeiro encontro aos pequenos rituais de todos os dias, transforme as memórias da relação numa história única — sempre com revisão antes de oferecer.',
+      'Do primeiro encontro às bodas, transforme as memórias do casal num livro ilustrado. Reveja a história antes de a oferecer.',
     imageSrc: `${assetBase}/hero/romance-hero.jpeg`,
     imageAlt:
       'Casal adulto a ler em conjunto o livro personalizado “Inês & Diogo — Um Amor Inesperado” numa sala em Lisboa',
@@ -92,7 +92,7 @@ export const romanceGiftsLandingPage: LandingPageContent = {
     intro: 'Escolha uma ocasião ou use apenas uma memória que ainda vos faça sorrir.',
     items: [
       {
-        title: 'Como nos conhecemos',
+        title: 'O primeiro encontro',
         body: 'O acaso, a primeira conversa e os detalhes que só ganharam significado mais tarde.',
         iconSrc: `${iconBase}/fa-heart-papercut.webp`,
         iconAlt: 'Ícone papercut de coração',
@@ -105,13 +105,13 @@ export const romanceGiftsLandingPage: LandingPageContent = {
       },
       {
         title: 'Amor à distância',
-        body: 'Mensagens, viagens, fusos horários e os rituais que ajudaram a aproximar duas casas.',
+        body: 'A viagem mais esperada, o reencontro na estação e a mensagem que chegou ainda antes do comboio.',
         iconSrc: `${iconBase}/fa-globe-americas-papercut.webp`,
         iconAlt: 'Ícone papercut de globo',
       },
       {
-        title: 'Aniversário da relação',
-        body: 'Uma data importante contada através dos momentos que aconteceram entre um ano e o seguinte.',
+        title: 'Aniversário ou bodas',
+        body: 'Junte uma frase do dia do casamento a uma fotografia recente e conte o que mudou desde então.',
         iconSrc: `${iconBase}/fa-calendar-alt-romance-papercut.webp`,
         iconAlt: 'Ícone papercut de calendário',
       },

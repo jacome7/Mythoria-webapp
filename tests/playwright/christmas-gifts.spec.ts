@@ -29,6 +29,14 @@ for (const locale of locales) {
       await expect(banner).toHaveAttribute('data-phase', 'delivery');
       await expect(banner).toContainText(t.deliveryTitle);
       await expect(banner).toContainText(t.deliveryBody);
+      if (locale === 'pt-PT' || locale === 'es-ES') {
+        await expect(banner.getByRole('link')).toHaveAttribute(
+          'href',
+          locale === 'pt-PT'
+            ? '/pt-PT/lp/prendas-de-natal-para-criancas'
+            : '/es-ES/lp/regalos-de-navidad-y-reyes-para-ninos',
+        );
+      }
       const trigger = page.getByRole('button', { name: t.explore });
       await trigger.click();
       const dialog = page.getByRole('dialog', { name: t.heading });
@@ -64,7 +72,7 @@ for (const locale of locales) {
 
 test('changes and expires at the UTC boundaries without a reload', async ({ page }) => {
   const t = copy('en-US');
-  await page.clock.install({ time: new Date('2026-12-18T23:59:00Z') });
+  await page.clock.install({ time: new Date('2026-12-19T23:59:00Z') });
   await page.goto('/en-US', { waitUntil: 'networkidle' });
   const banner = page.getByTestId('christmas-gift-banner');
   await expect(banner).toHaveAttribute('data-phase', 'delivery');
@@ -79,7 +87,7 @@ test('changes and expires at the UTC boundaries without a reload', async ({ page
     'data-gift-option',
     'printed',
   );
-  await page.clock.fastForward(7 * 24 * 60 * 60 * 1000);
+  await page.clock.fastForward(6 * 24 * 60 * 60 * 1000);
   await expect(banner).toBeHidden();
   await expect(page.getByRole('dialog', { name: t.heading })).toBeHidden();
 });

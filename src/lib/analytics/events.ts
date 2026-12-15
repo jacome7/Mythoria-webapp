@@ -39,6 +39,10 @@ export const GA4_EVENT_NAMES = [
   'audiobook_generation_failed',
   'print_order_requested',
   'view_item_list',
+  'view_item',
+  'add_shipping_info',
+  'print_quote_view',
+  'checkout_error',
   'select_item',
   'add_to_cart',
   'remove_from_cart',
@@ -181,6 +185,8 @@ const method = oneOf(
   'unknown',
 );
 const sample = { ...landing };
+const printFormat = oneOf('softcover', 'hardcover', 'square');
+const shippingTier = oneOf('mail', 'ground');
 const schemaVersion: Validator = (value) => value === 2 || value === '2';
 const reward = { reward_type: oneOf('audiobook', 'self_print', 'audiobook_generation') };
 const events: Record<GA4EventName, Record<string, Validator>> = {
@@ -248,6 +254,19 @@ const events: Record<GA4EventName, Record<string, Validator>> = {
     number_of_copies: nonnegative,
   },
   view_item_list: {},
+  view_item: { print_format: printFormat },
+  add_shipping_info: { print_format: printFormat, shipping_tier: shippingTier },
+  print_quote_view: {
+    print_format: printFormat,
+    shipping_tier: shippingTier,
+    destination_class: oneOf('pt_mainland', 'other'),
+    offer_version: oneOf('christmas_2026', 'standard'),
+    deadline_eligible: flag,
+  },
+  checkout_error: {
+    item_id: isDirectEcommerceItemId,
+    error_code: oneOf('quote', 'checkout', 'quote_changed', 'recovery_mismatch'),
+  },
   select_item: {},
   add_to_cart: commerce,
   remove_from_cart: commerce,
@@ -326,6 +345,8 @@ const events: Record<GA4EventName, Record<string, Validator>> = {
 };
 
 const ITEM_EVENTS = new Set<GA4EventName>([
+  'view_item',
+  'add_shipping_info',
   'view_item_list',
   'select_item',
   'add_to_cart',
@@ -373,6 +394,25 @@ export function sanitizeAnalyticsEventParams(
     });
   }
   if ((eventName === 'sign_up' || eventName === 'login') && !safe.method) return null;
+  if (
+    (eventName === 'view_item' || eventName === 'add_shipping_info') &&
+    (!Array.isArray(safe.items) ||
+      safe.items.length !== 1 ||
+      !isDirectEcommerceItemId(safe.items[0].item_id) ||
+      (safe.items[0].item_id === 'direct_print') !== Boolean(safe.print_format))
+  )
+    return null;
+  if (eventName === 'add_shipping_info' && (!safe.shipping_tier || !safe.print_format)) return null;
+  if (
+    eventName === 'print_quote_view' &&
+    (!safe.print_format ||
+      !safe.shipping_tier ||
+      !safe.destination_class ||
+      !safe.offer_version ||
+      safe.deadline_eligible === undefined)
+  )
+    return null;
+  if (eventName === 'checkout_error' && (!safe.item_id || !safe.error_code)) return null;
   if (
     eventName === 'page_view' ||
     eventName === 'sign_up' ||

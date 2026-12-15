@@ -11,12 +11,31 @@ function editorialWordCount(guide: ReturnType<typeof getGuides>[number]): number
 }
 
 describe('PT-PT guide registry', () => {
-  it('contains the two distinct, canonical content clusters', () => {
+  it('contains distinct, canonical content clusters', () => {
     const guides = getGuides();
-    expect(guides).toHaveLength(2);
-    expect(new Set(guides.map((guide) => guide.slug)).size).toBe(2);
+    expect(guides).toHaveLength(4);
+    expect(new Set(guides.map((guide) => guide.slug)).size).toBe(guides.length);
     expect(guides.every((guide) => guide.locale === 'pt-PT')).toBe(true);
-    expect(guides.every((guide) => guide.updatedAt === '2026-07-27')).toBe(true);
+    expect(guides.map((guide) => guide.updatedAt)).toEqual([
+      '2026-07-27',
+      '2026-07-27',
+      '2026-12-15',
+      '2026-12-15',
+    ]);
+  });
+
+  it('explains comic layout limitations and offers three adult book paths', () => {
+    const comic = getGuideBySlug('banda-desenhada-personalizada')!;
+    const adult = getGuideBySlug('livros-personalizados-para-adultos')!;
+    expect(comic.intro.join(' ')).toMatch(/vinhetas.*não garante/);
+    expect(comic.featuredSample.href).toBe(
+      '/pt-PT/sample-books/a-equipa-que-marcou-um-golo-nas-estrelas',
+    );
+    expect([adult.landingPage, ...(adult.relatedLinks ?? [])].map((link) => link.href)).toEqual([
+      '/pt-PT/lp/livro-personalizado-para-casais',
+      '/pt-PT/lp/livro-personalizado-avos-netos',
+      '/pt-PT/tell-your-story/step-1',
+    ]);
   });
 
   it('keeps the Romance guide substantive and links the full cluster', () => {

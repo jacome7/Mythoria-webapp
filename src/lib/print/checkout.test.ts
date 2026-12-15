@@ -427,7 +427,11 @@ describe('paid print checkout recovery', () => {
   it('freezes and recovers Faster checkout, charging the addon once across three copies', async () => {
     configureA5Lulu();
     stageFasterCheckout();
-    mockConsumeDirectOrder.mockResolvedValueOnce({ id: directOrderId, priceCents: 7800 });
+    mockConsumeDirectOrder.mockResolvedValueOnce({
+      id: directOrderId,
+      priceCents: 7800,
+      capturedAt: new Date('2026-12-19T23:59:59Z'),
+    });
     const request = {
       id: orderId,
       storyId,
@@ -462,6 +466,7 @@ describe('paid print checkout recovery', () => {
           fasterDeliveryCents: 900,
           directOrderId,
           paidAmountCents: 7800,
+          christmasDeliveryBy: '2026-12-24',
         }),
       }),
     );

@@ -32,6 +32,12 @@ export default function ChristmasGiftBanner({ phase }: { phase: keyof typeof gif
   const bannerHeadingId = useId();
   const dialogHeadingId = useId();
   const lastMinute = phase === 'lastMinute';
+  const guide =
+    locale === 'pt-PT'
+      ? '/pt-PT/lp/prendas-de-natal-para-criancas'
+      : locale === 'es-ES'
+        ? '/es-ES/lp/regalos-de-navidad-y-reyes-para-ninos'
+        : null;
 
   const createHref = buildHeroCtaHref({ locale, intent: 'christmas', isSignedIn: !!isSignedIn });
   const CreateLink = isSignedIn ? Link : RegistrationLink;
@@ -76,7 +82,14 @@ export default function ChristmasGiftBanner({ phase }: { phase: keyof typeof gif
           <h2 id={bannerHeadingId} className={styles.bannerHeading}>
             {t(lastMinute ? 'lastMinuteTitle' : 'deliveryTitle')}
           </h2>
-          <p className={styles.bannerBody}>{t(lastMinute ? 'lastMinuteBody' : 'deliveryBody')}</p>
+          <p className={styles.bannerBody}>
+            {t(lastMinute ? 'lastMinuteBody' : 'deliveryBody')}{' '}
+            {guide && (
+              <Link className="font-semibold underline underline-offset-2" href={guide}>
+                {t('giftGuide')}
+              </Link>
+            )}
+          </p>
         </div>
         <button
           ref={exploreRef}

@@ -2,7 +2,11 @@
 
 ## Christmas 2026 gift options
 
-The localized homepage shows a gift banner above the hero from December 15 through 25, Lisbon time. Through December 18 the dialog leads with Christmas delivery in Portugal. At midnight on December 19 it promotes local printing and digital gifts, moving physical delivery to the end and explaining that the deadline has passed. At midnight on December 26 the banner disappears and any open gift dialog closes. These dates apply only in 2026 and are independent of the seasonal artwork and story intent.
+The localized homepage shows a gift banner above the hero from December 15 through 25, Lisbon time. For orders paid through December 19 (23:59 Lisbon time), the dialog offers delivery by December 24 to mainland Portugal only. The checkout requires a PT delivery address with a full mainland postcode before showing the promise for a specific address. Eligibility is calculated from the captured payment time and the frozen destination when reserving print, including wallet payments. Processing time and proof approval do not change the payment cutoff. At midnight on December 20 it promotes local printing and digital gifts, moving physical delivery to the end and explaining that the deadline has passed. At midnight on December 26 the banner disappears and any open gift dialog closes. These dates apply only in 2026 and are independent of the seasonal artwork and story intent.
+
+The payment freezes `printingOptions.christmasDeliveryBy` for eligible orders only. The confirmation and purchaser proof page use that date independently of the current campaign phase. The WebApp sends the optional `variables.ChristmasDeliveryBy` field to the receipt and proof endpoints. Visible email copy depends on support in the Notification Engine. Shipping estimates come from the provider separately.
+
+The completed standard story and the private reader offer a single copy at the live catalog price with normal delivery. The reader also shows an interior illustration when available. Premium stories only show the print offer once the chapters API confirms print availability.
 
 The printer link opens the printer directory. The other gift links open the Christmas creation flow.
 

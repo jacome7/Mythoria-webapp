@@ -6,14 +6,17 @@ import type { PurchaserPrintOrder } from '@/lib/print/purchaser-orders';
 export type CheckoutPrintTiming = {
   usesLulu: boolean;
   automaticLuluRelease?: boolean;
+  christmasDeliveryBy?: string;
 };
 
 type Props = { timing?: CheckoutPrintTiming; order?: PurchaserPrintOrder };
 
 export default function PrintOrderTiming({ timing, order }: Props) {
   const t = useTranslations('PrintOrder.timing');
+  const tGifts = useTranslations('HomePage.christmasGifts');
   const locale = useLocale();
   const status = order?.status;
+  const christmasDeliveryBy = order?.christmasDeliveryBy ?? timing?.christmasDeliveryBy;
   const usesLulu = order?.usesLulu ?? timing?.usesLulu;
   const review = order?.reviewStatus;
   const automatic = order
@@ -71,13 +74,16 @@ export default function PrintOrderTiming({ timing, order }: Props) {
       <div>
         <dt className="font-semibold">{t('shipping')}</dt>
         <dd>
+          {christmasDeliveryBy && status !== 'cancelled' && status !== 'delivered' && (
+            <p className="font-medium">{tGifts('confirmedDelivery')}</p>
+          )}
           {status === 'delivered'
             ? t('delivered')
             : arrivalRange
               ? t('arrivalEstimate', { range: arrivalRange })
               : status === 'shipped'
                 ? t('shippingInTransit')
-                : t('shippingPending')}
+                : !christmasDeliveryBy && t('shippingPending')}
         </dd>
       </div>
     </dl>

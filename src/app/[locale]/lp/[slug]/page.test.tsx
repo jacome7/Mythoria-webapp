@@ -121,7 +121,7 @@ describe('romance landing page route', () => {
       'es-ES': 'https://mythoria.pt/es-ES/lp/libro-personalizado-vacaciones',
       'fr-FR': 'https://mythoria.pt/fr-FR/lp/livre-personnalise-vacances',
     });
-    expect(metadata.openGraph?.locale).toBe('en-US');
+    expect(metadata.openGraph?.locale).toBe('en_US');
   });
 
   it.each([

@@ -233,15 +233,16 @@ export function saveConfirmedCheckout(
 }
 
 export async function startCheckout(pending: PendingCheckout) {
-  const analyticsContext = pending.expected?.stripeCents
-    ? (await getCheckoutAnalytics()).analyticsContext
-    : undefined;
+  const measurement = pending.expected?.stripeCents ? await getCheckoutAnalytics() : undefined;
   return checkoutRequest<CheckoutStatus>('/api/direct-payments/checkout', {
     ...pending.input,
     requestKey: pending.requestKey,
     returnPath: pending.returnPath,
     expected: pending.expected,
-    analyticsContext,
+    analyticsContext:
+      measurement?.analyticsContext && measurement.currentGrant()
+        ? measurement.analyticsContext
+        : undefined,
     ...(pending.action.kind === 'ebook' && {
       bookDetails: {
         customAuthor: pending.action.body.customAuthor,

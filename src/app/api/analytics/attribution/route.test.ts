@@ -256,6 +256,7 @@ describe('POST /api/analytics/attribution', () => {
         firstClickIdentifierKind: 'gclid',
         latestPath: '/en-US/tell-your-story',
         utmSource: 'google',
+        utmCampaign: null,
         gbraid: 'new-click',
       }),
     );

@@ -5,6 +5,7 @@ import {
   trackStoryCreation,
 } from './analytics';
 import type { GA4CheckoutPayload } from './analytics/ecommerce';
+import { startEngagementInterval } from './analytics/engagement';
 
 const checkout: GA4CheckoutPayload = {
   currency: 'EUR',
@@ -142,12 +143,13 @@ describe('canonical analytics event propagation', () => {
       callback(args[2] === 'client_id' ? '123.456' : '1712345678');
     });
 
+    startEngagementInterval();
     await expect(getGoogleAnalyticsContext()).resolves.toEqual({
       clientId: '123.456',
       sessionId: 1712345678,
       primaryIntent: 'grandparents',
       pageLocation: window.location.origin + '/en-US',
-      engagementTimeMsec: 100,
+      engagementTimeMsec: expect.any(Number),
       consent: {
         analyticsStorage: 'granted',
         adUserData: 'denied',

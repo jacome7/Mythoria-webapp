@@ -38,12 +38,12 @@ const portuguese: LandingPageContent = {
   },
   slug: 'prendas-de-natal-para-criancas',
   title: 'Prendas de Natal para crianças: uma história personalizada',
-  metaTitle: 'Prendas de Natal para Crianças | Histórias Personalizadas | Mythoria',
+  metaTitle: 'Prendas de Natal para crianças | Livro personalizado | Mythoria',
   metaDescription:
-    'Uma prenda para a criança que já tem tantos brinquedos. Leia um álbum ilustrado inteiro, explore quatro histórias dos 3 aos 12 anos e crie a sua.',
+    'Crie um livro de Natal com o nome e os desenhos da criança. Leia um álbum completo, explore histórias dos 3 aos 12 anos e compare o e-book com a edição em papel.',
   primaryIntent: 'kids_adventures',
   riskRating: 'yellow',
-  updatedAt: '2026-11-24',
+  updatedAt: '2026-12-15',
   ogImageSrc: '/seasonal-books/ines/pt-PT/share.jpg',
   indexable: true,
   showFormatsNearHero: false,
@@ -64,9 +64,8 @@ const portuguese: LandingPageContent = {
     eyebrow: 'Uma prenda com imaginação',
     heading: 'O que oferecer no Natal a uma criança que já tem tantos brinquedos?',
     headline:
-      'Um livro em que a criança reconhece o seu mundo, desde a pedra que virou no passeio até à peça de teatro que inventou na sala.',
-    subheadline:
-      'Escolha um nome e uma aventura. Depois, abram o livro e leiam a primeira página juntos.',
+      'Transforme um desenho da criança numa aventura de Natal em que ela é a protagonista.',
+    subheadline: `Primeiro e-book standard grátis para ler e partilhar online. Impressão A5 em capa mole desde ${print('pt-PT')} com entrega normal em Portugal, até quatro capítulos.`,
     imageSrc: '/seasonal-books/ines/pt-PT/spread.webp',
     imageAlt:
       'A Inês segura o seu barco de papel vermelho junto ao ribeiro seco, entre pedras e areia.',
@@ -170,6 +169,11 @@ const portuguese: LandingPageContent = {
         'Parta daquilo que a entusiasma no jogo. Se adora descobrir passagens secretas, inventem uma debaixo da bancada da cozinha. Se gosta de jogar em equipa, dê-lhe dois amigos e um problema que só consigam resolver juntos. Na primeira leitura, deixe-a procurar a pista antes da personagem.',
     },
     {
+      question: 'Como oferecer uma história de Natal à última hora?',
+      answer:
+        'Crie o e-book, reveja as ilustrações e partilhe o livro online. Para guardar a surpresa até à consoada, escreva a primeira pista da história num cartão e leiam o resto juntos.',
+    },
+    {
       question: printQuestions['pt-PT'],
       answer: `Sim, se houver entrega na sua morada. Um exemplar A5 de capa mole com até quatro capítulos e entrega normal em Portugal custa ${print('pt-PT')}. O primeiro e-book standard é grátis. Se já tiver usado a oferta, o novo e-book custa ${ebook('pt-PT')}. Confirme o total antes de encomendar.`,
     },
@@ -211,12 +215,12 @@ const spanish: LandingPageContent = {
   },
   slug: 'regalos-de-navidad-y-reyes-para-ninos',
   title: 'Regalos de Navidad y Reyes para niños: un cuento personalizado',
-  metaTitle: 'Regalos de Navidad y Reyes para Niños | Mythoria',
+  metaTitle: 'Cuentos personalizados para Navidad y Reyes | Mythoria',
   metaDescription:
-    'Un regalo para niños que ya tienen de todo. Lee un álbum ilustrado completo, descubre cuatro historias de 3 a 12 años y crea tu propio cuento.',
+    'Convierte un dibujo en un cuento personalizado para Navidad o Reyes. Lee un álbum completo y descubre cómo regalar un libro digital o impreso para niños de 3 a 12 años.',
   primaryIntent: 'kids_adventures',
   riskRating: 'yellow',
-  updatedAt: '2026-11-24',
+  updatedAt: '2026-12-15',
   ogImageSrc: '/seasonal-books/ines/es-ES/share.jpg',
   indexable: true,
   showFormatsNearHero: false,
@@ -237,9 +241,9 @@ const spanish: LandingPageContent = {
     eyebrow: 'Un regalo lleno de imaginación',
     heading: '¿Qué regalar por Navidad o Reyes a un niño que ya tiene de todo?',
     headline:
-      'Un libro en el que reconozca su mundo, desde la piedra que levantó en el parque hasta la obra de teatro que montó en el salón.',
+      'Convierte su dibujo en un cuento personalizado y deja una pista de la aventura junto a los zapatos la noche de Reyes.',
     subheadline:
-      'Elige un nombre y una aventura. Luego, abrid el libro y leed juntos la primera página.',
+      'El primer e-book estándar es gratis. Puedes leerlo y compartirlo en línea sin esperar al envío de un libro impreso.',
     imageSrc: '/seasonal-books/ines/es-ES/spread.webp',
     imageAlt: 'Inés sostiene su barco rojo de papel junto al arroyo seco, entre piedras y arena.',
     samplePdf: {
@@ -340,6 +344,11 @@ const spanish: LandingPageContent = {
       question: '¿Y si le gustan más los videojuegos o los juegos de mesa?',
       answer:
         'Fíjate en qué le engancha del juego. Si le encanta encontrar pasadizos secretos, podéis inventar uno detrás de la despensa. Si lo suyo es jugar en equipo, dale dos compañeros y un problema que solo puedan resolver juntos. Cuando leáis el cuento, deja que descubra la pista antes que el protagonista.',
+    },
+    {
+      question: '¿Cómo regalo un cuento digital el día de Reyes?',
+      answer:
+        'Prepara el e-book con antelación y revisa el texto y las ilustraciones. Escribe el título en una tarjeta, escóndela entre los regalos y abrid el cuento en una pantalla para leerlo juntos.',
     },
     {
       question: printQuestions['es-ES'],

@@ -1,4 +1,5 @@
 'use client';
+import ChristmasDeliveryNotice from '@/components/ChristmasDeliveryNotice';
 
 import { useEffect, useState, useRef } from 'react';
 import { formatEuros } from '@/components/direct-payments/checkout-client';
@@ -447,6 +448,10 @@ export default function PrintOrderContent({ storyId }: PrintOrderContentProps) {
         </div>
       </div>
 
+      {currentStep === 'story' && <ChristmasDeliveryNotice />}
+      {currentStep === 'address' && !showCreateAddress && (
+        <ChristmasDeliveryNotice address={selectedAddress} />
+      )}
       {/* Step Content */}
       <div className="card bg-base-200">
         <div className="card-body">

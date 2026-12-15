@@ -121,7 +121,11 @@ it('displays the direct delivery surcharge once in euros', async () => {
 });
 
 it('shows the frozen gift address, current proof pair and confirmed normalization count', async () => {
-  jest.mocked(fetch).mockResolvedValue(response({ order }) as Response);
+  jest
+    .mocked(fetch)
+    .mockResolvedValue(
+      response({ order: { ...order, christmasDeliveryBy: '2026-12-24' } }) as Response,
+    );
   render(<PurchaserPrintOrders orderId={id} proofUnavailable />);
 
   expect(await screen.findByText('Gift Recipient')).toBeInTheDocument();
@@ -129,6 +133,7 @@ it('shows the frozen gift address, current proof pair and confirmed normalizatio
   expect(screen.getByText('Rua do Mar 24')).toBeInTheDocument();
   expect(screen.getByText('Portugal')).toBeInTheDocument();
   expect(screen.getByText('proofVersion 2')).toBeInTheDocument();
+  expect(screen.getByText('confirmedDelivery')).toBeInTheDocument();
   expect(screen.getByText('proofBlankPages 1')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('orders.proofLinkUnavailable');
   expect(screen.getByRole('link', { name: 'openInterior' })).toHaveAttribute(

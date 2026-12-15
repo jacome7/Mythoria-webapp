@@ -207,6 +207,16 @@ it('shows the received order reference and links to the purchased print order', 
   );
 });
 
+it('shows a confirmed Christmas deadline only when it was saved on the receipt', async () => {
+  mockFetch({
+    success: true,
+    request: { id: printRequestId, timing: { usesLulu: true, christmasDeliveryBy: '2026-12-24' } },
+  });
+  await placeOrder();
+  expect(screen.getByText('confirmedDelivery')).toBeInTheDocument();
+  expect(screen.queryByText('shippingPending')).toBeNull();
+});
+
 it('uses the recorded euro delivery surcharge when the recovered receipt has one', async () => {
   mockFetch({
     success: true,

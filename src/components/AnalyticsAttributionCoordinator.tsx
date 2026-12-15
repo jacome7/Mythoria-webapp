@@ -9,12 +9,13 @@ import {
   ANALYTICS_URL_CLEANED_EVENT,
 } from '@/lib/analytics/destinations';
 import { sanitizeAnalyticsPathname } from '@/lib/analytics/page-context';
-import { stageAcquisition } from '@/lib/analytics/acquisition';
+import { landingAcquisition, stageAcquisition } from '@/lib/analytics/acquisition';
+import { observeEngagement } from '@/lib/analytics/engagement';
 import {
   captureAnalyticsAttribution,
   clearAnalyticsAttributionReceipt,
 } from '@/lib/analytics/receipt-client';
-import { CAMPAIGN_QUERY_KEYS, collectCampaignParams } from '@/lib/campaign-context';
+import { CAMPAIGN_QUERY_KEYS } from '@/lib/campaign-context';
 import { getSignupHandoffParam, SIGNUP_HANDOFF_PARAM } from '@/lib/auth-return';
 import { CONSENT_UPDATED_EVENT, getStoredConsent, type ConsentUpdatedDetail } from '@/lib/consent';
 
@@ -84,6 +85,7 @@ async function linkAttribution(
 }
 
 export default function AnalyticsAttributionCoordinator() {
+  useEffect(observeEngagement, []);
   const pathname = usePathname();
   const { isLoaded, isSignedIn, user } = useUser();
   const author = isLoaded && isSignedIn ? user?.id : undefined;
@@ -176,15 +178,16 @@ export default function AnalyticsAttributionCoordinator() {
         return;
       lastCapture.current = signature;
 
-      const campaign = includeCurrentCampaign ? collectCampaignParams(url.searchParams) : undefined;
+      const campaign = includeCurrentCampaign
+        ? landingAcquisition(url.searchParams, grant.preferences?.advertising === true)
+        : undefined;
       const analyticsContext = await getGoogleAnalyticsContext({ timeoutMs: 500 });
       if (!active()) return;
 
       const captured = await captureAnalyticsAttribution({
         analyticsContext,
         landingPath: safePath,
-        campaign:
-          campaign?.utm_campaign === 'story_share' ? { utm_campaign: 'story_share' } : campaign,
+        campaign,
       });
       if (!active()) return;
       if (url.href === window.location.href) {

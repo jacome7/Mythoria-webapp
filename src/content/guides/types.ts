@@ -28,5 +28,6 @@ export interface GuideContent {
   faqs: GuideFaq[];
   featuredSample: GuideLink & { title: string };
   landingPage: GuideLink;
+  relatedLinks?: GuideLink[];
   hub: GuideLink;
 }

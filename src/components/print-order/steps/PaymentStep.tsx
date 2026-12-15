@@ -1,4 +1,7 @@
 'use client';
+import ChristmasDeliveryNotice from '@/components/ChristmasDeliveryNotice';
+import { isMainlandPortugal } from '@/lib/christmas-gifts';
+import { observeCheckout } from '@/lib/analytics/checkout-signal-client';
 
 import { useUser } from '@clerk/nextjs';
 import ModalPortal from '@/components/ModalPortal';
@@ -228,6 +231,20 @@ export default function PaymentStep({
       : null,
   );
   const printPrice = DIRECT_PRINT_PRICES[directFormat];
+  const newQuote = Boolean(checkout.quote && !checkout.quote.id && !loadingData && !error);
+  const destination = isMainlandPortugal(address) ? 'pt_mainland' : 'other';
+  const tier = directPrintOptions.delivery;
+  const quoteReady =
+    newQuote && !checkingDelivery && !addressIssue && !squareLuluDestinationBlocked && contactValid;
+
+  useEffect(() => {
+    if (newQuote) observeCheckout({ name: 'view_item', product: 'print', format: directFormat });
+  }, [newQuote, directFormat]);
+
+  useEffect(() => {
+    if (!quoteReady) return;
+    observeCheckout({ name: 'print_quote_view', format: directFormat, tier, destination });
+  }, [quoteReady, directFormat, tier, destination]);
   const euros = (cents: number) => formatEuros(cents, locale);
 
   const fetchPrintingOptions = useCallback(
@@ -358,6 +375,7 @@ export default function PaymentStep({
       return;
     }
     setShowConfirmModal(false);
+    if (newQuote) observeCheckout({ name: 'add_shipping_info', format: directFormat, tier });
     void checkout.purchase({
       kind: 'print',
       storyId: story.storyId,
@@ -681,6 +699,7 @@ export default function PaymentStep({
 
       <section className="rounded-box border border-base-300 bg-base-100 p-4">
         <h3 className="mb-3 text-lg font-semibold">{tPrintOrder('timing.title')}</h3>
+        <ChristmasDeliveryNotice address={address} />
         <PrintOrderTiming timing={timing} />
       </section>
 
@@ -725,6 +744,7 @@ export default function PaymentStep({
               {advertisedDeliveryCents !== null && (
                 <p className="font-semibold">{tPrintOrder(`delivery.${deliveryPriority}`)}</p>
               )}
+              <ChristmasDeliveryNotice address={address} />
               <address className="mt-3 not-italic">
                 <p className="font-semibold">{tPrintOrder('payment.shipTo')}</p>
                 <p>{name}</p>

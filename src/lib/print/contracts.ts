@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CHRISTMAS_DELIVERY_BY } from '@/lib/christmas-gifts';
 import { LULU_SKUS } from '@/lib/lulu/products';
 import {
   luluAddressIssue,
@@ -12,6 +13,11 @@ export const bindingSchema = z.enum(['paperback', 'hardcover']);
 export const urgentPrinterReason = z.string().trim().min(10).max(500);
 export const deliveryPrioritySchema = z.enum(['normal', 'faster']);
 export type PrintDeliveryPriority = z.infer<typeof deliveryPrioritySchema>;
+
+export function readChristmasDeliveryBy(options: unknown) {
+  return z.object({ christmasDeliveryBy: z.literal(CHRISTMAS_DELIVERY_BY) }).safeParse(options).data
+    ?.christmasDeliveryBy;
+}
 
 export function readDirectPrintOrderId(options: unknown) {
   return z.object({ directOrderId: z.uuid() }).safeParse(options).data?.directOrderId;

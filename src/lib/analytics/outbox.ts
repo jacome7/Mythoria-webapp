@@ -686,6 +686,13 @@ export async function deliverAnalytics(): Promise<{
         .where(claimWhere);
       logAnalyticsOutcome(effectiveEntry, 'transport_delivered', {
         attempts: effectiveEntry.attempts + 1,
+        // A delayed capture or refund still belongs to the original sale.
+        // Do not infer online session attribution from a successful HTTP response.
+        ...(event.sessionId && {
+          withinSessionAttributionWindow:
+            event.occurredAt.getTime() >= event.sessionId * 1000 &&
+            Date.now() - event.sessionId * 1000 < 24 * 60 * 60 * 1000,
+        }),
       });
       delivered += 1;
     } else {
