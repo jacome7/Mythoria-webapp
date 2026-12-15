@@ -7,6 +7,7 @@ export * from './enums';
 
 // Domain tables and types
 export * from './authors';
+export * from './trustpilot';
 export * from './stories';
 export * from './blog';
 export * from './characters';

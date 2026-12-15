@@ -97,6 +97,8 @@ steps:
       - '--update-env-vars'
       - 'APP_GIT_SHA=${_GIT_SHA}'
       # Runtime-owned gates. Never reset a pause or move a delivery cutoff on deploy.
+      # env-parity-preserved: TRUSTPILOT_INVITATIONS_START_AT
+      # env-parity-preserved: TRUSTPILOT_HOMEPAGE_ENABLED,TRUSTPILOT_COLLECTOR_ENABLED,TRUSTPILOT_ESTABLISHED_PROFILE,TRUSTPILOT_INVITATIONS_ENABLED
       # env-parity-preserved: ANONYMOUS_ANALYTICS_ENABLED,ANALYTICS_PRIVACY_PAUSE,ANALYTICS_DELIVERY_TARGET,ANALYTICS_PRODUCTION_START_AT
       # env-parity-preserved: OPENAI_ADS_CAPI_DELIVERY_ENABLED,OPENAI_ADS_CAPI_START_AT
       - '--quiet'

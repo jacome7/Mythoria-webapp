@@ -104,14 +104,18 @@ export function trackEvent(
       return false;
     }
     const eventParams = {
-      ...(primaryIntent && parameters?.primary_intent === undefined
+      ...(!eventName.startsWith('trustpilot_') &&
+      primaryIntent &&
+      parameters?.primary_intent === undefined
         ? { primary_intent: primaryIntent }
         : {}),
       ...safeParameters,
       ...(eventName === 'page_view'
         ? takeAcquisition(getStoredConsent()?.timestamp, window.location.pathname)
         : {}),
-      page_location: currentBrowserPageContext().pageLocation || window.location.origin,
+      page_location: eventName.startsWith('trustpilot_')
+        ? window.location.origin
+        : currentBrowserPageContext().pageLocation || window.location.origin,
       page_referrer: '',
       page_title: 'Mythoria',
       send_to: measurementId,

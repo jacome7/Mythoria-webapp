@@ -1,16 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import Footer from './Footer';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn() }));
 jest.mock('next-intl', () => ({
-  useLocale: () => 'pt-PT',
+  useLocale: jest.fn(),
   useTranslations: () => (key: string) => key,
 }));
 
 const mockUsePathname = jest.mocked(usePathname);
+const mockUseLocale = jest.mocked(useLocale);
 
 describe('Footer', () => {
+  beforeEach(() => {
+    mockUseLocale.mockReturnValue('pt-PT');
+  });
+
   it.each([
     '/pt-PT/stories/read/story-id',
     '/pt-PT/stories/read/story-id/chapter/1',
@@ -46,5 +52,22 @@ describe('Footer', () => {
 
     expect(screen.getByRole('link', { name: 'Mythoria on Instagram' })).toBeVisible();
     expect(screen.queryByRole('link', { name: /YouTube/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['pt-PT', 'pt'],
+    ['en-US', 'www'],
+    ['es-ES', 'es'],
+    ['de-DE', 'de'],
+    ['fr-FR', 'fr'],
+  ])('links to the Trustpilot profile from the %s footer', (locale, host) => {
+    mockUseLocale.mockReturnValue(locale);
+    mockUsePathname.mockReturnValue(`/${locale}`);
+    render(<Footer />);
+
+    const profile = screen.getByRole('link', { name: 'footerLink (opensNewTab)' });
+    expect(profile).toHaveAttribute('href', `https://${host}.trustpilot.com/review/mythoria.pt`);
+    expect(profile).toHaveAttribute('target', '_blank');
+    expect(profile).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });

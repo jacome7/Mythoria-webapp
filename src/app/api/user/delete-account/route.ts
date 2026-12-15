@@ -11,6 +11,7 @@ import {
 import { db } from '@/db';
 import {
   authors,
+  trustpilotReviewPermissions,
   directOrders,
   printRequests,
   printFulfillments,
@@ -106,6 +107,9 @@ export async function DELETE(request: Request) {
         .set({ pdfUrl: '', shippingId: null })
         .where(eq(printRequests.authorId, author.authorId));
       // Delete addresses
+      await tx
+        .delete(trustpilotReviewPermissions)
+        .where(eq(trustpilotReviewPermissions.authorId, author.authorId));
       await tx.delete(addresses).where(eq(addresses.authorId, author.authorId));
 
       // Delete stories (this will cascade to many related tables)

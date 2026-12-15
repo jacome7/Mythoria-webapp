@@ -8,6 +8,10 @@ import { safeAcquisition } from './acquisition';
 import { DIRECT_ECOMMERCE_ITEMS, isDirectEcommerceItemId } from './ecommerce';
 
 export const GA4_EVENT_NAMES = [
+  'trustpilot_section_view',
+  'trustpilot_profile_click',
+  'trustpilot_collector_loaded',
+  'trustpilot_collector_error',
   'page_view',
   'sign_up_started',
   'sign_up',
@@ -189,7 +193,12 @@ const printFormat = oneOf('softcover', 'hardcover', 'square');
 const shippingTier = oneOf('mail', 'ground');
 const schemaVersion: Validator = (value) => value === 2 || value === '2';
 const reward = { reward_type: oneOf('audiobook', 'self_print', 'audiobook_generation') };
+const trustpilot = { placement: oneOf('community', 'footer', 'pricing', 'hero'), locale };
 const events: Record<GA4EventName, Record<string, Validator>> = {
+  trustpilot_section_view: trustpilot,
+  trustpilot_profile_click: trustpilot,
+  trustpilot_collector_loaded: trustpilot,
+  trustpilot_collector_error: trustpilot,
   page_view: {},
   sign_up_started: { method },
   sign_up: { method, landing_path: publicPathname, landing_slug: landingSlug, ...assist },
@@ -376,6 +385,10 @@ export function sanitizeAnalyticsEventParams(
   params: Record<string, unknown>,
 ): Record<string, unknown> | null {
   if (!isGA4EventName(eventName)) return null;
+  if (eventName.startsWith('trustpilot_')) {
+    const dimensions = pickValidated(params, trustpilot);
+    return dimensions.placement && dimensions.locale ? dimensions : null;
+  }
   const safe = pickValidated(params, { ...common, ...events[eventName] });
   if (ITEM_EVENTS.has(eventName) && Array.isArray(params.items)) {
     safe.items = params.items.slice(0, 50).flatMap((item: unknown) => {

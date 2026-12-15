@@ -48,12 +48,6 @@
   text-shadow: 0 3px 0 rgba(53, 32, 16, 0.25);
 }
 
-.errorValue {
-  color: #ffe4e4;
-  font-size: 1rem;
-  font-weight: 700;
-}
-
 .countDescription {
   margin-top: 0.3rem;
   color: rgba(255, 247, 230, 0.92);

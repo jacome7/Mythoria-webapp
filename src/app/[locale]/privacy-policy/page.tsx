@@ -163,6 +163,11 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
                       <td>{tPrivacyPolicy('section4.table.rows.legal.data')}</td>
                       <td>{tPrivacyPolicy('section4.table.rows.legal.legalBasis')}</td>
                     </tr>
+                    <tr>
+                      <td>{tPrivacyPolicy('section4.table.rows.trustpilot.purpose')}</td>
+                      <td>{tPrivacyPolicy('section4.table.rows.trustpilot.data')}</td>
+                      <td>{tPrivacyPolicy('section4.table.rows.trustpilot.legalBasis')}</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
@@ -196,6 +201,20 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
                     {tPrivacyPolicy('section5.lulu.title')}
                   </h3>
                   <p>{tPrivacyPolicy('section5.lulu.description')}</p>
+                </div>
+                <div>
+                  <h3 className="text-lg font-medium mb-2">
+                    {tPrivacyPolicy('section5.trustpilot.title')}
+                  </h3>
+                  <p>{tPrivacyPolicy('section5.trustpilot.description')}</p>
+                  <p>{tPrivacyPolicy('section5.trustpilot.publication')}</p>
+                  <a
+                    href="https://corporate.trustpilot.com/legal/for-reviewers/privacy-policy-end-user"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {tPrivacyPolicy('section5.trustpilot.privacyLink')}
+                  </a>
                 </div>
                 <p className="text-sm text-gray-600">{tPrivacyPolicy('section5.note')}</p>
               </div>
@@ -274,6 +293,10 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
               </div>
               <p className="mt-4 text-sm text-gray-600">{tPrivacyPolicy('section7.note')}</p>
               <p className="mt-4 text-sm text-gray-600">{tPrivacyPolicy('section7.referrals')}</p>
+              <h3 className="text-lg font-medium mt-4">
+                {tPrivacyPolicy('section7.trustpilot.title')}
+              </h3>
+              <p>{tPrivacyPolicy('section7.trustpilot.description')}</p>
             </section>
             <section className="mb-8">
               <h2 className="text-2xl font-semibold mb-4 text-primary">
@@ -308,6 +331,10 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
                       <td>{tPrivacyPolicy('section8.table.rows.financial.dataSet')}</td>
                       <td>{tPrivacyPolicy('section8.table.rows.financial.retention')}</td>
                     </tr>
+                    <tr>
+                      <td>{tPrivacyPolicy('section8.table.rows.trustpilot.dataSet')}</td>
+                      <td>{tPrivacyPolicy('section8.table.rows.trustpilot.retention')}</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
@@ -341,6 +368,7 @@ export default async function PrivacyPolicyPage({ params }: PrivacyPolicyPagePro
                 {tPrivacyPolicy('section11.title')}
               </h2>
               <div className="space-y-4">
+                <p>{tPrivacyPolicy('section11.trustpilot')}</p>
                 <p>{tPrivacyPolicy('section11.content1')}</p>
                 <ul className="list-disc pl-6 space-y-2">
                   <li>{tPrivacyPolicy('section11.list.item1')}</li>

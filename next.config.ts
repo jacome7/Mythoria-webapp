@@ -20,7 +20,7 @@ const withPWA = withPWAInit({
         // Account data and access-controlled stories must be checked on every request.
         urlPattern: ({ sameOrigin, url }) =>
           sameOrigin &&
-          (/^\/api\/(profile|auth\/me)\/?$/.test(url.pathname) ||
+          (/^\/api\/(profile(?:\/trustpilot)?|auth\/me)\/?$/.test(url.pathname) ||
             /^\/api\/stories\/[^/]+\/(premium\/|(chapters|edit|share)\/?$)/.test(url.pathname) ||
             (url.searchParams.has('runId') &&
               /^\/api\/(stories|p)\/[^/]+\/audio\/[^/]+$/.test(url.pathname)) ||
@@ -30,6 +30,14 @@ const withPWA = withPWAInit({
             /^\/api\/p\/[^/]+$/.test(url.pathname)),
         handler: 'NetworkOnly',
         options: { fetchOptions: { cache: 'no-store' } },
+      },
+      {
+        // The public book total has a short server cache and is hidden when offline.
+        urlPattern: ({ sameOrigin, url }) =>
+          sameOrigin &&
+          /^\/api\/stories\/?$/.test(url.pathname) &&
+          url.searchParams.get('action') === 'count',
+        handler: 'NetworkOnly',
       },
       {
         urlPattern: ({ url }) =>

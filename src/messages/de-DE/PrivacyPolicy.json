@@ -98,6 +98,11 @@
             "purpose": "Gesetzliche Pflichten & Rechnungslegung",
             "data": "Kontodaten, Zahlungen (falls vorhanden)",
             "legalBasis": "Rechtliche Verpflichtung (Steuerrecht)"
+          },
+          "trustpilot": {
+            "purpose": "Freiwillige Trustpilot-Bewertungseinladung",
+            "data": "E-Mail-Adresse, Sprache, zufällige Referenz und Einwilligungsnachweis",
+            "legalBasis": "Einwilligung, im Profil widerrufbar"
           }
         }
       },
@@ -121,7 +126,13 @@
         "title": "Druck und Versand über Lulu",
         "description": "Um die Versandoptionen zu prüfen, übermitteln wir Lulu bereits vor Ihrer Bestellbestätigung die Lieferadresse, die Telefonnummer, das Buchformat, die Seitenzahl und die Anzahl der Exemplare. Wenn Lulu Ihr Buch druckt, geben wir auch die Druckdateien und die für die Zustellung erforderlichen Empfängerdaten weiter."
       },
-      "note": "Keine weiteren Dritten erhalten identifizierbare Daten, es sei denn, Sie aktivieren ausdrücklich optionale Dienste (z. B. Zahlung, Newsletter); in diesem Fall werden die jeweiligen Auftragsverarbeiter vor Inbetriebnahme hier aufgeführt."
+      "note": "Keine weiteren Dritten erhalten identifizierbare Daten, es sei denn, Sie aktivieren ausdrücklich optionale Dienste (z. B. Zahlung, Newsletter); in diesem Fall werden die jeweiligen Auftragsverarbeiter vor Inbetriebnahme hier aufgeführt.",
+      "trustpilot": {
+        "title": "Trustpilot-Bewertungseinladungen",
+        "description": "Mit Ihrer Einwilligung übermitteln wir Ihre E-Mail-Adresse, Sprache und eine zufällige Referenz an Trustpilot, damit Trustpilot eine freiwillige Einladung senden kann. Geschichteninhalte werden nicht übermittelt. Trustpilot betreibt seinen Bewertungsdienst eigenständig; beachten Sie dessen Datenschutzerklärung. Bei Änderung Ihrer E-Mail-Adresse bitten wir erneut um Einwilligung. Ein Widerruf im Profil verhindert zukünftige Übermittlungen; kontaktieren Sie uns, falls die Einladung bereits übermittelt wurde.",
+        "publication": "Mythoria ist für die Einladungsdaten verantwortlich. Trustpilot verarbeitet sie in unserem Auftrag. Um deine Rechte bezüglich einer Einladung auszuüben, wende dich an Mythoria. Nur wenn du eine Bewertung veröffentlichst, sind dein Anzeigename und deine Bewertung nach den Regeln von Trustpilot öffentlich sichtbar.",
+        "privacyLink": "Trustpilot-Datenschutzerklärung lesen"
+      }
     },
     "section6": {
       "title": "6. Datenschutz für Kinder",
@@ -195,7 +206,11 @@
       },
       "note": "Wir zählen Seitenanfragen anonym. Um die Nutzung auszuwerten und Verkäufe abzugleichen, verwenden wir intern Konto-, Erstellungs- und Zahlungsdaten auf Grundlage unseres berechtigten Interesses am Betrieb und an der Verbesserung von Mythoria. Berichte enthalten Summen. Nur befugte Mitarbeitende haben Zugriff auf die Daten. Es gelten die unten genannten Speicherfristen. Google Analytics erfordert deine Einwilligung. Für die Werbemessung musst du sowohl der Analyse als auch der Werbung zustimmen. Du kannst deine Auswahl in der Fußzeile ändern.",
       "changePreferences": "Du kannst deine Cookie-Präferenzen jederzeit über unsere Seite mit den Allgemeinen Geschäftsbedingungen ändern.",
-      "referrals": "Die Zuordnung von Empfehlungen ist freiwillig und hat eine eigene Cookie-Einstellung, getrennt von Analyse und Werbung. Die Cookies mythoria_referral_visitor und mythoria_referral_attribution enthalten nicht sprechende Kennungen und laufen nach 90 Tagen ab. Mit deiner Einwilligung kann der letzte gültige Empfehlungslink deinem Konto zugeordnet werden. Du kannst diese Zuordnung im Profil ausdrücklich für zukünftige Aktivitäten ändern. Das Löschen dieser Cookies beendet die anonyme Zuordnung, ohne frühere Bestellungen oder die gespeicherte Kontozuordnung zu ändern. Partner sehen zusammengefasste Aktivitäten und anonyme Kundenreferenzen, jedoch weder deinen Namen, deine E-Mail-Adresse noch Titel oder Inhalte deiner Geschichten. Zahlungs- und Provisionsdaten bleiben nach der Kontolöschung gemäß unserer Aufbewahrungsrichtlinie im Finanzarchiv."
+      "referrals": "Die Zuordnung von Empfehlungen ist freiwillig und hat eine eigene Cookie-Einstellung, getrennt von Analyse und Werbung. Die Cookies mythoria_referral_visitor und mythoria_referral_attribution enthalten nicht sprechende Kennungen und laufen nach 90 Tagen ab. Mit deiner Einwilligung kann der letzte gültige Empfehlungslink deinem Konto zugeordnet werden. Du kannst diese Zuordnung im Profil ausdrücklich für zukünftige Aktivitäten ändern. Das Löschen dieser Cookies beendet die anonyme Zuordnung, ohne frühere Bestellungen oder die gespeicherte Kontozuordnung zu ändern. Partner sehen zusammengefasste Aktivitäten und anonyme Kundenreferenzen, jedoch weder deinen Namen, deine E-Mail-Adresse noch Titel oder Inhalte deiner Geschichten. Zahlungs- und Provisionsdaten bleiben nach der Kontolöschung gemäß unserer Aufbewahrungsrichtlinie im Finanzarchiv.",
+      "trustpilot": {
+        "title": "Trustpilot-Bewertungsformular",
+        "description": "Das freiwillige Formular wird nur auf Ihre Auswahl geladen und verbindet Ihren Browser mit Trustpilot, das Cookies oder ähnliche Technologien verwenden kann. Beim Ausblenden wird es nicht mehr angezeigt; bereits gespeicherte Cookies können Sie in Ihren Browsereinstellungen löschen. Ihre Auswahl wird zwischen Besuchen nicht gespeichert."
+      }
     },
     "section8": {
       "title": "8. Wie lange wir Ihre Daten speichern",
@@ -222,6 +237,10 @@
           "financial": {
             "dataSet": "Finanz-/Rechnungsunterlagen",
             "retention": "10 Jahre (Decreto-Lei 28/2019)"
+          },
+          "trustpilot": {
+            "dataSet": "Trustpilot-Einwilligung und Zustellnachweis",
+            "retention": "Wir speichern Einwilligungsnachweis, Zeitpunkt, Richtlinienversion, E-Mail-Zuordnung und gegebenenfalls den Widerruf bis zur Kontoschließung. Minimale Nachweise zur Vermeidung doppelter Einladungen und zur Zustellung werden gemäß der betrieblichen Aufbewahrungsrichtlinie des Benachrichtigungsdienstes gespeichert. Trustpilot bewahrt seine Daten nach eigener Richtlinie auf."
           }
         }
       }
@@ -237,6 +256,7 @@
       "deleteAccountButton": "Konto löschen"
     },
     "section11": {
+      "trustpilot": "Trustpilot kann Daten außerhalb des Europäischen Wirtschaftsraums verarbeiten. In der Datenschutzerklärung von Trustpilot erfährst du, welche Garantien gelten und wie du deine Rechte bezüglich einer veröffentlichten Bewertung ausüben kannst.",
       "title": "11. Internationale Datenübermittlungen",
       "content1": "Werden Daten außerhalb des EWR übermittelt (z. B. an in den USA gehostete OpenAI-Disaster-Recovery-Server), stützen wir die Übermittlungen auf:",
       "list": {
@@ -255,6 +275,6 @@
     "links": {
       "deleteAccount": "Konto löschen"
     },
-    "lastUpdated": "Zuletzt aktualisiert: 16. November 2026"
+    "lastUpdated": "Zuletzt aktualisiert: 15. Dezember 2026"
   }
 }

@@ -7,17 +7,42 @@ import { resolveAdContextSafely } from '@/lib/openai-ads/context';
 import { conversions } from '@/lib/openai-ads/events';
 import { enqueueAdConversion } from '@/lib/openai-ads/outbox';
 
+const publicCountTtlMs = 60_000;
+const publicCountHeaders = { 'Cache-Control': 'no-store' };
+let cachedPublicCount: { count: number; expiresAt: number } | undefined;
+let publicCountRequest: Promise<number> | undefined;
+
+async function getPublicCount() {
+  if (cachedPublicCount && Date.now() < cachedPublicCount.expiresAt) {
+    return cachedPublicCount.count;
+  }
+
+  publicCountRequest ??= storyService
+    .getTotalStoriesCount()
+    .then((count) => {
+      cachedPublicCount = { count, expiresAt: Date.now() + publicCountTtlMs };
+      return count;
+    })
+    .finally(() => {
+      publicCountRequest = undefined;
+    });
+  return publicCountRequest;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get('action');
 
   if (action === 'count') {
     try {
-      const totalStories = await storyService.getTotalStoriesCount();
-      return NextResponse.json({ count: totalStories });
+      const count = await getPublicCount();
+      return NextResponse.json({ count }, { headers: publicCountHeaders });
     } catch (error) {
       console.error('Error fetching total stories count:', error);
-      return NextResponse.json({ error: 'Failed to fetch total stories count' }, { status: 500 });
+      return NextResponse.json(
+        { error: 'Failed to fetch total stories count' },
+        { status: 500, headers: publicCountHeaders },
+      );
     }
   }
 

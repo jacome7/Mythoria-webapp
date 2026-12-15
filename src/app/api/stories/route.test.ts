@@ -1,13 +1,16 @@
 jest.mock('next/server', () => ({
   NextResponse: {
-    json: (data: unknown, init?: { status?: number }) => ({
+    json: (data: unknown, init?: ResponseInit) => ({
       status: init?.status ?? 200,
+      headers: new Headers(init?.headers),
       json: async () => data,
     }),
   },
 }));
 
 const createStoryMock = jest.fn();
+const getTotalStoriesCountMock = jest.fn();
+const getPublishedStoriesMock = jest.fn();
 const getCurrentAuthorMock = jest.fn().mockResolvedValue({ authorId: 'author-1' });
 jest.mock('@/lib/auth', () => ({
   getCurrentAuthor: (...args: unknown[]) => getCurrentAuthorMock(...args),
@@ -19,6 +22,8 @@ jest.mock('@/lib/referrals/http', () => ({
 jest.mock('@/db/services', () => ({
   storyService: {
     createStory: (...args: unknown[]) => createStoryMock(...args),
+    getTotalStoriesCount: () => getTotalStoriesCountMock(),
+    getPublishedStories: () => getPublishedStoriesMock(),
   },
 }));
 
@@ -38,7 +43,60 @@ jest.mock('@/lib/openai-ads/context', () => ({
 }));
 
 import type { NextRequest } from 'next/server';
-import { POST } from './route';
+import { GET, POST } from './route';
+
+describe('GET /api/stories', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('coalesces public count reads and refreshes the count after one minute', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    getTotalStoriesCountMock.mockResolvedValueOnce(37).mockResolvedValueOnce(0);
+    const request = { url: 'https://mythoria.pt/api/stories?action=count' } as NextRequest;
+
+    const responses = await Promise.all([GET(request), GET(request)]);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      await expect(response.json()).resolves.toEqual({ count: 37 });
+    }
+    expect(getTotalStoriesCountMock).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(60_999);
+    await expect((await GET(request)).json()).resolves.toEqual({ count: 37 });
+    now.mockReturnValue(61_000);
+    await expect((await GET(request)).json()).resolves.toEqual({ count: 0 });
+    expect(getTotalStoriesCountMock).toHaveBeenCalledTimes(2);
+
+    now.mockReturnValue(121_000);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    getTotalStoriesCountMock.mockRejectedValueOnce(new Error('database unavailable'));
+    const unavailable = await GET(request);
+    expect(unavailable.status).toBe(500);
+    expect(unavailable.headers.get('Cache-Control')).toBe('no-store');
+    await expect(unavailable.json()).resolves.toEqual({
+      error: 'Failed to fetch total stories count',
+    });
+
+    getTotalStoriesCountMock.mockResolvedValueOnce(38);
+    await expect((await GET(request)).json()).resolves.toEqual({ count: 38 });
+    expect(getTotalStoriesCountMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves the published list action independent of the public counter', async () => {
+    getPublishedStoriesMock.mockResolvedValue([{ storyId: 'published-story' }]);
+    const response = await GET({ url: 'https://mythoria.pt/api/stories' } as NextRequest);
+
+    await expect(response.json()).resolves.toEqual({ stories: [{ storyId: 'published-story' }] });
+    expect(response.headers.has('Cache-Control')).toBe(false);
+    expect(getTotalStoriesCountMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('POST /api/stories', () => {
   beforeEach(() => {

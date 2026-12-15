@@ -2,6 +2,8 @@ import { ArrowRight, BookOpen, Headphones, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { DIRECT_PRICES, DIRECT_PRINT_PRICES } from '@/lib/direct-payments/catalog';
+import { useTrustpilot } from './trustpilot/TrustpilotConfig';
+import TrustpilotProfileLink from './trustpilot/TrustpilotProfileLink';
 
 const formats = [
   { key: 'print', icon: BookOpen, cents: DIRECT_PRINT_PRICES.softcover.firstCopy },
@@ -11,6 +13,8 @@ const formats = [
 
 export default function HomepageBookPrices() {
   const t = useTranslations('HomePage.bookPrices');
+  const tTrustpilot = useTranslations('Trustpilot');
+  const { homepage, established } = useTrustpilot();
   const locale = useLocale();
   const euros = new Intl.NumberFormat(locale, {
     style: 'currency',
@@ -44,6 +48,17 @@ export default function HomepageBookPrices() {
           );
         })}
       </ul>
+      {homepage && established && (
+        <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-balance">
+          {tTrustpilot('pricingIntro')}{' '}
+          <TrustpilotProfileLink
+            placement="pricing"
+            className="font-semibold text-primary underline underline-offset-3 hover:decoration-2"
+          >
+            {tTrustpilot('readLink')}
+          </TrustpilotProfileLink>
+        </p>
+      )}
       <Link href={`/${locale}/pricing`} className="btn btn-outline btn-primary mt-5">
         {t('allPrices')}
         <ArrowRight size={18} aria-hidden="true" />

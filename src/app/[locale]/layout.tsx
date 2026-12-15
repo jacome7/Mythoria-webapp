@@ -1,4 +1,7 @@
 // Wrapped provider with instrumentation for missing translation detection
+import { TrustpilotProvider } from '@/components/trustpilot/TrustpilotConfig';
+import { getTrustpilotConfig } from '@/lib/trustpilot/config';
+import { TRUSTPILOT_PROFILE_URL } from '@/lib/trustpilot/urls';
 import ClientProvider from '@/i18n/ClientProvider';
 import { notFound } from 'next/navigation';
 import { routing } from '../../i18n/routing';
@@ -255,26 +258,29 @@ export default async function LocaleLayout({
     sameAs: [
       'https://www.instagram.com/mythoria_oficial/',
       'https://www.linkedin.com/company/mythoria',
+      TRUSTPILOT_PROFILE_URL,
     ],
     inLanguage: metadata.structuredData?.inLanguage || locale,
   };
 
   return (
     <ClientProvider locale={locale} messages={messages} timeZone={'Europe/Lisbon'}>
-      <LanguageAttribute locale={locale} />
-      <StructuredData data={structuredData} />
-      <LocaleSync />
-      <div className="flex flex-col min-h-screen">
-        <PrintOrderNavigationProvider>
-          <StickyHeader />
-          <main className={mainClassName}>
-            <ReferralCustomer captureOnly />
-            {children}
-          </main>
-        </PrintOrderNavigationProvider>
-        <Footer />
-      </div>
-      <CookieConsentBanner />
+      <TrustpilotProvider config={getTrustpilotConfig()}>
+        <LanguageAttribute locale={locale} />
+        <StructuredData data={structuredData} />
+        <LocaleSync />
+        <div className="flex flex-col min-h-screen">
+          <PrintOrderNavigationProvider>
+            <StickyHeader />
+            <main className={mainClassName}>
+              <ReferralCustomer captureOnly />
+              {children}
+            </main>
+          </PrintOrderNavigationProvider>
+          <Footer />
+        </div>
+        <CookieConsentBanner />
+      </TrustpilotProvider>
     </ClientProvider>
   );
 }

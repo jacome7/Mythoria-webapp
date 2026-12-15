@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import MobileIdeaEntry from '@/components/product-experiments/MobileIdeaEntry';
 import RegistrationLink from '@/components/RegistrationLink';
+import { useTrustpilot } from '@/components/trustpilot/TrustpilotConfig';
+import TrustpilotProfileLink from '@/components/trustpilot/TrustpilotProfileLink';
 import { useScroll, useTransform } from 'motion/react';
 import { useAuth } from '@clerk/nextjs';
 import { useLocale, useTranslations } from 'next-intl';
@@ -148,6 +150,8 @@ function buildDecorLayer(style: HeroStyleId, slot: DecorSlot, tuning?: DecorTuni
  */
 export default function PaperCutHero() {
   const t = useTranslations('HomePage');
+  const tTrustpilot = useTranslations('Trustpilot');
+  const { homepage, established } = useTrustpilot();
   const locale = useLocale();
   const { isSignedIn } = useAuth();
   const intentContext = useIntentContext();
@@ -250,6 +254,16 @@ export default function PaperCutHero() {
           <p className="mx-auto mt-2 max-w-sm text-sm leading-snug text-balance text-base-content">
             {t('heroFreeEbook')}
           </p>
+          {homepage && established && (
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-snug text-balance">
+              <TrustpilotProfileLink
+                placement="hero"
+                className="font-medium text-[color:var(--pc-navy)] underline underline-offset-3 hover:decoration-2"
+              >
+                {tTrustpilot('heroLink')}
+              </TrustpilotProfileLink>
+            </p>
+          )}
           <MobileIdeaEntry href={ctaHref} />
         </div>
       </div>

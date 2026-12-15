@@ -4,6 +4,7 @@ import {
   trackEvent,
   trackStoryCreation,
 } from './analytics';
+import { trackTrustpilot } from './trustpilot/analytics';
 import type { GA4CheckoutPayload } from './analytics/ecommerce';
 import { startEngagementInterval } from './analytics/engagement';
 
@@ -59,6 +60,31 @@ describe('canonical analytics event propagation', () => {
     delete process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_ORIGIN;
     delete process.env.NEXT_PUBLIC_ANALYTICS_AUDIT_MEASUREMENT_ID;
     document.getElementById('mythoria-audit-google-tag')?.remove();
+  });
+
+  it('measures Trustpilot only with analytics consent and strips page and intent context', () => {
+    const gtag = jest.fn();
+    window.gtag = gtag;
+    document.cookie = 'mythoria_consent=; Max-Age=0; path=/';
+    expect(trackTrustpilot('trustpilot_section_view', 'community', 'pt-PT')).toBe(false);
+    expect(gtag).not.toHaveBeenCalled();
+    grantAnalyticsConsent();
+    window.history.replaceState(null, '', '/pt-PT?intent=christmas');
+    expect(trackTrustpilot('trustpilot_profile_click', 'footer', 'pt-PT')).toBe(true);
+    expect(gtag).toHaveBeenCalledWith(
+      'event',
+      'trustpilot_profile_click',
+      expect.objectContaining({
+        placement: 'footer',
+        locale: 'pt-PT',
+        page_location: window.location.origin,
+        page_referrer: '',
+      }),
+    );
+    expect(gtag.mock.calls[0][2]).not.toHaveProperty('primary_intent');
+    window.history.replaceState(null, '', '/pt-PT/s/private-sentinel/edit');
+    expect(trackTrustpilot('trustpilot_profile_click', 'footer', 'pt-PT')).toBe(false);
+    expect(gtag).toHaveBeenCalledTimes(1);
   });
 
   it('does not queue diagnostic events before consent or on private navigation', () => {

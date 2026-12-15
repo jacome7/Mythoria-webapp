@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
 import type { Story } from '@/types/story';
+import { TrustpilotInvitationPreference } from './trustpilot/TrustpilotInvitationPreference';
 import StoryGiftOffer from './StoryGiftOffer';
 import ThemedArtwork from './ThemedArtwork';
 import styles from './StoryGenerationProgress.module.css';
@@ -155,6 +156,7 @@ export default function StoryGenerationProgress({
               {t('completion.buttons.myStories')}
             </button>
           </div>
+          <TrustpilotInvitationPreference key={storyId} storyId={storyId} />
           {story.bookType === 'standard' && typeof story.chapterCount === 'number' && (
             <StoryGiftOffer
               chapterCount={story.chapterCount}
@@ -218,6 +220,9 @@ export default function StoryGenerationProgress({
         <p className={styles.leaveMessage}>
           {premiumBook ? tBook('generationProgress') : t('progress.leaveMessage')}
         </p>
+      )}
+      {story?.storyGenerationStatus === 'failed' && (
+        <TrustpilotInvitationPreference key={storyId} storyId={storyId} />
       )}
       {isStopped && paymentHistoryUrl && (
         <Link href={paymentHistoryUrl} className={styles.myStories}>

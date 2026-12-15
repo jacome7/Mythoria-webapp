@@ -98,6 +98,11 @@
             "purpose": "Cumplimiento legal y facturación",
             "data": "Datos de cuenta, pagos (si los hay)",
             "legalBasis": "Obligación legal (ley fiscal)"
+          },
+          "trustpilot": {
+            "purpose": "Invitación opcional de Trustpilot",
+            "data": "Correo electrónico, idioma, referencia aleatoria y registro de autorización",
+            "legalBasis": "Consentimiento, que puedes retirar en tu perfil"
           }
         }
       },
@@ -121,7 +126,13 @@
         "title": "Impresión y entrega con Lulu",
         "description": "Para consultar las opciones de entrega antes de que confirmes el pedido, enviamos a Lulu la dirección de entrega, el teléfono, el formato del libro y el número de páginas y de ejemplares. Si Lulu imprime tu libro, también compartimos los archivos de impresión y los datos del destinatario necesarios para la entrega."
       },
-      "note": "Ningún otro tercero recibe datos identificables salvo que actives servicios opcionales (p. ej., pago, boletín), en cuyo caso los encargados se listarán aquí antes de la activación."
+      "note": "Ningún otro tercero recibe datos identificables salvo que actives servicios opcionales (p. ej., pago, boletín), en cuyo caso los encargados se listarán aquí antes de la activación.",
+      "trustpilot": {
+        "title": "Invitaciones de Trustpilot",
+        "description": "Con tu autorización compartimos tu correo, idioma y una referencia aleatoria con Trustpilot para que envíe una invitación opcional. No compartimos contenido de historias. Trustpilot gestiona su servicio de opiniones de forma independiente; consulta su política de privacidad. Si cambia tu correo, volveremos a pedirte autorización. Retirarla en tu perfil impide futuras transferencias; si la invitación ya se ha transferido, contacta con nosotros.",
+        "publication": "Mythoria es responsable de los datos de la invitación. Trustpilot los trata por cuenta nuestra. Contacta con Mythoria para ejercer tus derechos sobre una invitación. Solo si decides publicar una opinión se harán públicos tu comentario y tu nombre visible, de acuerdo con las normas de Trustpilot.",
+        "privacyLink": "Consultar la política de privacidad de Trustpilot"
+      }
     },
     "section6": {
       "title": "6. Privacidad de los menores",
@@ -195,7 +206,11 @@
       },
       "note": "Contamos las solicitudes de páginas de forma anónima. Para evaluar el uso del servicio y conciliar las ventas, usamos internamente registros de cuentas, creaciones y pagos por nuestro interés legítimo en gestionar y mejorar Mythoria. Los informes muestran totales. Solo el personal autorizado puede acceder a los registros, sujetos a los plazos de conservación siguientes. Google Analytics requiere tu permiso. La medición publicitaria requiere consentimiento para análisis y publicidad. Puedes cambiar tus preferencias en el pie de página.",
       "changePreferences": "Puedes cambiar tus preferencias de cookies en cualquier momento a través de nuestra página de Términos y Condiciones.",
-      "referrals": "La atribución de recomendaciones es opcional y tiene una preferencia de cookies propia, separada de la analítica y la publicidad. Las cookies mythoria_referral_visitor y mythoria_referral_attribution contienen identificadores opacos y caducan a los 90 días. Con tu consentimiento, el último enlace válido puede asociarse a tu cuenta. Puedes cambiar expresamente esa asociación para la actividad futura desde tu perfil. Borrar estas cookies detiene la atribución anónima, sin modificar pedidos anteriores ni la asociación guardada en tu cuenta. Los colaboradores ven actividad agregada y referencias anónimas de clientes; no ven tu nombre, correo, títulos ni contenido de las historias. Los registros de pagos y comisiones permanecen en el archivo financiero conforme a nuestra política de conservación tras eliminar la cuenta."
+      "referrals": "La atribución de recomendaciones es opcional y tiene una preferencia de cookies propia, separada de la analítica y la publicidad. Las cookies mythoria_referral_visitor y mythoria_referral_attribution contienen identificadores opacos y caducan a los 90 días. Con tu consentimiento, el último enlace válido puede asociarse a tu cuenta. Puedes cambiar expresamente esa asociación para la actividad futura desde tu perfil. Borrar estas cookies detiene la atribución anónima, sin modificar pedidos anteriores ni la asociación guardada en tu cuenta. Los colaboradores ven actividad agregada y referencias anónimas de clientes; no ven tu nombre, correo, títulos ni contenido de las historias. Los registros de pagos y comisiones permanecen en el archivo financiero conforme a nuestra política de conservación tras eliminar la cuenta.",
+      "trustpilot": {
+        "title": "Formulario de opiniones de Trustpilot",
+        "description": "El formulario opcional solo se carga si lo autorizas y conecta tu navegador con Trustpilot, que puede usar cookies o tecnologías similares. Al ocultarlo deja de mostrarse; usa la configuración del navegador para eliminar las cookies ya guardadas. La elección no se guarda entre visitas."
+      }
     },
     "section8": {
       "title": "8. Cuánto tiempo conservamos tus datos",
@@ -222,6 +237,10 @@
           "financial": {
             "dataSet": "Registros financieros/facturas",
             "retention": "10 años (Decreto-Ley 28/2019)"
+          },
+          "trustpilot": {
+            "dataSet": "Preferencia de invitación y prueba de entrega de Trustpilot",
+            "retention": "Conservamos el registro de autorización, fecha, versión de la política, vínculo con el correo y retirada, si la hay, hasta el cierre de la cuenta. Los datos mínimos para evitar duplicados y acreditar la entrega se conservan según la política operativa del servicio de notificaciones. Trustpilot conserva sus datos según su propia política."
           }
         }
       }
@@ -237,6 +256,7 @@
       "deleteAccountButton": "Eliminar cuenta"
     },
     "section11": {
+      "trustpilot": "Trustpilot puede tratar datos fuera del Espacio Económico Europeo. Su política de privacidad explica las garantías aplicables y cómo ejercer tus derechos sobre una opinión publicada.",
       "title": "11. Transferencias internacionales",
       "content1": "Cuando los datos salen del EEE (por ejemplo, a servidores de recuperación ante desastres de OpenAI en EE. UU.), las transferencias se amparan en:",
       "list": {
@@ -255,6 +275,6 @@
     "links": {
       "deleteAccount": "Eliminar cuenta"
     },
-    "lastUpdated": "Última actualización: 16 de noviembre de 2026"
+    "lastUpdated": "Última actualización: 15 de diciembre de 2026"
   }
 }

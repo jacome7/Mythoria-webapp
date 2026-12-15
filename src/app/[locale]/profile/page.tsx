@@ -1,5 +1,6 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
+import { TrustpilotInvitationPreference } from '@/components/trustpilot/TrustpilotInvitationPreference';
 import ReferralCustomer from '@/components/referrals/ReferralCustomer';
 import { GENDER_OPTIONS, LITERARY_AGE_OPTIONS } from '@/constants/profileOptions';
 import { Book, Cake, CreditCard, Flag, Globe, Mail, Phone, User, VenusAndMars } from 'lucide-react';
@@ -412,6 +413,7 @@ function AccountProfile() {
                     )}
                   </p>
                 </div>
+                <TrustpilotInvitationPreference />
               </div>
             </div>
           </div>

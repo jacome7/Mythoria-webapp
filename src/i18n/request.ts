@@ -131,6 +131,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
 
   const copy = (await import(`../messages/${locale}/EuroPayments.json`)).default;
   const messages = {
+    Trustpilot: (await import(`../messages/${locale}/Trustpilot.json`)).default,
     EuroPayments: copy,
     Referrals: (await import(`../messages/${locale}/Referrals.json`)).default,
     SurveyReward: (await import(`../messages/${locale}/SurveyReward.json`)).default,

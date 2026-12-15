@@ -470,6 +470,13 @@
       "when": 1797350205493,
       "tag": "0066_euro_final_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797375180419,
+      "tag": "0067_trustpilot_review_permissions",
+      "breakpoints": true
     }
   ]
 }

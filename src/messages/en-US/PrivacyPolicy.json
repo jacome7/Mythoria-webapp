@@ -98,6 +98,11 @@
             "purpose": "Legal compliance & invoicing",
             "data": "Account data, payments (if any)",
             "legalBasis": "Legal obligation (tax law)"
+          },
+          "trustpilot": {
+            "purpose": "Optional Trustpilot review invitation",
+            "data": "Email address, language, random invitation reference and permission record",
+            "legalBasis": "Consent, which you may withdraw in your profile"
           }
         }
       },
@@ -121,7 +126,13 @@
         "title": "Lulu printing and delivery",
         "description": "To check delivery options before you confirm an order, we send Lulu the delivery address, phone number, book format, page count and number of copies. If Lulu prints your book, we also share the print files and the recipient details needed for delivery."
       },
-      "note": "No other third-party receives identifiable data unless you explicitly integrate optional services (e.g. payment, mailing list), in which case those processors will be listed here before activation."
+      "note": "No other third-party receives identifiable data unless you explicitly integrate optional services (e.g. payment, mailing list), in which case those processors will be listed here before activation.",
+      "trustpilot": {
+        "title": "Trustpilot review invitations",
+        "description": "With your permission, we share your email address, language and a random reference with Trustpilot so it can send one optional review invitation. No story content is shared. Trustpilot handles its review service independently; see its privacy policy. If your email changes, we ask for permission again. Withdrawing in your profile stops future transfers; for an invitation already transferred, contact us.",
+        "publication": "Mythoria is responsible for invitation data. Trustpilot processes it on our behalf. Contact Mythoria to exercise your rights about an invitation. Only if you choose to publish a review will your review and display name appear publicly under Trustpilot’s own rules.",
+        "privacyLink": "Read Trustpilot’s privacy policy"
+      }
     },
     "section6": {
       "title": "6. Children's privacy",
@@ -195,7 +206,11 @@
       },
       "note": "We count page requests anonymously. To assess service use and reconcile sales, we use account, creation and payment records internally under our legitimate interest in running and improving Mythoria. Reports show totals. Only authorised staff can access the underlying records, subject to the retention periods below. Google Analytics requires your permission. Advertising measurement requires both analytics and advertising consent. You can change your choices in the footer.",
       "changePreferences": "You can change your cookie preferences at any time through our Terms & Conditions page.",
-      "referrals": "Referral attribution is optional and has its own cookie preference, separate from analytics and advertising. The mythoria_referral_visitor and mythoria_referral_attribution cookies contain opaque identifiers and expire after 90 days. With your consent, the latest valid referral link can be associated with your account. You may explicitly change that association for future activity in your profile. Clearing referral cookies stops anonymous attribution and does not rewrite past orders or your saved account association. Partners see aggregate activity and anonymous customer references; they cannot see your name, email, story titles, or story content. Payment and commission records remain in the financial archive under our retention policy after account deletion."
+      "referrals": "Referral attribution is optional and has its own cookie preference, separate from analytics and advertising. The mythoria_referral_visitor and mythoria_referral_attribution cookies contain opaque identifiers and expire after 90 days. With your consent, the latest valid referral link can be associated with your account. You may explicitly change that association for future activity in your profile. Clearing referral cookies stops anonymous attribution and does not rewrite past orders or your saved account association. Partners see aggregate activity and anonymous customer references; they cannot see your name, email, story titles, or story content. Payment and commission records remain in the financial archive under our retention policy after account deletion.",
+      "trustpilot": {
+        "title": "Trustpilot review collector",
+        "description": "The optional review collector loads only when you choose to load it and connects your browser to Trustpilot, which may use cookies or similar technologies. Hiding it stops displaying it; use browser settings to remove cookies already stored. Your choice is not saved between visits."
+      }
     },
     "section8": {
       "title": "8. How long we keep your data",
@@ -222,6 +237,10 @@
           "financial": {
             "dataSet": "Financial/Invoice records",
             "retention": "10 years (Decreto-Lei 28/2019)"
+          },
+          "trustpilot": {
+            "dataSet": "Trustpilot invitation preference and delivery evidence",
+            "retention": "We retain your permission record, its time, policy version, email binding and any withdrawal until account closure. Minimal duplicate-prevention and delivery evidence is retained under the notification service’s operational retention policy. Trustpilot retains its data under its own policy."
           }
         }
       }
@@ -237,6 +256,7 @@
       "deleteAccountButton": "Delete Account"
     },
     "section11": {
+      "trustpilot": "Trustpilot may process data outside the European Economic Area. Its privacy policy explains the safeguards it uses and how to exercise your rights regarding a published review.",
       "title": "11. International transfers",
       "content1": "Where data leave the EEA (e.g. to US-located OpenAI disaster-recovery servers), transfers are covered by:",
       "list": {
@@ -255,6 +275,6 @@
     "links": {
       "deleteAccount": "Delete Account / Eliminar Conta"
     },
-    "lastUpdated": "Last updated: 16 November 2026"
+    "lastUpdated": "Last updated: 15 December 2026"
   }
 }

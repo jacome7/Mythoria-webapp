@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import styles from './Footer.module.css';
 import { homepageAsset } from '@/constants/homepageAssets';
+import TrustpilotProfileLink from './trustpilot/TrustpilotProfileLink';
 
 const socialLinks = [
   {
@@ -36,6 +37,7 @@ const socialLinks = [
 const Footer = () => {
   const currentYear = new Date().getFullYear();
   const tCommonFooter = useTranslations('Footer');
+  const tTrustpilot = useTranslations('Trustpilot');
   const locale = useLocale();
   const pathname = usePathname() ?? '';
 
@@ -106,6 +108,12 @@ const Footer = () => {
           <Link href={`/${locale}/blog`} className={styles.primaryLink}>
             {tCommonFooter('blog')}
           </Link>
+          <span className={styles.separator} aria-hidden="true">
+            |
+          </span>
+          <TrustpilotProfileLink placement="footer" className={styles.primaryLink}>
+            {tTrustpilot('footerLink')}
+          </TrustpilotProfileLink>
         </nav>
 
         <div className={styles.divider} aria-hidden="true">

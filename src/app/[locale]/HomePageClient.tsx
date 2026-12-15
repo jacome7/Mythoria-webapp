@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import ChristmasGiftBanner from '@/components/ChristmasGiftBanner';
 import {
   christmasGiftPhase,
@@ -24,6 +24,7 @@ import HomepageBookGallery from '@/components/HomepageBookGallery';
 interface HomePageClientProps {
   initialGiftPhase?: ChristmasGiftPhase;
   storyTemplatesEnabled?: boolean;
+  trustpilotCommunity?: ReactNode;
   homepageGuides?: Array<{
     href: string;
     title: string;
@@ -44,6 +45,7 @@ export default function HomePageClient({
   initialGiftPhase,
   homepageGuides = [],
   storyTemplatesEnabled = false,
+  trustpilotCommunity,
 }: HomePageClientProps) {
   const tHomePage = useTranslations('HomePage');
   const locale = useLocale();
@@ -311,13 +313,16 @@ export default function HomePageClient({
 
         {/* Story Counter Section */}
         <ScrollFadeIn threshold={0.1} rootMargin="0px 0px -20px 0px">
-          <section className="my-16 text-center">
-            <h2 className="font-display mx-auto mb-6 max-w-4xl text-4xl font-bold leading-tight text-[color:var(--color-primary)]">
-              {tHomePage('community.title')}
-            </h2>
-            <StoryCounter />
+          <section className="my-16 text-center empty:hidden">
+            <StoryCounter>
+              <h2 className="font-display mx-auto mb-6 max-w-4xl text-4xl font-bold leading-tight text-[color:var(--color-primary)]">
+                {tHomePage('community.title')}
+              </h2>
+            </StoryCounter>
           </section>
         </ScrollFadeIn>
+
+        {trustpilotCommunity}
 
         <div className="divider my-16"></div>
 
