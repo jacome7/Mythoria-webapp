@@ -164,6 +164,8 @@ Voice startup uses the authenticated `POST /api/biographer/voice-startup` audit 
 
 ## Paid print proofs
 
+Migration 0063 adds proof-bound layout reviews, frozen-source correction references and local printer assignments. Keep raw QA findings intact. Only recognized editorial warnings can be accepted by Admin, and acceptance never supplies purchaser consent. Use the same WebApp reservation and evidence checks for manual and scheduled printer emails. Partner automation defaults off and covers the eligible assigned backlog when enabled. A delivery in progress cannot be retried. Reconcile or retire the exact Notification Engine reservation before any verified manual replacement.
+
 WebApp owns paid print intents, generation-pinned proof manifests, versioned review and supplier reconciliation. An authenticated Admin ticket may release a staff-reviewed order. The authenticated print worker may release an eligible customer-paid Lulu order after signed-in approval or expiry of the current proof review. Selecting Lulu defaults new paid purchases to automatic release and supports an explicit global pause. Both paths use the same release reservation. See [the paid print operations guide](docs/PRINT_FULFILLMENT.md).
 
 Purchaser print pages use authenticated, uncached endpoints under `/api/print-orders`. Verify the original purchase before serving the frozen delivery snapshot, issuing a new link to the current proof, or accepting approval or a problem report. Localized proof emails link back to the same signed-in order page. Start the UTC review window from Notification Engine's durable confirmation of the current version. Preserve disputed proof evidence across revisions and reconcile uncertain Lulu creates without resubmitting them.

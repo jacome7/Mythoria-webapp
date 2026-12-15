@@ -57,6 +57,20 @@ export const proofSchema = z.object({
   qaPassed: z.boolean(),
   qaCriticalCount: z.number().int().nonnegative(),
   issues: z.array(z.string()).default([]),
+  findings: z
+    .array(
+      z.object({
+        code: z.string().min(1),
+        severity: z.enum(['critical', 'warning']),
+        chapterNumber: z.number().int().positive().optional(),
+        pageNumbers: z.array(z.number().int().positive()).optional(),
+        nonEmptyLineCount: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .optional(),
+  correction: z
+    .object({ algorithm: z.string(), available: z.boolean(), attempts: z.array(z.string()) })
+    .optional(),
 });
 export const shippingSchema = z.object({
   name: z.string().trim().min(1).max(120),

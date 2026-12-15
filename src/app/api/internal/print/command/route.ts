@@ -1,3 +1,11 @@
+import {
+  assignPrinter,
+  eligiblePartnerCount,
+  previewPrinter,
+  sendPrinter,
+  verifyPrinter,
+} from '@/lib/print/partner-dispatch';
+import { printerDraft } from '@/lib/print/printer-message';
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
@@ -12,7 +20,7 @@ import { cancelPrintBeforeDispatch } from '@/lib/print/cancellation';
 import { bindingSchema, PrintError, providerSchema, shippingSchema } from '@/lib/print/contracts';
 import {
   cancelSubmittedLuluOrder,
-  finalizeManualPrint,
+  reviewLayout,
   correctPrintShipping,
   correctSquareEdition,
   hasPaidOrderForStory,
@@ -22,7 +30,6 @@ import {
   recordPrintProofReply,
   reconcilePrintOrder,
   refreshPrintShipping,
-  reserveManualPrint,
   resolvePrintProofIssue,
   revisePrintProof,
   selectPrintShipping,
@@ -75,8 +82,13 @@ const commandSchema = z.object({
     'reconcile',
     'cancel',
     'cancelBeforeDispatch',
-    'reserveManual',
-    'finalizeManual',
+    'acceptLayout',
+    'fixLayout',
+    'assignPrinter',
+    'previewPrinter',
+    'sendPrinter',
+    'verifyPrinter',
+    'retryPrinter',
     'correctShipping',
     'correctSquareEdition',
   ]),
@@ -97,7 +109,11 @@ async function readPremiumEdition(storyId: string) {
 }
 
 async function runCommand({ actor, operation, input }: z.infer<typeof commandSchema>) {
-  if (operation === 'getConfig') return getPrintSettings();
+  if (operation === 'getConfig')
+    return {
+      ...(await getPrintSettings()),
+      eligiblePartnerCount: await eligiblePartnerCount().catch(() => null),
+    };
   if (operation === 'getSupportPrintOrder') {
     return getSupportPrintOrder(supportPrintOrderLookupSchema.parse(input));
   }
@@ -205,15 +221,22 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       .object({
         defaultProvider: z.enum(['none', 'lulu']),
         automaticLuluRelease: z.boolean().optional(),
+        automaticPartnerRelease: z.boolean().optional(),
+        inboxVerified: z.boolean().optional(),
         proofReviewHours: z.number().int().min(1).max(168).optional(),
         maxEurPerCopy: z.number().min(0).max(99999999.99),
         hardcoverCredits: z.number().int().positive().max(1000000).nullable().optional(),
       })
       .parse(input);
-    return setPrintSettings(
+    // A failed ticket check must never prevent an emergency pause.
+    const eligibleCount = values.automaticPartnerRelease
+      ? await eligiblePartnerCount()
+      : await eligiblePartnerCount().catch(() => null);
+    const settings = await setPrintSettings(
       { ...values, maxEurPerCopy: Number(values.maxEurPerCopy.toFixed(2)) },
       actor.email,
     );
+    return { ...settings, eligiblePartnerCount: eligibleCount };
   }
   const { printRequestId, ticketId } = ticket.parse(input);
   const order = await withPrintTicket(printRequestId, ticketId).catch(async (error: unknown) => {
@@ -243,6 +266,14 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
       return printOrderView(await revisePrintProof(order, provider));
     }
     case 'revise':
+      if (
+        z.object({ proofVersion: z.number().int().positive() }).parse(input).proofVersion !==
+        order.fulfillment.proofVersion
+      )
+        throw new PrintError(
+          'stale_print_attempt',
+          'Refresh the order before revising this proof.',
+        );
       return printOrderView(await revisePrintProof(order));
     case 'correctSquareEdition': {
       const correction = z
@@ -317,22 +348,60 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
         await correctPrintShipping(order, shippingAddress, actor.email, expectedProofVersion),
       );
     }
-    case 'reserveManual': {
-      const approval = z
-        .object({
-          partnerId: z.string().uuid(),
-          proofVersion: z.number().int().positive(),
-          checkedInbox: z.literal(true),
-        })
+    case 'fixLayout':
+    case 'acceptLayout':
+      return printOrderView(
+        await reviewLayout(
+          order,
+          z
+            .object({
+              proofVersion: z.number().int().positive(),
+              proofIdentity: z.string().regex(/^[a-f0-9]{64}$/),
+            })
+            .parse(input),
+          actor.email,
+          operation === 'fixLayout',
+        ),
+      );
+    case 'assignPrinter': {
+      const data = z
+        .object({ proofVersion: z.number().int().positive(), partnerId: z.uuid() })
         .parse(input);
-      return reserveManualPrint(order, approval, actor.email);
+      return printOrderView(await assignPrinter(order, data.partnerId, data.proofVersion));
     }
-    case 'finalizeManual': {
-      const values = z
-        .object({ reservationId: z.string().uuid(), outcome: z.enum(['sent', 'uncertain']) })
+    case 'previewPrinter':
+      return previewPrinter(order, printerDraft.parse(input));
+    case 'sendPrinter': {
+      const data = printerDraft
+        .extend({ previewId: z.string().regex(/^[a-f0-9]{64}$/), checkedInbox: z.literal(true) })
         .parse(input);
-      return printOrderView(await finalizeManualPrint(order, values.reservationId, values.outcome));
+      return printOrderView(
+        await sendPrinter(order, data, {
+          previewId: data.previewId,
+          checkedInbox: data.checkedInbox,
+          actor: actor.email,
+        }),
+      );
     }
+    case 'verifyPrinter':
+      return printOrderView(
+        await verifyPrinter(
+          order,
+          actor.email,
+          z.object({ reservationId: z.uuid() }).parse(input).reservationId,
+        ),
+      );
+    case 'retryPrinter':
+      return printOrderView(
+        await verifyPrinter(
+          order,
+          actor.email,
+          z.object({ reservationId: z.uuid() }).parse(input).reservationId,
+          z
+            .object({ reason: z.string().trim().min(1).max(500), verifiedNotSent: z.literal(true) })
+            .parse(input),
+        ),
+      );
   }
 }
 

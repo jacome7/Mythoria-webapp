@@ -76,6 +76,7 @@ export const printFulfillmentSettings = pgTable('print_fulfillment_settings', {
   defaultProvider: varchar('default_provider', { length: 12 }).notNull().default('none'),
   maxEurPerCopy: numeric('max_eur_per_copy', { precision: 10, scale: 2 }).notNull().default('0'),
   proofReviewHours: integer('proof_review_hours').notNull().default(24),
+  automaticPartnerRelease: boolean('automatic_partner_release').notNull().default(false),
   automaticLuluRelease: boolean('automatic_lulu_release').notNull().default(true),
   updatedBy: varchar('updated_by', { length: 255 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -101,6 +102,10 @@ export const printFulfillments = pgTable(
     emailVariables: jsonb('email_variables').notNull(),
     proof: jsonb('proof'),
     proofSentAt: timestamp('proof_sent_at', { withTimezone: true }),
+    printerAssignment: jsonb('printer_assignment'),
+    layoutReviews: jsonb('layout_reviews').notNull().default({}),
+    priorSourceRunId: uuid('prior_source_run_id'),
+    partnerDispatchHistory: jsonb('partner_dispatch_history').notNull().default([]),
     proofReviews: jsonb('proof_reviews').notNull().default({}),
     proofReviewIssues: jsonb('proof_review_issues').notNull().default({}),
     nextAutomaticReleaseAt: timestamp('next_automatic_release_at', { withTimezone: true }),
@@ -121,6 +126,11 @@ export const printFulfillments = pgTable(
     uniqueIndex('print_fulfillment_intent_idx').on(table.authorId, table.intentId),
     uniqueIndex('print_fulfillment_ticket_idx').on(table.ticketId),
     uniqueIndex('print_fulfillment_lulu_external_id_idx').on(table.luluExternalId),
+    index('print_partner_ready_idx')
+      .on(table.updatedAt)
+      .where(
+        sql`${table.provider} = 'manual' AND ${table.status} = 'proof_ready' AND ${table.printerAssignment} IS NOT NULL`,
+      ),
     index('print_fulfillment_auto_release_idx')
       .on(table.nextAutomaticReleaseAt)
       .where(

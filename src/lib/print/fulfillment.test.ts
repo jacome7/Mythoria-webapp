@@ -82,6 +82,16 @@ jest.mock('@/db', () => ({
           from: (table: object) => ({
             where: (condition: unknown) => ({
               for: async (lock: unknown) => {
+                if (table === partners)
+                  return [
+                    {
+                      id,
+                      name: 'Sample',
+                      email: 'print@example.test',
+                      status: 'active',
+                      type: 'printer',
+                    },
+                  ];
                 if (table === authors) return mockPurchaserDelivery(condition, lock) ?? [];
                 if (table === stories) return [mockPublishedStory];
                 return [{ max: mockCeiling, provider: mockProvider, automatic: mockAutomatic }];
@@ -151,7 +161,7 @@ jest.mock('@/lib/premium-children-book/storage', () => ({
   loadPublishedPremiumBook: (...args: unknown[]) => mockReadBookManifest(...args),
 }));
 
-import { authors, printRequests, stories } from '@/db/schema';
+import { authors, printRequests, stories, partners } from '@/db/schema';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { LuluAuthenticationError, LuluHttpError } from '@/lib/lulu/client';
 import { LULU_SKUS } from '@/lib/lulu/products';
@@ -164,6 +174,7 @@ import {
   preparePrintOrderNow,
   printOrderView,
   processPrintProof,
+  reviewLayout,
   queuePrintPreparation,
   recordPrintProofReply,
   recordPurchaserPrintProofDecision,
@@ -179,7 +190,7 @@ import {
   submitPrintOrder,
 } from './fulfillment';
 import type { PrintQuote } from './contracts';
-import type { CompletedProof } from './proof-validation';
+import { reviewedProof, type CompletedProof } from './proof-validation';
 import { getPrintProofReview, proofReviewIdentity } from './proof-review';
 
 const id = '32c3cb83-00c2-4933-972b-916ec8065f18';
@@ -227,6 +238,7 @@ const emailVariables = {
 };
 const fulfillment = {
   status: 'proof_ready',
+  printerAssignment: { id, name: 'Sample', email: 'print@example.test' },
   provider: 'lulu',
   binding: 'paperback',
   proofSentAt: new Date(),
@@ -264,7 +276,23 @@ type FulfillmentOverrides = Partial<Omit<typeof fulfillment, 'proof'> & { proof:
 
 function order(overrides: FulfillmentOverrides = {}) {
   return {
-    fulfillment: { ...fulfillment, ...overrides },
+    fulfillment: {
+      ...fulfillment,
+      ...overrides,
+      proofReviews:
+        overrides.creditsSpent || overrides.proofSentAt === null
+          ? {}
+          : {
+              1: {
+                sentAt: fulfillment.proofSentAt.toISOString(),
+                approvedAt: fulfillment.proofSentAt.toISOString(),
+                deadline: new Date(fulfillment.proofSentAt.getTime() + 86400000).toISOString(),
+                durationHours: 24,
+                automaticLuluRelease: false,
+                proofIdentity: proofReviewIdentity(fulfillment, proof),
+              },
+            },
+    },
     request: { id, storyId: id, status: 'requested' },
   } as unknown as Parameters<typeof submitPrintOrder>[0];
 }
@@ -367,6 +395,16 @@ describe('Print inbox evidence', () => {
       LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
     });
     const snapshot = paidOrder();
+    snapshot.fulfillment.proofReviews = {
+      1: {
+        sentAt: proofSentAt.toISOString(),
+        approvedAt: proofSentAt.toISOString(),
+        deadline: new Date(proofSentAt.getTime() + 86400000).toISOString(),
+        durationHours: 24,
+        automaticLuluRelease: false,
+        proofIdentity: proofReviewIdentity(snapshot.fulfillment, proof),
+      },
+    };
     const current = mockCurrentOrder!;
     mockQuote.mockImplementationOnce(async () => {
       await expect(recordPrintProofReply(current, reply)).resolves.toMatchObject({
@@ -515,6 +553,9 @@ describe('Print inbox evidence', () => {
 
 describe('Lulu release safety', () => {
   beforeEach(() => {
+    mockHasPurchaserPrintPayment.mockResolvedValue(true);
+  });
+  beforeEach(() => {
     jest.clearAllMocks();
     mockWriteWhere.mockReset();
     mockRender.mockReset();
@@ -590,7 +631,13 @@ describe('Lulu release safety', () => {
     await expect(
       reserveManualPrint(
         squareOrder(),
-        { partnerId: id, proofVersion: 1, checkedInbox: true },
+        {
+          partnerId: id,
+          recipient: 'print@example.test',
+          previewId: 'a'.repeat(64),
+          proofVersion: 1,
+          checkedInbox: true,
+        },
         actor,
       ),
     ).rejects.toMatchObject({ code: 'manual_print_not_ready' });
@@ -611,7 +658,13 @@ describe('Lulu release safety', () => {
 
   it('requires emailed proof for paid square manual release and skips customer email for a staff proof', async () => {
     const actor = 'operator@example.test';
-    const approval = { partnerId: id, proofVersion: 1, checkedInbox: true as const };
+    const approval = {
+      partnerId: id,
+      recipient: 'print@example.test',
+      previewId: 'a'.repeat(64),
+      proofVersion: 1,
+      checkedInbox: true as const,
+    };
     const paid = squareOrder({ provider: 'manual', proofSentAt: null as never });
     await expect(reserveManualPrint(paid, approval, actor)).rejects.toMatchObject({
       code: 'manual_print_not_ready',
@@ -1420,7 +1473,8 @@ describe('Lulu release safety', () => {
 
     it('requires a current shipping quote and persists the reviewed fast service', async () => {
       mockQuote.mockResolvedValue(rates);
-      const ready = await refreshPrintShipping(legacyOrder(), approval);
+      mockCurrentOrder = legacyOrder();
+      const ready = await refreshPrintShipping(mockCurrentOrder, approval);
       const cheapest = ready.fulfillment.quote as PrintQuote;
       const selection = {
         confirmationId: cheapest.confirmationId,
@@ -1963,7 +2017,13 @@ describe('Versioned purchaser proof review', () => {
     await expect(
       reserveManualPrint(
         paid,
-        { partnerId: id, proofVersion: 1, checkedInbox: true },
+        {
+          partnerId: id,
+          recipient: 'print@example.test',
+          previewId: 'a'.repeat(64),
+          proofVersion: 1,
+          checkedInbox: true,
+        },
         'staff@example.test',
       ),
     ).rejects.toMatchObject({ code: 'print_proof_email_bounced' });
@@ -2381,5 +2441,171 @@ describe('Versioned purchaser proof review', () => {
       nextAutomaticReleaseAt: null,
       vendor: { id: '77', status: 'UNPAID' },
     });
+  });
+});
+
+describe('Editorial proof decisions', () => {
+  const actor = 'editor@example.test';
+  const warning: CompletedProof = {
+    ...proof,
+    qaPassed: false,
+    issues: ['chapter_sparse_last_page'],
+    findings: [
+      {
+        code: 'chapter_sparse_last_page',
+        severity: 'warning',
+        chapterNumber: 1,
+        pageNumbers: [10],
+        nonEmptyLineCount: 2,
+      },
+    ],
+    correction: {
+      available: false,
+      attempts: ['chapter 1: compact'],
+      algorithm: 'chapter-spacing-v1',
+    },
+  };
+  function blocked() {
+    const current = order({ provider: 'manual', status: 'manual_review', proof: warning });
+    current.fulfillment.proofSentAt = null;
+    current.fulfillment.ticketId = id;
+    current.fulfillment.proofReviews = {};
+    current.fulfillment.layoutReviews = {};
+    mockCurrentOrder = current;
+    return current;
+  }
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockWriteWhere.mockReset();
+    mockCurrentOrder = undefined;
+  });
+  afterEach(() => {
+    mockCurrentOrder = undefined;
+  });
+  function identity(current: ReturnType<typeof order>) {
+    return { proofVersion: 1, proofIdentity: proofReviewIdentity(current.fulfillment, warning) };
+  }
+  it('keeps acceptance separate from raw QA and invalidates it on any file or run change', async () => {
+    const current = blocked();
+    await expect(reviewLayout(current, identity(current), actor, true)).rejects.toMatchObject({
+      code: 'layout_exhausted',
+    });
+    const result = await reviewLayout(current, identity(current), actor, false);
+    const row = result.fulfillment;
+    expect(row).toMatchObject({
+      status: 'pending',
+      proofSentAt: null,
+      proofReviews: {},
+      proof: { qaPassed: false },
+      layoutReviews: { 1: { actor, runId: id } },
+    });
+    expect(reviewedProof(row)?.qaPassed).toBe(true);
+    for (const change of [
+      { runId: confirmationId },
+      { proofVersion: 2 },
+      { provider: 'lulu' },
+      { proof: { ...warning, cover: { ...proofFile, generation: '7' } } },
+      { proof: { ...warning, interior: { ...proofFile, sha256: 'f'.repeat(64) } } },
+    ])
+      expect(reviewedProof({ ...row, ...change })?.qaPassed).toBe(false);
+  });
+  it.each([
+    'chapter_content_missing',
+    'unexpected_blank_page',
+    'unknown_critical',
+    'cover_geometry_invalid',
+    'interior_text_outside_safe_margins',
+  ])('blocks mixed editorial and critical results (%s)', async (code) => {
+    const current = blocked();
+    current.fulfillment.proof = {
+      ...warning,
+      findings: [...warning.findings!, { code, severity: 'critical' }],
+    };
+    await expect(reviewLayout(current, identity(current), actor, false)).rejects.toMatchObject({
+      code: 'layout_blocked',
+    });
+    await expect(reviewLayout(current, identity(current), actor, true)).rejects.toMatchObject({
+      code: 'layout_exhausted',
+    });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+  it('allows one frozen-source correction for a legacy sparse failure without trusting legacy issue codes for acceptance', async () => {
+    const current = blocked();
+    current.fulfillment.proof = {
+      ...proof,
+      issues: ['chapter_sparse_last_page'],
+      qaPassed: false,
+      qaCriticalCount: 1,
+    };
+    await expect(reviewLayout(current, identity(current), actor, false)).rejects.toMatchObject({
+      code: 'layout_blocked',
+    });
+    const corrected = await reviewLayout(current, identity(current), actor, true);
+    expect(corrected.fulfillment).toMatchObject({
+      proofVersion: 2,
+      priorSourceRunId: id,
+      proof: null,
+      quote: null,
+      status: 'pending',
+    });
+    expect(corrected.fulfillment.runId).not.toBe(id);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+  it('reissues only an undisputed historical paid square proof without a delivery review', async () => {
+    const current = squareOrder({ creditsSpent: 10 });
+    current.fulfillment.proofReviews = {};
+    await expect(revisePrintProof(current)).resolves.toMatchObject({
+      fulfillment: { proofVersion: 2, status: 'pending', proofSentAt: null, proof: null },
+    });
+    current.fulfillment.holdReason = 'Customer objection';
+    await expect(revisePrintProof(current)).rejects.toMatchObject({
+      code: 'square_revision_required',
+    });
+  });
+  it('resumes Lulu cover validation from the accepted interior rather than revising it', async () => {
+    const current = blocked();
+    current.fulfillment.provider = 'lulu';
+    current.fulfillment.proof = { ...fulfillment.proof, ...warning, coverValidationId: undefined };
+    const approved = await reviewLayout(current, identity(current), actor, false);
+    expect(approved.fulfillment).toMatchObject({
+      proofVersion: 1,
+      quote: null,
+      proof: {
+        luluPreparation: { interiorValidationId: '111', renderedProof: { qaPassed: false } },
+      },
+    });
+    expect(mockRender).not.toHaveBeenCalled();
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      LULU_PRINT_ENVIRONMENT: 'sandbox',
+      LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
+    });
+    try {
+      approved.fulfillment.creditsSpent = 10;
+      approved.fulfillment.authorId = id;
+      mockCurrentOrder = approved;
+      mockHasPurchaserPrintPayment.mockResolvedValue(true);
+      mockQuote.mockResolvedValue({ cheapest: express, options: [express] });
+      mockValidate.mockResolvedValue('new-cover-id');
+      const mail = jest.spyOn(global, 'fetch').mockResolvedValue(
+        Response.json({
+          success: true,
+          data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
+        }),
+      );
+      const sent = await processPrintProof(id);
+      expect(sent.fulfillment).toMatchObject({
+        status: 'proof_ready',
+        proofVersion: 1,
+        proof: { qaPassed: false, coverValidationId: 'new-cover-id' },
+        proofSentAt: expect.any(Date),
+      });
+      expect(mockValidate).toHaveBeenCalledTimes(1);
+      expect(mockValidate.mock.calls[0][0]).toBe('cover');
+      expect(mockRender).not.toHaveBeenCalled();
+      expect(mail).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 });

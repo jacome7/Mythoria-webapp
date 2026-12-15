@@ -13,6 +13,7 @@ import { verifyPrintIdentity } from '@/lib/print/oidc';
 import { processDuePrintReceipts } from '@/lib/print/order-receipt';
 
 jest.mock('@/lib/lulu/client', () => ({ ensureConfiguredLuluWebhook: jest.fn() }));
+jest.mock('@/lib/print/partner-dispatch', () => ({ releaseDuePartners: jest.fn(async () => []) }));
 jest.mock('@/lib/print/fulfillment', () => ({
   pendingPrintOrders: jest.fn(),
   pollLuluCosts: jest.fn(),

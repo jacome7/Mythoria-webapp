@@ -17,6 +17,7 @@ type RenderInput = {
   storyId: string;
   orderId: string;
   runId: string;
+  previousRunId?: string;
   provider: PrintProvider;
   binding: PrintBinding;
   premiumBook?: PremiumSquareEdition['premiumBook'];

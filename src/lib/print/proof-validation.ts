@@ -1,3 +1,4 @@
+import { proofReviewIdentity } from './proof-review';
 import { z } from 'zod';
 import { assetSchema, coverDimensionsSchema, proofSchema, type PrintQuote } from './contracts';
 import type { PremiumSquareEdition } from './premium-edition';
@@ -92,4 +93,60 @@ export function isReadyLuluProof(
     normalized === proof.pageCount &&
     !proof.addedBlankPages,
   );
+}
+
+type ProofRow = {
+  proof: unknown;
+  proofVersion: number;
+  runId: string;
+  provider: string;
+  layoutReviews?: unknown;
+};
+const editorial = new Set([
+  'chapter_sparse_last_page',
+  'double_spaces_detected',
+  'inline_font_size_override',
+  'excess_whitespace',
+  'minor_typography',
+]);
+const advisory = new Set(['image_below_300_ppi']);
+export function editorialOnly(proof: CompletedProof) {
+  const findings = proof.findings ?? [];
+  return (
+    proof.qaCriticalCount === 0 &&
+    findings.some((f) => editorial.has(f.code)) &&
+    findings.every(
+      (f) => f.severity === 'warning' && (editorial.has(f.code) || advisory.has(f.code)),
+    ) &&
+    proof.issues.every((code) => advisory.has(code) || findings.some((f) => f.code === code))
+  );
+}
+const acceptedLayoutSchema = z.object({
+  actor: z.string(),
+  acceptedAt: z.iso.datetime(),
+  proofIdentity: z.string(),
+  runId: z.string(),
+  proofVersion: z.number(),
+});
+export function acceptedLayout(row: ProofRow, proof: CompletedProof) {
+  const entry = acceptedLayoutSchema.safeParse(
+    (row.layoutReviews as Record<string, unknown> | null)?.[row.proofVersion],
+  ).data;
+  return entry &&
+    entry.runId === row.runId &&
+    entry.proofVersion === row.proofVersion &&
+    entry.proofIdentity === proofReviewIdentity(row, proof) &&
+    editorialOnly(proof)
+    ? entry
+    : undefined;
+}
+// Never persist the effective value back over the renderer's original QA evidence.
+export function reviewedProof(row: ProofRow, raw: unknown = row.proof) {
+  const proof = readCompletedProof(raw);
+  if (!proof) return null;
+  if (proof.qaCriticalCount || proof.findings?.some((f) => f.severity === 'critical'))
+    return { ...proof, qaPassed: false };
+  if (proof.findings?.some((f) => editorial.has(f.code)))
+    return { ...proof, qaPassed: !!acceptedLayout(row, proof) };
+  return proof;
 }

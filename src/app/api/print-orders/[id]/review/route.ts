@@ -1,3 +1,4 @@
+import { releaseDuePartners } from '@/lib/print/partner-dispatch';
 import { z } from 'zod';
 import { after } from 'next/server';
 import { PrintError } from '@/lib/print/contracts';
@@ -48,7 +49,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (decision === 'approve' && result.status === 'approved') {
       after(async () => {
         try {
-          await releaseApprovedLuluOrder(id);
+          await Promise.all([releaseApprovedLuluOrder(id), releaseDuePartners(id)]);
         } catch {
           console.warn('[PrintOrder] Approved release deferred to reconciliation', {
             printRequestId: id,

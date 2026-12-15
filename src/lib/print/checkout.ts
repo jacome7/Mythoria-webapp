@@ -227,6 +227,7 @@ export async function getPrintSettings(reader: Pick<typeof db, 'select'> = db) {
     defaultProvider: luluDefault ? ('lulu' as const) : ('none' as const),
     maxEurPerCopy,
     proofReviewHours: row?.proofReviewHours ?? 24,
+    automaticPartnerRelease: row?.automaticPartnerRelease === true,
     automaticLuluRelease: row?.defaultProvider === 'lulu' && row.automaticLuluRelease === true,
   };
 }
@@ -238,6 +239,8 @@ export async function setPrintSettings(
     hardcoverCredits?: number | null;
     proofReviewHours?: number;
     automaticLuluRelease?: boolean;
+    automaticPartnerRelease?: boolean;
+    inboxVerified?: boolean;
   },
   actor: string,
 ) {
@@ -250,11 +253,17 @@ export async function setPrintSettings(
       'Set the Lulu credentials, contact email, paperback product and positive per-copy ceiling before selecting Lulu.',
     );
   }
+  if (config.automaticPartnerRelease && !config.inboxVerified)
+    throw new PrintError(
+      'inbox_verification_required',
+      'Verify support inbox processing before enabling automatic printer email.',
+    );
   if (config.defaultProvider === 'lulu' && config.hardcoverCredits) luluPackageId('hardcover');
   const values = {
     defaultProvider: config.defaultProvider,
     maxEurPerCopy: config.maxEurPerCopy.toFixed(2),
     proofReviewHours: config.proofReviewHours,
+    automaticPartnerRelease: config.automaticPartnerRelease,
     updatedBy: actor,
     updatedAt: new Date(),
   };

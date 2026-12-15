@@ -9,6 +9,7 @@ import { getPurchaserAuthorId } from '@/lib/print/purchaser-auth';
 import { POST } from './route';
 
 jest.mock('next/server', () => ({ after: jest.fn() }));
+jest.mock('@/lib/print/partner-dispatch', () => ({ releaseDuePartners: jest.fn(async () => []) }));
 jest.mock('@/lib/print/fulfillment', () => ({
   recordPurchaserPrintProofDecision: jest.fn(),
   releaseApprovedLuluOrder: jest.fn(),

@@ -24,7 +24,7 @@ import { printOrderNumber, printOrderPath } from './order-links';
 import { readSquareEdition } from './premium-edition';
 import { assetFile, signedProofLink } from './proof';
 import { getPrintProofReview, proofReviewIdentity, readProofReview } from './proof-review';
-import { isReadyLuluProof, readCompletedProof } from './proof-validation';
+import { isReadyLuluProof, reviewedProof } from './proof-validation';
 
 const directPrintOrderMatch = sql`${directOrders.id}::text = ${printRequests.printingOptions}->>'directOrderId'
     and ${directOrders.authorId} = ${printFulfillments.authorId}
@@ -56,6 +56,7 @@ const orderFields = {
   printingOptions: printRequests.printingOptions,
   proofVersion: printFulfillments.proofVersion,
   proof: printFulfillments.proof,
+  layoutReviews: printFulfillments.layoutReviews,
   proofSentAt: printFulfillments.proofSentAt,
   runId: printFulfillments.runId,
   provider: printFulfillments.provider,
@@ -77,6 +78,10 @@ const detailFields = {
   holdReason: printFulfillments.holdReason,
   leaseId: printFulfillments.leaseId,
   nextAutomaticReleaseAt: printFulfillments.nextAutomaticReleaseAt,
+  automaticPartnerEnabled: sql<boolean>`coalesce((
+    select ${printFulfillmentSettings.automaticPartnerRelease}
+    from ${printFulfillmentSettings} where ${printFulfillmentSettings.id}='global'
+  ),false) and ${printFulfillments.printerAssignment} is not null and ${printFulfillments.partnerDispatchHistory}='[]'::jsonb`,
   automaticReleaseEnabled: sql<boolean>`coalesce((
     select ${printFulfillmentSettings.automaticLuluRelease}
     from ${printFulfillmentSettings}
@@ -309,7 +314,7 @@ function trackingView(vendor: unknown) {
 
 function currentProof(row: OrderSummaryRow) {
   if (!row.proofSentAt || row.requestStatus === 'cancelled' || row.proofVersion < 1) return null;
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   if (!proof?.qaPassed || proof.qaCriticalCount > 0) return null;
   const provider = providerSchema.safeParse(row.provider).data;
   const binding = bindingSchema.safeParse(row.binding).data;
@@ -396,11 +401,14 @@ export async function getPurchaserPrintOrder(authorId: string, printRequestId: s
     review.status !== 'objection' &&
     (readyForReview || proofPending);
   const automaticRelease =
-    row.provider === 'lulu' &&
-    row.automaticReleaseEnabled &&
-    (readyForReview
-      ? review.automaticLuluRelease && row.nextAutomaticReleaseAt != null
-      : receiptPolicy?.provider === 'lulu' && receiptPolicy.automaticFulfillment);
+    (row.provider === 'manual' &&
+      row.automaticPartnerEnabled &&
+      review.status !== 'staff_review') ||
+    (row.provider === 'lulu' &&
+      row.automaticReleaseEnabled &&
+      (readyForReview
+        ? review.automaticLuluRelease && row.nextAutomaticReleaseAt != null
+        : receiptPolicy?.provider === 'lulu' && receiptPolicy.automaticFulfillment));
   const deliveryEstimate =
     row.provider === 'lulu' &&
     row.fulfillmentStatus === 'submitted' &&

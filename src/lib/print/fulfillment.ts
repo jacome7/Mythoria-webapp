@@ -1,3 +1,4 @@
+import { assignmentOf, printTitle, lockAssignedPrinter } from './printer-message';
 import { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
@@ -65,6 +66,9 @@ import {
   hasLuluFileValidation,
   isReadyLuluProof,
   readCompletedProof,
+  reviewedProof,
+  acceptedLayout,
+  editorialOnly,
   readLuluPreparation,
   type CompletedProof,
   type LuluPreparation,
@@ -106,19 +110,19 @@ const LULU_CANCELABLE_STATUSES = new Set([
   'PRODUCTION_READY',
 ]);
 const editable = ['pending', 'proof_ready', 'held', 'manual_review'];
-const views = () =>
+export const views = () =>
   db
     .select({ fulfillment: printFulfillments, request: printRequests })
     .from(printFulfillments)
     .innerJoin(printRequests, eq(printRequests.id, printFulfillments.printRequestId));
 
-async function readOrder(id: string) {
+export async function readOrder(id: string) {
   const [row] = await views().where(eq(printFulfillments.printRequestId, id));
   if (!row) throw new PrintError('print_order_not_found', 'The print request was not found.', 404);
   return row;
 }
 
-type Order = Awaited<ReturnType<typeof readOrder>>;
+export type Order = Awaited<ReturnType<typeof readOrder>>;
 // Hold the same wallet and order locks as refunds until the supplier reservation commits.
 async function assertDispatchPayment(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
@@ -142,7 +146,7 @@ async function assertDispatchPayment(
 type Changes = Partial<typeof printFulfillments.$inferInsert>;
 type LuluOffers = Awaited<ReturnType<typeof quoteLuluOrderOptions>>;
 
-function isStaffProof(order: Order) {
+export function isStaffProof(order: Order) {
   const options = order.request.printingOptions;
   return Boolean(
     options &&
@@ -152,7 +156,7 @@ function isStaffProof(order: Order) {
   );
 }
 
-function isAdminOrder(order: Order) {
+export function isAdminOrder(order: Order) {
   if (isStaffProof(order)) return true;
   const options = order.request.printingOptions;
   return Boolean(
@@ -216,6 +220,9 @@ function renderInput(order: Order) {
     storyId: order.request.storyId,
     orderId: order.request.id,
     runId: order.fulfillment.runId,
+    ...(order.fulfillment.priorSourceRunId && !edition
+      ? { previousRunId: order.fulfillment.priorSourceRunId }
+      : {}),
     provider,
     binding,
     ...(edition
@@ -236,7 +243,7 @@ function requireSquareProofPageCount(edition: PremiumSquareEdition | null, pageC
     );
 }
 
-function proofLinks(order: Order, proof: PrintProof, expires: number) {
+export function proofLinks(order: Order, proof: PrintProof, expires: number) {
   const input = renderInput(order);
   return Promise.all([
     signedProofLink(proof.interior, input, 'interior', expires),
@@ -264,7 +271,7 @@ function nextRevisionTime(order: Order) {
   return new Date(Math.max(Date.now(), order.fulfillment.updatedAt.getTime() + 1));
 }
 
-async function editableUpdate(
+export async function editableUpdate(
   order: Order,
   changes: Changes,
   writer: Pick<typeof db, 'update'> = db,
@@ -414,6 +421,7 @@ async function generateLuluProof(
       }
       const fallback = await leaseUpdate(order, leaseId, {
         provider: 'manual',
+        priorSourceRunId: null,
         runId: randomUUID(),
         lastError: 'Lulu page count is out of range. Use manual fulfillment.',
       });
@@ -539,7 +547,7 @@ async function generateLuluProof(
     addedBlankPages: coverParameters.pageCount - stage.pageCount,
     coverDimensions: coverParameters.dimensions,
   };
-  if (!proof.qaPassed || proof.qaCriticalCount > 0) return { order, proof };
+  if (!reviewedProof(order.fulfillment, proof)?.qaPassed) return { order, proof };
 
   const validatedInterior = stage;
   const sourceUrl = await signedProofLink(proof.cover, input, 'cover', duration.supplier);
@@ -588,7 +596,7 @@ async function generateLuluProof(
   }
 }
 
-function requiresGround(order: Order) {
+export function requiresGround(order: Order) {
   return readPrintDeliveryPriority(order.request.printingOptions).deliveryPriority === 'faster';
 }
 
@@ -693,11 +701,12 @@ export async function processPrintProof(id: string) {
       }
     }
     const getQuote = quoteForSnapshot(order);
-    let proof = readCompletedProof(order.fulfillment.proof);
+    let proof = reviewedProof(order.fulfillment);
     let quote = quoteSchema.nullable().parse(order.fulfillment.quote);
     if (
       order.fulfillment.provider === 'lulu' &&
       (proof || quote || order.fulfillment.proofSentAt) &&
+      (!proof || proof.qaPassed) &&
       !hasLuluFileValidation(proof, edition) &&
       !isReadyLuluProof(proof, edition, quote)
     ) {
@@ -722,6 +731,7 @@ export async function processPrintProof(id: string) {
         ]);
       }
       order = await leaseUpdate(order, leaseId, { proof });
+      proof = reviewedProof(order.fulfillment, proof)!;
     }
     requireSquareProofPageCount(edition, proof.pageCount);
     if (!proof.qaPassed || proof.qaCriticalCount > 0) {
@@ -867,6 +877,7 @@ export async function processPrintProof(id: string) {
         },
         status: 'pending',
         provider: 'manual',
+        priorSourceRunId: null,
         runId: randomUUID(),
         proofVersion:
           order.fulfillment.proofSentAt || variables.proofEmailAttempted
@@ -987,7 +998,7 @@ export async function hasPaidOrderForStory(storyId: string, requestedThrough?: D
 
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
-  const proof = row.status === 'cancelled' ? null : readCompletedProof(row.proof);
+  const proof = row.status === 'cancelled' ? null : reviewedProof(row);
   const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
   const [interiorUrl, coverUrl] = proof
@@ -1025,6 +1036,16 @@ export async function printOrderView(order: Order) {
       ? await getPurchaserPrintOrder(row.authorId, order.request.id)
       : null;
   return {
+    title: printTitle(order),
+    partner: assignmentOf(order),
+    automaticPartnerRelease:
+      !!settings.automaticPartnerRelease &&
+      row.provider === 'manual' &&
+      !!assignmentOf(order) &&
+      !isAdminOrder(order) &&
+      !!readProofReview(row) &&
+      !requiresGround(order) &&
+      !(Array.isArray(row.partnerDispatchHistory) && row.partnerDispatchHistory.length),
     shippingAddress,
     purchaserEmail: isAdminOrder(order)
       ? null
@@ -1085,6 +1106,12 @@ export async function printOrderView(order: Order) {
       addedBlankPages: proof.addedBlankPages,
       coverDimensions: proof.coverDimensions,
       podPackageId: proof.podPackageId,
+      proofIdentity: proofReviewIdentity(row, proof),
+      findings: proof.findings,
+      correction: proof.correction,
+      layoutAccepted: acceptedLayout(row, proof),
+      canAcceptLayout: canReviewLayout(order, proof) && editorialOnly(proof),
+      canFixLayout: canReviewLayout(order, proof) && canCorrect(proof),
       qaPassed: proof.qaPassed && !proof.qaCriticalCount,
       issues: proof.issues,
       sentAt: row.proofSentAt,
@@ -1100,6 +1127,102 @@ export async function printOrderView(order: Order) {
   };
 }
 
+function canReviewLayout(order: Order, proof: CompletedProof) {
+  const row = order.fulfillment;
+  return (
+    order.request.status === 'requested' &&
+    row.status === 'manual_review' &&
+    !readPrintCancellation(order.request.printingOptions).cancellationRequestedAt &&
+    !row.vendor &&
+    !row.holdReason &&
+    !row.leaseId &&
+    !row.proofSentAt &&
+    !proof.qaPassed &&
+    !readSquareEdition(order.request.printingOptions)
+  );
+}
+function canCorrect(proof: CompletedProof) {
+  if (proof.correction || proof.findings)
+    return !!proof.correction?.available && editorialOnly(proof);
+  return (
+    proof.issues.includes('chapter_sparse_last_page') &&
+    proof.issues.every((c) => c === 'chapter_sparse_last_page' || c === 'image_below_300_ppi')
+  );
+}
+export async function reviewLayout(
+  order: Order,
+  expected: { proofVersion: number; proofIdentity: string },
+  actor: string,
+  fix: boolean,
+) {
+  const row = order.fulfillment;
+  const proof = readCompletedProof(row.proof);
+  if (
+    !proof ||
+    !canReviewLayout(order, proof) ||
+    row.proofVersion !== expected.proofVersion ||
+    proofReviewIdentity(row, proof) !== expected.proofIdentity
+  )
+    throw new PrintError(
+      'layout_unavailable',
+      'Reload the current proof before reviewing its layout.',
+    );
+  if (fix) {
+    if (!canCorrect(proof))
+      throw new PrintError('layout_exhausted', 'There is no new correction to try.');
+    await Promise.all([
+      verifyProofFile(proof.interior, renderInput(order), 'interior'),
+      verifyProofFile(proof.cover, renderInput(order), 'cover'),
+    ]);
+    return editableUpdate(order, { ...proofRevisionChanges(order), priorSourceRunId: row.runId });
+  }
+  if (!editorialOnly(proof))
+    throw new PrintError('layout_blocked', 'This proof has a blocking defect.');
+  await Promise.all([
+    verifyProofFile(proof.interior, renderInput(order), 'interior'),
+    verifyProofFile(proof.cover, renderInput(order), 'cover'),
+  ]);
+  let resume: unknown = proof;
+  if (row.provider === 'lulu') {
+    if (
+      !proof.podPackageId ||
+      !proof.coverDimensions ||
+      !proof.normalizedPageCount ||
+      !proof.interiorValidationId
+    )
+      throw new PrintError('print_validation_missing', 'Prepare a validated interior first.');
+    resume = {
+      luluPreparation: {
+        podPackageId: proof.podPackageId,
+        interior: proof.interior,
+        pageCount: proof.pageCount,
+        interiorValidationId: proof.interiorValidationId,
+        coverParameters: {
+          pageCount: proof.normalizedPageCount,
+          dimensions: proof.coverDimensions,
+        },
+        renderedProof: proof,
+      },
+    };
+  }
+  const acceptance = {
+    ...expected,
+    actor,
+    acceptedAt: new Date().toISOString(),
+    runId: row.runId,
+    interior: proof.interior,
+    cover: proof.cover,
+    findings: proof.findings,
+  };
+  return editableUpdate(order, {
+    layoutReviews: { ...(row.layoutReviews as object), [row.proofVersion]: acceptance },
+    status: 'pending',
+    lastError: null,
+    proof: resume,
+    quote: null,
+  });
+}
+
 export async function queuePrintPreparation(order: Order) {
   if (order.fulfillment.status === 'preparing' || order.fulfillment.status === 'pending')
     return order;
@@ -1108,12 +1231,13 @@ export async function queuePrintPreparation(order: Order) {
   if (row.holdReason) return order;
   const edition = readSquareEdition(order.request.printingOptions);
   const exhausted = emailVariablesSchema.safeParse(row.emailVariables).data?.proofEmailExhausted;
+  if (row.status === 'manual_review' && reviewedProof(row)?.qaPassed === false) return order;
   const requiresRevision =
     exhausted ||
     (row.status === 'proof_ready' &&
       row.provider === 'lulu' &&
       !isReadyLuluProof(
-        readCompletedProof(row.proof),
+        reviewedProof(row),
         edition,
         quoteSchema.safeParse(row.quote).data ?? null,
       ));
@@ -1153,7 +1277,7 @@ export async function setPrintHold(order: Order, reason: string | null) {
     );
   const row = order.fulfillment;
   const edition = readSquareEdition(order.request.printingOptions);
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   const review = readProofReview(row);
   const variables = emailVariablesSchema.safeParse(row.emailVariables).data;
   const plan = variables?.proofReviewPlan;
@@ -1264,7 +1388,7 @@ async function applyPurchaserPrintDecision(order: Order, input: PurchaserDecisio
     throw new PrintError('print_order_not_found', 'The print request was not found.', 404);
   }
   const review = readProofReview(row, input.proofVersion);
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   const current = row.proofVersion === input.proofVersion;
   const now = new Date();
   const editableOrder =
@@ -1402,7 +1526,7 @@ export async function recordPrintProofReply(
     reply.disposition === 'objection' &&
     plan &&
     receivedAt.getTime() >= Date.parse(plan.attemptedAt) &&
-    readCompletedProof(row.proof);
+    reviewedProof(row);
   const preparationLease =
     attemptedProofObjection && row.status === 'preparing' ? row.leaseId : null;
   if (
@@ -1417,7 +1541,7 @@ export async function recordPrintProofReply(
     (reply.disposition === 'approval' || reply.disposition === 'objection') &&
     !attemptedProofObjection
   ) {
-    if (!row.proofSentAt || !readCompletedProof(row.proof)) {
+    if (!row.proofSentAt || !reviewedProof(row)) {
       return replyTriage('proof_not_sent', row.proofVersion);
     }
     if (receivedAt < row.proofSentAt) {
@@ -1504,7 +1628,9 @@ function proofRevisionChanges(order: Order): Changes {
       proofEmailExhausted: undefined,
       proofReviewPlan: undefined,
     },
+    priorSourceRunId: null,
     proofVersion: row.proofVersion + 1,
+    printerAssignment: row.provider === 'manual' ? row.printerAssignment : null,
     runId: randomUUID(),
     proof: null,
     proofSentAt: null,
@@ -1526,6 +1652,23 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
   }
   const edition = readSquareEdition(order.request.printingOptions);
   if (edition) {
+    if (
+      !provider &&
+      !isAdminOrder(order) &&
+      row.status === 'proof_ready' &&
+      row.proofSentAt &&
+      !row.holdReason &&
+      !row.vendor &&
+      !readProofReview(row) &&
+      reviewedProof(row)?.qaPassed &&
+      !readPrintCancellation(order.request.printingOptions).cancellationRequestedAt &&
+      !Object.values(readProofReviewIssues(row.proofReviewIssues)).some(
+        (issue) => issue.proofVersion === row.proofVersion && !issue.resolvedAt,
+      )
+    ) {
+      // Legacy square orders can reissue their pinned edition for a first verifiable review.
+      return editableUpdate(order, proofRevisionChanges(order));
+    }
     if (!provider)
       throw new PrintError(
         'square_revision_required',
@@ -1534,7 +1677,11 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
     if (chosen === 'manual') {
       return chosen === row.provider
         ? order
-        : editableUpdate(order, { ...proofRevisionChanges(order), provider: chosen });
+        : editableUpdate(order, {
+            ...proofRevisionChanges(order),
+            printerAssignment: null,
+            provider: chosen,
+          });
     }
 
     const supplier = await authorizeSquareLuluPreparation(
@@ -1546,7 +1693,11 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
     return db.transaction(async (tx) => {
       const next = await editableUpdate(
         order,
-        { ...proofRevisionChanges(order), provider: chosen },
+        {
+          ...proofRevisionChanges(order),
+          printerAssignment: null,
+          provider: chosen,
+        },
         tx,
       );
       const [request] = await tx
@@ -1568,7 +1719,11 @@ export async function revisePrintProof(order: Order, provider?: PrintProvider) {
     luluPackageId(bindingSchema.parse(row.binding));
     validateLuluShipping(shippingSchema.parse(row.shippingSnapshot));
   }
-  return editableUpdate(order, { ...proofRevisionChanges(order), provider: chosen });
+  return editableUpdate(order, {
+    ...proofRevisionChanges(order),
+    printerAssignment: chosen === row.provider ? row.printerAssignment : null,
+    provider: chosen,
+  });
 }
 
 export async function correctSquareEdition(
@@ -1661,7 +1816,7 @@ type ShippingQuoteVersion = { confirmationId: string; proofVersion: number };
 function editableShippingQuote(order: Order, input: ShippingQuoteVersion) {
   const row = order.fulfillment;
   const quote = quoteSchema.nullable().parse(row.quote);
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   const edition = readSquareEdition(order.request.printingOptions);
   if (
     row.provider !== 'lulu' ||
@@ -1841,14 +1996,19 @@ function sameReviewedShipping(approved: PrintQuote, current: PrintQuote, allowDa
   );
 }
 
-function requirePaidProofReview(order: Order, proof: CompletedProof, automatic = false) {
+export function requirePaidProofReview(order: Order, proof: CompletedProof, automatic = false) {
   if (isAdminOrder(order)) return;
   const row = order.fulfillment;
   const review = readProofReview(row);
-  const options = emailVariablesSchema.safeParse(row.emailVariables).data;
-  if (!review && !automatic && options?.proofReviewPlan?.proofVersion !== row.proofVersion) return;
   if (
     !review ||
+    readPrintCancellation(order.request.printingOptions).cancellationRequestedAt ||
+    Object.values(readProofReviewIssues(row.proofReviewIssues)).some(
+      (issue) =>
+        issue.proofVersion === row.proofVersion &&
+        !issue.resolvedAt &&
+        issue.urgency !== 'stale_version',
+    ) ||
     review.proofIdentity !== proofReviewIdentity(row, proof) ||
     row.proofSentAt?.getTime() !== Date.parse(review.sentAt) ||
     (automatic && (!review.automaticLuluRelease || !row.nextAutomaticReleaseAt))
@@ -1920,7 +2080,7 @@ export async function submitPrintOrder(
   const row = order.fulfillment;
   if (row.status === 'submitted' || row.status === 'submitting' || row.status === 'uncertain')
     return order;
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   const quote = quoteSchema.nullable().parse(row.quote);
   const edition = readSquareEdition(order.request.printingOptions);
   const proofOnly = isStaffProof(order);
@@ -1976,7 +2136,7 @@ export async function submitPrintOrder(
   }
   if (
     !automatic &&
-    directOrderId &&
+    !adminOrder &&
     !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
   ) {
     throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
@@ -2499,19 +2659,30 @@ export async function reconcileLuluWebhook(id: string, externalId: string) {
 
 export async function reserveManualPrint(
   order: Order,
-  input: { partnerId: string; proofVersion: number; checkedInbox: true },
+  input: {
+    partnerId: string;
+    proofVersion: number;
+    checkedInbox: boolean;
+    automatic?: boolean;
+    recipient: string;
+    previewId: string;
+  },
   actor: string,
 ) {
   const edition = readSquareEdition(order.request.printingOptions);
   const row = order.fulfillment;
   const proofOnly = isStaffProof(order);
   const adminOrder = isAdminOrder(order);
-  const proof = readCompletedProof(row.proof);
+  const proof = reviewedProof(row);
   if (
     order.request.status !== 'requested' ||
     row.provider !== 'manual' ||
     requiresGround(order) ||
-    !input.checkedInbox ||
+    row.vendor ||
+    row.luluExternalId ||
+    row.leaseId ||
+    readPrintCancellation(order.request.printingOptions).cancellationRequestedAt ||
+    (input.automatic ? adminOrder : !input.checkedInbox) ||
     row.proofVersion !== input.proofVersion ||
     row.status !== 'proof_ready' ||
     row.holdReason ||
@@ -2527,10 +2698,7 @@ export async function reserveManualPrint(
         : 'The current emailed proof must pass QA before dispatch.',
     );
   }
-  if (
-    readDirectPrintOrderId(order.request.printingOptions) &&
-    !(await hasPurchaserPrintPayment(row.authorId, order.request.id))
-  ) {
+  if (!adminOrder && !(await hasPurchaserPrintPayment(row.authorId, order.request.id))) {
     throw new PrintError('print_not_paid', 'A confirmed payment is required to send this order.');
   }
   const reviewStatus = requirePaidProofReview(order, proof);
@@ -2542,12 +2710,10 @@ export async function reserveManualPrint(
     throw new PrintError('print_partner_unavailable', 'The manual print provider is unavailable.');
   const context = renderInput(order);
   requireSquareProofPageCount(edition, proof.pageCount);
-  if (edition) {
-    await Promise.all([
-      ensureProofFileAvailable(proof.interior, context, 'interior'),
-      ensureProofFileAvailable(proof.cover, context, 'cover'),
-    ]);
-  }
+  await Promise.all([
+    ensureProofFileAvailable(proof.interior, context, 'interior'),
+    ensureProofFileAvailable(proof.cover, context, 'cover'),
+  ]);
   assetFile(proof.interior, context, 'interior');
   assetFile(proof.cover, context, 'cover');
   const reservationId = randomUUID();
@@ -2565,13 +2731,21 @@ export async function reserveManualPrint(
       : null;
   const reserved = await db.transaction(async (tx) => {
     await assertDispatchPayment(tx, order);
+    await lockAssignedPrinter(tx, order, input.partnerId, input.recipient, !!input.automatic);
     const deliveryHold = await holdForProofEmailBounce(order, reviewStatus, tx);
     if (deliveryHold) return deliveryHold;
     return editableUpdate(
       order,
       {
         status: 'manual_dispatching',
-        vendor: { reservationId, partnerId: input.partnerId },
+        vendor: {
+          reservationId,
+          partnerId: input.partnerId,
+          recipient: input.recipient,
+          previewId: input.previewId,
+          reservedAt: new Date().toISOString(),
+          automatic: !!input.automatic,
+        },
         approvedBy: actor,
         approvedAt: new Date(),
       },
@@ -2610,7 +2784,8 @@ export async function finalizeManualPrint(
       'The manual dispatch reference did not match.',
     );
   }
-  if (row.status === 'manual_sent' || row.status === 'manual_uncertain') return order;
+  if (row.status === 'manual_sent' || (row.status === 'manual_uncertain' && outcome !== 'sent'))
+    return order;
   return editableUpdate(order, {
     status: outcome === 'sent' ? 'manual_sent' : 'manual_uncertain',
     vendor: { ...reservation, id: reservationId, status: outcome, tracking: [] },

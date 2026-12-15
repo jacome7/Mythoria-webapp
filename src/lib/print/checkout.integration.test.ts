@@ -12,6 +12,7 @@ import {
 import { LULU_SKUS } from '@/lib/lulu/products';
 import {
   addresses,
+  partners,
   authorCreditBalances,
   authors,
   creditLedger,
@@ -26,7 +27,7 @@ import {
 let mockDatabase: ReturnType<typeof drizzle>;
 const mockSubmit = jest.fn();
 const mockGetLuluJob = jest.fn();
-const mockGetLuluJobCosts = jest.fn();
+const mockGetLuluJobCosts = jest.fn().mockResolvedValue(undefined);
 const mockRenderOrderProof = jest.fn();
 const mockLoadPublished = jest.fn();
 const target = process.env.PRINT_TEST_DATABASE_URL;
@@ -81,11 +82,21 @@ jest.mock('@/lib/lulu/client', () => ({
   submitLuluJob: (...args: unknown[]) => mockSubmit(...args),
 }));
 
+import { getPurchaserPrintOrder } from './purchaser-orders';
+import { proofReviewIdentity } from './proof-review';
+import {
+  verifyPrinter,
+  assignPrinter,
+  eligiblePartnerCount,
+  previewPrinter,
+  sendPrinter,
+  releaseDuePartners,
+} from './partner-dispatch';
 import { getPublicPrintOptions, startPrintCheckout, setPrintSettings } from './checkout';
 import { PREMIUM_SQUARE_PACKAGE } from './premium-edition';
 import {
   correctSquareEdition,
-  finalizeManualPrint,
+  reviewLayout,
   hasPaidOrderForStory,
   pollLuluCosts,
   processPrintProof,
@@ -232,6 +243,9 @@ import {
       await setPrintSettings({ defaultProvider: 'none', maxEurPerCopy: 40 }, actor);
 
       const tickets = new Map<string, string>();
+      const printerEmails: unknown[] = [];
+      let delivery = 'sent';
+      let ticketActive = true;
       const proofEmails: unknown[] = [];
       jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
         if (String(url) === 'https://notifications.test/email/print-order-proof') {
@@ -242,6 +256,14 @@ import {
                 success: true,
                 data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
               });
+        }
+        if (String(url) === 'https://admin.test/api/tickets/print-dispatch-eligibility')
+          return Response.json({ eligible: ticketActive });
+        if (String(url).includes('admin-print-request/'))
+          return Response.json({ deliveryStatus: delivery });
+        if (String(url) === 'https://notifications.test/email/admin-print-request') {
+          printerEmails.push(JSON.parse(String(init?.body)));
+          return Response.json({ data: { deliveryStatus: delivery } });
         }
         const { orderDetails } = JSON.parse(String(init?.body)) as {
           orderDetails: { fulfillmentVersion: number; printRequestId: string };
@@ -298,6 +320,35 @@ import {
         qaCriticalCount: 0,
         issues: ['image_below_300_ppi'],
       });
+      mockRenderOrderProof.mockResolvedValueOnce({
+        interior: asset,
+        cover,
+        pageCount: 34,
+        qaPassed: false,
+        qaCriticalCount: 0,
+        issues: ['chapter_sparse_last_page'],
+        findings: [
+          {
+            code: 'chapter_sparse_last_page',
+            severity: 'warning',
+            chapterNumber: 1,
+            pageNumbers: [10],
+            nonEmptyLineCount: 2,
+          },
+        ],
+      });
+      const blocked = await processPrintProof(manual.request.id);
+      expect(blocked.fulfillment.status).toBe('manual_review');
+      expect(proofEmails).toHaveLength(0);
+      const expected = {
+        proofVersion: 1,
+        proofIdentity: proofReviewIdentity(blocked.fulfillment, { interior: asset, cover }),
+      };
+      const acceptances = await Promise.allSettled([
+        reviewLayout(blocked, expected, actor, false),
+        reviewLayout(blocked, expected, actor, false),
+      ]);
+      expect(acceptances.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
       const firstProofAttempt = await processPrintProof(manual.request.id);
       expect(firstProofAttempt.fulfillment).toMatchObject({
         status: 'pending',
@@ -307,7 +358,7 @@ import {
       expect(sent.fulfillment).toMatchObject({
         status: 'proof_ready',
         proofSentAt: expect.any(Date),
-        proof: { issues: ['image_below_300_ppi'] },
+        proof: { issues: ['chapter_sparse_last_page'], qaPassed: false },
       });
       expect(mockRenderOrderProof).toHaveBeenCalledTimes(1);
       expect(proofEmails).toHaveLength(2);
@@ -322,7 +373,19 @@ import {
       });
       expect(mockSubmit).not.toHaveBeenCalled();
 
-      const release = { partnerId: randomUUID(), proofVersion: 1, checkedInbox: true as const };
+      await expect(
+        getPurchaserPrintOrder(author.authorId, manual.request.id),
+      ).resolves.toMatchObject({
+        proof: { version: 1, sourcePageCount: 34 },
+        canApproveProof: true,
+      });
+      const release = {
+        partnerId: randomUUID(),
+        recipient: 'print@example.test',
+        previewId: 'a'.repeat(64),
+        proofVersion: 1,
+        checkedInbox: true as const,
+      };
       await expect(
         reserveManualPrint(sent, { ...release, proofVersion: 2 }, actor),
       ).rejects.toMatchObject({ code: 'manual_print_not_ready' });
@@ -333,23 +396,65 @@ import {
         decision: 'approve',
       });
       const reviewed = await withPrintTicket(manual.request.id, manual.fulfillment.ticketId!);
-      const dispatches = await Promise.allSettled([
-        reserveManualPrint(reviewed, release, actor),
-        reserveManualPrint(reviewed, release, actor),
-      ]);
-      const dispatched = dispatches.filter((entry) => entry.status === 'fulfilled');
-      expect(dispatched).toHaveLength(1);
-      expect(dispatched[0].value.proofFiles).toEqual({
-        interior: { generation: asset.generation, sha256: asset.sha256 },
-        cover: { generation: cover.generation, sha256: cover.sha256 },
+      const [partner] = await mockDatabase
+        .insert(partners)
+        .values({
+          name: 'Test printer',
+          type: 'printer',
+          email: 'print@example.test',
+          logoUrl: 'https://example.test/logo',
+        })
+        .returning();
+      const assigned = await assignPrinter(reviewed, partner.id, 1);
+      const draft = { subject: 'Print order', bodyText: 'Please print.', proofVersion: 1 };
+      const preview = await previewPrinter(assigned, draft);
+      expect(preview.bodyText).toContain('Exemplares: 1');
+      expect(preview.toEmail).toBe(partner.email);
+      await mockDatabase
+        .update(partners)
+        .set({ email: 'changed@example.test' })
+        .where(eq(partners.id, partner.id));
+      await expect(previewPrinter(assigned, draft)).rejects.toMatchObject({
+        code: 'printer_changed',
       });
-      const manualOrder = await withPrintTicket(manual.request.id, manual.fulfillment.ticketId!);
-      const finalized = await finalizeManualPrint(
-        manualOrder,
-        dispatched[0].value.reservationId,
-        'sent',
+      await mockDatabase
+        .update(partners)
+        .set({ email: partner.email })
+        .where(eq(partners.id, partner.id));
+      const consent = { actor, checkedInbox: true as const, previewId: preview.previewId };
+      await expect(
+        sendPrinter(assigned, { ...draft, bodyText: 'Changed' }, consent),
+      ).rejects.toMatchObject({ code: 'stale_preview' });
+      expect(await releaseDuePartners(manual.request.id)).toEqual([]);
+      expect(await eligiblePartnerCount()).toBeGreaterThanOrEqual(1);
+      await setPrintSettings(
+        {
+          defaultProvider: 'none',
+          maxEurPerCopy: 40,
+          automaticPartnerRelease: true,
+          inboxVerified: true,
+        },
+        actor,
       );
+      await Promise.allSettled([
+        sendPrinter(assigned, draft, consent),
+        releaseDuePartners(manual.request.id),
+        sendPrinter(assigned, draft, consent),
+      ]);
+      const finalized = await withPrintTicket(manual.request.id, manual.fulfillment.ticketId!);
       expect(finalized.fulfillment.status).toBe('manual_sent');
+      expect(printerEmails).toHaveLength(1);
+      expect(printerEmails[0]).toMatchObject({
+        toEmail: partner.email,
+        proofFiles: {
+          interior: { generation: asset.generation, sha256: asset.sha256 },
+          cover: { generation: cover.generation, sha256: cover.sha256 },
+        },
+      });
+      await setPrintSettings(
+        { defaultProvider: 'none', maxEurPerCopy: 40, automaticPartnerRelease: false },
+        actor,
+      );
       expect(mockSubmit).not.toHaveBeenCalled();
 
       const confirmationId = randomUUID();
@@ -368,7 +473,7 @@ import {
           proofSentAt: new Date(),
           proof: {
             interior: asset,
-            cover: asset,
+            cover,
             pageCount: 48,
             qaPassed: true,
             qaCriticalCount: 0,
@@ -405,6 +510,26 @@ import {
         tracking: [],
         lines: [{ external_id: externalId + '-1' }],
       });
+      const unreviewed = await withPrintTicket(request.id, fulfillment.ticketId!);
+      const sentAt = unreviewed.fulfillment.proofSentAt!;
+      await mockDatabase
+        .update(printFulfillments)
+        .set({
+          proofReviews: {
+            1: {
+              sentAt: sentAt.toISOString(),
+              approvedAt: sentAt.toISOString(),
+              durationHours: 24,
+              deadline: new Date(sentAt.getTime() + 86400000).toISOString(),
+              automaticLuluRelease: false,
+              proofIdentity: proofReviewIdentity(unreviewed.fulfillment, {
+                interior: asset,
+                cover,
+              }),
+            },
+          },
+        })
+        .where(eq(printFulfillments.printRequestId, request.id));
       const initial = await withPrintTicket(request.id, fulfillment.ticketId!);
       const approval = {
         confirmationId,
@@ -469,6 +594,111 @@ import {
         fxRateDate: '2026-11-22',
       });
 
+      // A paid, already assigned backlog order must not be sent until consent or expiry.
+      await mockDatabase
+        .update(authorCreditBalances)
+        .set({ totalCredits: form.totalCost + 20 })
+        .where(eq(authorCreditBalances.authorId, author.authorId));
+      const backlog = await startPrintCheckout({ ...form, intentId: randomUUID() }, author);
+      const backlogId = backlog.request.id;
+      const reread = () => withPrintTicket(backlogId, backlog.fulfillment.ticketId!);
+      await assignPrinter(backlog, partner.id, 1);
+      const ready = await processPrintProof(backlogId);
+      expect(ready.fulfillment.status).toBe('proof_ready');
+      await expect(
+        setPrintSettings(
+          { defaultProvider: 'none', maxEurPerCopy: 40, automaticPartnerRelease: true },
+          actor,
+        ),
+      ).rejects.toMatchObject({ code: 'inbox_verification_required' });
+      await setPrintSettings(
+        {
+          defaultProvider: 'none',
+          maxEurPerCopy: 40,
+          automaticPartnerRelease: true,
+          inboxVerified: true,
+        },
+        actor,
+      );
+      expect(await releaseDuePartners(backlogId)).toEqual([]);
+      await expect(getPurchaserPrintOrder(author.authorId, backlogId)).resolves.toMatchObject({
+        releasePlan: 'automatic',
+        reviewStatus: 'awaiting_response',
+      });
+      const oldSend = new Date(Date.now() - 25 * 3600000);
+      await mockDatabase
+        .update(printFulfillments)
+        .set({
+          proofSentAt: oldSend,
+          proofReviews: {
+            1: {
+              sentAt: oldSend.toISOString(),
+              deadline: new Date(oldSend.getTime() + 86400000).toISOString(),
+              durationHours: 24,
+              automaticLuluRelease: false,
+              proofIdentity: proofReviewIdentity(ready.fulfillment, { interior: asset, cover }),
+            },
+          },
+        })
+        .where(eq(printFulfillments.printRequestId, backlogId));
+      ticketActive = false;
+      expect(await releaseDuePartners(backlogId)).toEqual([false]);
+      expect(printerEmails).toHaveLength(1);
+      ticketActive = true;
+      delivery = 'uncertain';
+      await Promise.all([releaseDuePartners(backlogId), releaseDuePartners(backlogId)]);
+      expect(printerEmails).toHaveLength(2);
+      const uncertain = await reread();
+      expect(uncertain.fulfillment.status).toBe('manual_uncertain');
+      const vendor = uncertain.fulfillment.vendor as { reservationId: string };
+      const verified = { verifiedNotSent: true as const, reason: 'Printer confirmed no delivery' };
+      await expect(verifyPrinter(uncertain, actor, randomUUID(), verified)).rejects.toMatchObject({
+        code: 'stale_reservation',
+      });
+      await expect(
+        verifyPrinter(uncertain, actor, vendor.reservationId, verified),
+      ).rejects.toMatchObject({ code: 'delivery_pending' });
+      await mockDatabase
+        .update(printFulfillments)
+        .set({ vendor: { ...vendor, reservedAt: oldSend.toISOString() } })
+        .where(eq(printFulfillments.printRequestId, backlogId));
+      const legacyAttempt = await reread();
+      legacyAttempt.fulfillment.vendor = {
+        reservationId: vendor.reservationId,
+        partnerId: partner.id,
+        reservedAt: oldSend.toISOString(),
+      };
+      delivery = 'missing';
+      await expect(
+        verifyPrinter(legacyAttempt, actor, vendor.reservationId, verified),
+      ).rejects.toMatchObject({ code: 'legacy_recipient_unknown' });
+      expect(JSON.parse(String(jest.mocked(global.fetch).mock.lastCall?.[1]?.body))).toEqual({
+        reservationId: vendor.reservationId,
+      });
+      delivery = 'sending';
+      await expect(
+        verifyPrinter(await reread(), actor, vendor.reservationId, verified),
+      ).rejects.toMatchObject({ code: 'delivery_pending' });
+      delivery = 'failed';
+      const retry = await verifyPrinter(await reread(), actor, vendor.reservationId, verified);
+      expect(retry.fulfillment.status).toBe('proof_ready');
+      expect(await releaseDuePartners(backlogId)).toEqual([]);
+      const refreshed = await previewPrinter(retry, draft);
+      delivery = 'uncertain';
+      const resent = await sendPrinter(retry, draft, {
+        ...consent,
+        previewId: refreshed.previewId,
+      });
+      const replacement = (resent.fulfillment.vendor as { reservationId: string }).reservationId;
+      expect(replacement).not.toBe(vendor.reservationId);
+      delivery = 'sent';
+      const reconciled = await verifyPrinter(resent, actor, replacement);
+      expect(reconciled.fulfillment.status).toBe('manual_sent');
+      expect(printerEmails).toHaveLength(3);
+      await setPrintSettings(
+        { defaultProvider: 'none', maxEurPerCopy: 40, automaticPartnerRelease: false },
+        actor,
+      );
       const legacyRequestId = randomUUID();
       const legacyJobId = String(randomInt(1e12));
       const legacyTicketId = randomUUID();
