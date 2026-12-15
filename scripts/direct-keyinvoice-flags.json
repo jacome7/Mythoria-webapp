@@ -1,6 +1,7 @@
 {
   "--update-env-vars": {
     "KEYINVOICE_TAX_ID_BY_RATE_JSON": "{\"6\":\"3\",\"23\":\"1\"}",
-    "KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON": "{\"credits5\":\"Mythoria-Pack-05\",\"credits10\":\"Mythoria-Pack-10\",\"credits30\":\"Mythoria-Pack-30\",\"credits100\":\"Mythoria-Pack-100\",\"direct_ebook\":\"MYT-EBOOK\",\"direct_premium_ebook\":\"MYT-PREMIUM\",\"direct_audiobook\":\"MYT-AUDIO\",\"direct_self_print\":\"MYT-PDF\",\"direct_image_edits\":\"MYT-IMG5\",\"direct_text_edits\":\"MYT-TXT20\",\"direct_print\":\"MYT-PRINT\"}"
+    "KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON": "{\"credits5\":\"Mythoria-Pack-05\",\"credits10\":\"Mythoria-Pack-10\",\"credits30\":\"Mythoria-Pack-30\",\"credits100\":\"Mythoria-Pack-100\",\"direct_ebook\":\"MYT-EBOOK\",\"direct_premium_ebook\":\"MYT-PREMIUM\",\"direct_audiobook\":\"MYT-AUDIO\",\"direct_self_print\":\"MYT-PDF\",\"direct_image_edits\":\"MYT-IMG5\",\"direct_text_edits\":\"MYT-TXT20\",\"direct_print\":\"MYT-PRINT\"}",
+    "DIRECT_STRIPE_TAX_CODES_JSON": "{\"ebook\":\"txcd_10302000\",\"premium_ebook\":\"txcd_10302000\",\"audiobook\":\"txcd_10301000\",\"self_print\":\"txcd_10302000\",\"image_edits\":\"txcd_10105001\",\"text_edits\":\"txcd_10105001\",\"print\":\"txcd_35010000\"}"
   }
 }

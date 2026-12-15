@@ -6,7 +6,7 @@ Use this checklist for the first release. Schema installation, service deploymen
 
 - Confirm the terms, notice period, effective date and reimbursement process. The shared runbook calls for 30 days of advance notice. Check the actual notice record before converting customer balances. Retire promotions promising credits and refresh FAQs.
 - Verify a restorable full backup. Check applied migration hashes and the exact outstanding set. WebApp owns migrations 0059, 0060 and 0061. Apply them in order using the approved migration path. Do not push a development schema into the shared database. The credit guards activate when opening grants exist.
-- Confirm the inclusive VAT treatment of all seven products by customer market. Configure Stripe registrations and `DIRECT_STRIPE_TAX_CODES_JSON` for `ebook`, `premium_ebook`, `audiobook`, `self_print`, `image_edits`, `text_edits` and `print`. Check customer billing and print destination when they differ. Checkout currently requests a billing address and taxes the external share. Reconcile this basis for wallet splits and grants with the accountant.
+- The accountant confirmed Portuguese quarterly VAT, 6% for qualifying finished books and 23% for separate AI editing. Only the Stripe-funded share is invoiced automatically. Check the treatment of wallet balances and grants.
 - Map each of those keys prefixed with `direct_` in `KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON`. Confirm tax IDs and document series. Missing product codes block new Stripe-funded reservations. Missing, unsupported or inconsistent VAT stops direct invoice issuance. Compare gross, net and tax to the cent. Assign an operator for manual credit notes, including refunds that precede invoice issuance. Draft mode does not prove issuance.
 - Check [analytics release controls](analytics/privacy-release.md) on a candidate with no customer traffic. Preserve both activation timestamps, privacy pause, aggregate setting, GA destination and Ads switch. Verify consent across both hosted origins. A missing or mismatched GA receipt must allow payment without attributing the session. Leave external delivery paused until verified.
 
@@ -20,7 +20,7 @@ Deploy **Notification Engine → Story Generation Workflow → WebApp → Admin*
 
 ## Configure the first release while sales are disabled
 
-The [KeyInvoice flags file](../scripts/direct-keyinvoice-flags.json) contains the four original and seven new product IDs and the company’s 6% and 23% tax IDs. Compare these two maps with the current service before use. Merge any newer entries. The command replaces those two maps and creates a Cloud Run revision. Run it from WebApp during the approved release after migration and compatible deployment. Verify the serving revision and settings again. Configure the approved Stripe product codes separately.
+The [billing flags file](../scripts/direct-keyinvoice-flags.json) contains the four original and seven new product IDs, the company’s 6% and 23% tax IDs and all seven Stripe product codes. Compare these three maps with the current service before use. Merge any newer entries. The command replaces those three maps and creates a Cloud Run revision. Run it from WebApp during the approved release after migration and compatible deployment. Verify the serving revision and settings again.
 
 ```powershell
 gcloud.cmd run services update mythoria-webapp --project=oceanic-beach-460916-n5 --region=europe-west9 --flags-file=scripts/direct-keyinvoice-flags.json
@@ -31,6 +31,13 @@ The five-minute job was provisioned paused on 15 December 2026. After confirming
 ```powershell
 gcloud.cmd scheduler jobs resume mythoria-direct-payments-reconcile --project=oceanic-beach-460916-n5 --location=europe-west9
 ```
+
+## Stripe at launch
+
+- The sandbox already uses Portuguese domestic VAT with EU small seller enabled. Stripe Tax calculations on 15 December returned Portuguese 6% and 23% for qualifying test sales to Portugal, France and Austria. Both online eBooks use the existing downloadable digital books preset at the owner’s direction. No separate Stripe catalogue is needed.
+- During the freeze, after draining the old checkout and immediately before enabling direct sales, open [live Stripe Tax locations](https://dashboard.stripe.com/tax/locations). Confirm Portugal as head office. If absent add **Portugal → Already registered → Domestic → EU small seller Yes → Start immediately**. Confirm active. Leave OSS, IOSS and UK registration off. The Checkout request already requires billing address and includes tax in the displayed price.
+- UK addresses use the same checkout and provider eligibility checks as other addresses. Verify GB in the selected provider’s destinations. Keep the actual billing and delivery countries. In the 15 December Stripe sandbox a GB address returned zero-rated print and no collection for eBooks and AI editing. Neither result maps to the two Portuguese KeyInvoice rates. Review these invoices manually and confirm [UK obligations](https://www.gov.uk/guidance/vat-and-overseas-goods-sold-directly-to-customers-in-the-uk) with the accountant before UK sales. Do not substitute Portuguese VAT.
+- Stripe defaults to the Portuguese head office. [Lulu selects facilities automatically](https://help.api.lulu.com/en/support/solutions/articles/64000254640) and does not list Portugal. Verify actual origin with accounting before relying on the assumption for print. A destination differing from the billing country holds the invoice for review. Keep supplier release on hold until checked.
 
 ## Manual fiscal review
 

@@ -58,6 +58,7 @@ import {
   getPublicPrintOptions,
   recoverPrintCheckout,
   startPrintCheckout,
+  validateDirectPrintSelection,
 } from './checkout';
 import { validateLuluShipping } from './contracts';
 import {
@@ -314,6 +315,31 @@ describe('paid print checkout recovery', () => {
       ...(rate ? [{ ...fasterDeliveryRate, credits: rate }] : []),
     ]);
   }
+
+  it('returns the saved destination and fulfillment mode for an eligible UK order', async () => {
+    mockStatements.push(
+      [{ storyId, chapterCount: 6 }],
+      [
+        {
+          addressId: shippingId,
+          country: 'GB',
+          line1: '10 Example Street',
+          city: 'London',
+          postalCode: 'SW1A 1AA',
+        },
+      ],
+      [{ id: 'provider', availableCountries: ['GB'] }],
+      [{ defaultProvider: 'none' }],
+    );
+
+    await expect(
+      validateDirectPrintSelection({ ...fasterForm, deliveryPriority: 'normal' }, buyer, storyId, {
+        format: 'softcover',
+        copies: fasterForm.numberOfCopies,
+        delivery: 'mail',
+      }),
+    ).resolves.toEqual({ country: 'GB', providerMode: 'manual' });
+  });
 
   it('only advertises an active Faster rate where Lulu checkout is configured', async () => {
     configureA5Lulu();

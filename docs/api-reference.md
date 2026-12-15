@@ -557,6 +557,8 @@ See the [referral implementation and operations guide](referrals.md) for this se
 
 Direct-payment quote, balance, checkout and order endpoints are under `/api/direct-payments`; the WebApp owns the ledger and internal command and reconciliation routes. The feature is off unless `DIRECT_PAYMENTS_ENABLED=true`. See the [cross-service contract and rollout guide](../../docs/DIRECT_PAYMENTS.md) before changing contracts or activation.
 
+Stripe collects the billing address for externally funded orders. For printed books, checkout also records the validated delivery country and fulfillment provider mode with the payment. These details support fiscal review when invoice issuance cannot be automated.
+
 The Admin overview from `POST /api/internal/direct-payments/command` includes each order's `refundedCents`, `pendingRefundCents` and `refundableCents`. Refunds in `pending` or `requires_action` reserve part of the captured amount. Available cents exclude completed refunds and these reservations. The refund command rechecks availability and supplier eligibility before reserving another refund.
 
 `walletReturnedCents` is the total posted to the purchaser's wallet for that order. It includes a matching release of the original wallet contribution and any external funds the purchaser chose to convert to wallet balance. `convertedCents` continues to report just the external funds converted. Stripe refunds remain in `refundedCents`.

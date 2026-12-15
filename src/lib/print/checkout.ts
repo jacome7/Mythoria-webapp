@@ -520,6 +520,7 @@ export async function validateDirectPrintSelection(
       !(await checkFasterDelivery(context, shipping, selection.numberOfCopies)))
   )
     throw new DirectPaymentError('delivery_unavailable');
+  return { country: context.country, providerMode: context.providerMode };
 }
 
 export async function getCheckoutDeliveryOptions(

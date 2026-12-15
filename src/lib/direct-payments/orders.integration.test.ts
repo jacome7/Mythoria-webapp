@@ -193,8 +193,15 @@ const checkout = {
     return { product, targetId, requestKey: randomUUID(), useWallet: true };
   }
 
-  function stripeSession(order: DirectOrder, paid: boolean): Stripe.Checkout.Session {
-    const tax = paid ? Math.round((order.stripeCents * 23) / 123) : 0;
+  function stripeSession(
+    order: DirectOrder,
+    paid: boolean,
+    {
+      billingCountry = 'PT',
+      taxCountry = 'PT',
+    }: { billingCountry?: string; taxCountry?: 'PT' | 'GB' } = {},
+  ): Stripe.Checkout.Session {
+    const tax = paid && taxCountry === 'PT' ? Math.round((order.stripeCents * 23) / 123) : 0;
     return {
       id: `cs_${order.id}`,
       url: 'https://checkout.stripe.example/sandbox',
@@ -209,6 +216,7 @@ const checkout = {
         mythoriaOrderId: order.id,
       },
       payment_status: paid ? 'paid' : 'unpaid',
+      customer_details: paid ? { address: { country: billingCountry } } : null,
       payment_intent: paid
         ? {
             id: `pi_${order.id}`,
@@ -233,15 +241,15 @@ const checkout = {
               {
                 amount: tax,
                 taxable_amount: order.stripeCents - tax,
-                taxability_reason: 'standard_rated',
+                taxability_reason: taxCountry === 'PT' ? 'standard_rated' : 'not_collecting',
                 rate: {
-                  percentage: 23,
-                  effective_percentage: 23,
+                  percentage: taxCountry === 'PT' ? 23 : 20,
+                  effective_percentage: taxCountry === 'PT' ? 23 : 0,
                   inclusive: true,
                   tax_type: 'vat',
                   rate_type: 'percentage',
-                  country: 'PT',
-                  jurisdiction: 'Portugal',
+                  country: taxCountry,
+                  jurisdiction: taxCountry === 'PT' ? 'Portugal' : 'United Kingdom',
                   jurisdiction_level: 'country',
                   state: null,
                 },
@@ -253,7 +261,13 @@ const checkout = {
     } as unknown as Stripe.Checkout.Session;
   }
 
-  async function confirmExternal(order: DirectOrder) {
+  async function confirmExternal(
+    order: DirectOrder,
+    {
+      billingCountry = 'PT',
+      taxCountry = 'PT',
+    }: { billingCountry?: string; taxCountry?: 'PT' | 'GB' } = {},
+  ) {
     const open = stripeSession(order, false);
     mockStripe.checkout.sessions.create.mockResolvedValue(open);
     const pending = await syncDirectStripeOrder(order, true);
@@ -262,7 +276,7 @@ const checkout = {
       expect.objectContaining({ client_reference_id: order.id }),
       { idempotencyKey: `direct-order:${order.id}` },
     );
-    const settled = stripeSession(order, true);
+    const settled = stripeSession(order, true, { billingCountry, taxCountry });
     mockStripe.checkout.sessions.retrieve.mockResolvedValue({
       ...settled,
       amount_total: settled.amount_total! + 1,
@@ -297,11 +311,15 @@ const checkout = {
       status: 'completed',
       metadata: {
         stripe: {
+          customerDetails: { address: { country: billingCountry } },
           feeCents: 27,
           feeCurrency: 'eur',
           taxSnapshot: {
             status: 'complete',
-            taxes: [{ rate: 23, reason: 'standard_rated', country: 'PT' }],
+            taxes:
+              taxCountry === 'PT'
+                ? [{ rate: 23, reason: 'standard_rated', country: 'PT' }]
+                : [{ rate: 0, reason: 'not_collecting', country: 'GB' }],
           },
         },
       },
@@ -335,6 +353,23 @@ const checkout = {
       });
       const draft = await fiscalDocumentService.issueForCompletedStripeOrder(payment);
       expect(draft).toMatchObject({ status: 'draft', taxId: '1', vatRate: '23.00' });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('settles a UK payment and holds invoicing when Stripe reports uncollected VAT', async () => {
+    const authorId = await fixture(200);
+    const order = await reserveDirectOrder(authorId, checkoutRequest('text_edits'), checkout);
+    const payment = await confirmExternal(order, { billingCountry: 'GB', taxCountry: 'GB' });
+    expect(await getDirectBalance(authorId)).toMatchObject({ purchasedTextEdits: 20 });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const held = await fiscalDocumentService.issueForCompletedStripeOrder(payment);
+      expect(held).toMatchObject({
+        status: 'failed',
+        lastError: expect.stringContaining('requires fiscal review'),
+      });
     } finally {
       log.mockRestore();
     }

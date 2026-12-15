@@ -83,6 +83,7 @@ interface StripeCustomerDetails {
 }
 
 interface StripeCheckoutMetadata {
+  printDestination?: { country?: string; providerMode?: string };
   stripe?: {
     checkoutSessionId?: string | null;
     paymentIntentId?: string | null;
@@ -832,6 +833,18 @@ export const fiscalDocumentService = {
             taxIdByRate: config.taxIdByRate,
             fallbackTaxId: config.fallbackTaxId,
           });
+
+      if (direct && !lockedDocument.docNum) {
+        const country = customerDetails?.address?.country?.trim().toUpperCase();
+        if (!country) throw new DirectKeyInvoiceTaxHold('Stripe billing country is missing');
+        if (direct === 'print' && metadata.printDestination?.country !== country) {
+          throw new DirectKeyInvoiceTaxHold('verify delivery destination and dispatch origin');
+        }
+        const expectedRate = direct === 'image_edits' || direct === 'text_edits' ? 23 : 6;
+        if (tax.vatRate !== expectedRate) {
+          throw new DirectKeyInvoiceTaxHold('Stripe VAT differs from the approved product rate');
+        }
+      }
 
       if (config.draftOnly) {
         const lines = lineItemsFromOrder(order);

@@ -18,11 +18,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const input = directCheckoutInput.parse(body);
     if (!input.expected) return privateJson({ error: 'quote_required' }, 400);
+    let printDestination: { country: string; providerMode: string } | undefined;
     if (input.product === 'print') {
       const { validateDirectPrintSelection } = await import('@/lib/print/checkout');
       const { PrintError } = await import('@/lib/print/contracts');
       try {
-        await validateDirectPrintSelection(
+        printDestination = await validateDirectPrintSelection(
           body.printSelection,
           author,
           input.targetId,
@@ -42,11 +43,14 @@ export async function POST(request: NextRequest) {
       returnUrl,
       email: author.email,
       locale,
-      metadata: await prepareDirectCheckout(
-        request,
-        author.authorId,
-        input.expected.stripeCents > 0 ? body.analyticsContext : undefined,
-      ),
+      metadata: {
+        ...(printDestination && { printDestination }),
+        ...(await prepareDirectCheckout(
+          request,
+          author.authorId,
+          input.expected.stripeCents > 0 ? body.analyticsContext : undefined,
+        )),
+      },
       emailCampaignRecipientId: readEmailCampaignAttribution(request),
     });
     const updated = await syncDirectStripeOrder(order, true);
