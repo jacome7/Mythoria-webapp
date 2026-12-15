@@ -1,5 +1,36 @@
 {
   "HomePage": {
+    "christmasGifts": {
+      "deliveryTitle": "Ainda vai a tempo do Natal!",
+      "deliveryBody": "Encomende até sexta-feira, 18 de dezembro, para receber em Portugal antes do Natal. Ou ofereça um eBook ou audiolivro personalizado, onde quer que esteja. Prefere um presente físico? Descarregue os PDFs prontos a imprimir e imprima localmente.",
+      "lastMinuteTitle": "O presente de Natal perfeito ainda está ao seu alcance!",
+      "lastMinuteBody": "Ofereça um eBook ou audiolivro personalizado, em qualquer parte do mundo. Ou descarregue os PDFs prontos a imprimir e imprima localmente, até no próprio dia nos parceiros aderentes.",
+      "explore": "Explorar presentes de Natal",
+      "heading": "Uma história. Quatro formas de a oferecer.",
+
+      "close": "Fechar",
+      "printedAfter": "O prazo para entrega antes do Natal terminou, mas pode encomendar um livro impresso para receber mais tarde.",
+      "printed": {
+        "title": "Livro impresso",
+        "body": "Encomende até 18 de dezembro para entrega em Portugal antes do Natal.",
+        "cta": "Criar um presente impresso"
+      },
+      "local": {
+        "title": "Imprimir localmente",
+        "body": "Receba por email os PDFs da capa e do interior. Algumas gráficas parceiras podem imprimir o livro no próprio dia.",
+        "cta": "Encontrar uma gráfica parceira"
+      },
+      "ebook": {
+        "title": "eBook",
+        "body": "Partilhe a sua história online através de uma ligação.",
+        "cta": "Criar um eBook"
+      },
+      "audio": {
+        "title": "Audiolivro",
+        "body": "Depois de publicar, adicione narração paga separadamente, com música opcional, e partilhe a história.",
+        "cta": "Criar um audiolivro"
+      }
+    },
     "title": "Bem-vindo",
     "intents": {
       "christmas": {

@@ -6,6 +6,8 @@ Use this checklist for the first release. Schema installation, service deploymen
 
 ## Before changing production
 
+- Check the localized pricing cards on mobile. The standard card should highlight the free first eBook before showing the price for each subsequent book. Premium and extras have separate prices.
+- Check that printed books include the PDF option and explain separate printer charges and same-day availability. Audiobooks follow, then book editing with free manual text changes and paid AI packs.
 - Confirm the terms, notice period, effective date and reimbursement process. The shared runbook calls for 30 days of advance notice. Check the actual notice record before converting customer balances. Retire promotions promising credits and refresh FAQs.
 - Verify a restorable full backup. Check applied migration hashes and the exact outstanding set. WebApp owns migrations 0059, 0060 and 0061. Apply them in order using the approved migration path. Do not push a development schema into the shared database. The credit guards activate when opening grants exist.
 - Apply migration 0065 through the ordered WebApp migration path before recording opening grants. The cutover checks that all four credit guards are enabled. Rehearse deletion of stories with and without credit history. The foreign key clears only the deleted story reference while retaining the credit entries and balances. Once opening grants exist, the payment guard rejects creation of credit top-ups and allows reconciliation of existing orders.

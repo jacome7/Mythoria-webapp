@@ -1,6 +1,7 @@
 import HomePageClient from './HomePageClient';
+import { christmasGiftPhase } from '@/lib/christmas-gifts';
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getNow, getTranslations } from 'next-intl/server';
 import { buildStaticPageMetadata } from '@/lib/static-page-metadata';
 import { getHomepageLandingPageGuides } from '@/content/landing-pages';
 
@@ -29,6 +30,13 @@ export async function generateMetadata({
 export default async function Home({ params }: HomePageProps) {
   const { locale } = await params;
   const homepageGuides = getHomepageLandingPageGuides(locale);
+  const now = await getNow();
 
-  return <HomePageClient homepageGuides={homepageGuides} storyTemplatesEnabled />;
+  return (
+    <HomePageClient
+      homepageGuides={homepageGuides}
+      storyTemplatesEnabled
+      initialGiftPhase={christmasGiftPhase(now.getTime())}
+    />
+  );
 }

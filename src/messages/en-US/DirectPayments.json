@@ -54,33 +54,26 @@
       "create": "Create your book",
       "ebook": {
         "title": "Standard eBook",
-        "description": "Your first is free. Every eBook includes the complete illustrated story, online reading, and a share link."
+        "firstFree": "Your first eBook is completely free.",
+        "afterFirst": "Each additional standard eBook costs <strong>{price}</strong>.",
+        "description": "Every eBook includes the complete illustrated story, online reading, and a share link."
       },
       "premium_ebook": {
         "title": "Premium children’s eBook",
         "description": "An illustrated children’s book with designed spreads and text integrated into the artwork. Read and share it online."
       },
-      "premiumAvailability": "Premium is available for eligible children’s books when Experimental Features are enabled and the pilot is open.",
-      "journey": "What your book will cost",
-      "journeyDescription": "Each total includes the eBook and the selected extra. Printed totals include one copy with standard delivery. A5 totals assume up to four chapters.",
+      "premiumAvailability": "Premium is available for eligible children’s books when Experimental Features are enabled.",
       "format": "Format",
-      "firstStandard": "First standard eBook",
-      "standard": "Later standard eBooks",
-      "premium": "Premium eBook",
       "ebookOnly": "Online eBook",
-      "withAudio": "eBook + audiobook",
-      "withPdf": "eBook + print-ready PDF",
-      "withSoftcover": "eBook + A5 softcover",
-      "withHardcover": "eBook + A5 hardcover",
-      "withSquare": "eBook + square hardcover",
-      "extras": "Audiobooks, PDFs, and edits",
+      "editing": "Book editing",
+      "manualEdits": "Editing the text yourself is completely free.",
       "audiobook": {
-        "title": "Audiobook",
-        "description": "Listen to a narrated version of a book you’ve already created."
+        "title": "Audiobooks",
+        "description": "Choose a voice that suits your story. Add background music if you like."
       },
       "self_print": {
-        "title": "Print-ready PDF",
-        "description": "We email the cover and interior as two PDFs or links. You choose and pay the printer."
+        "title": "Print-ready PDFs",
+        "description": "We email you the cover and interior PDFs. Print as many copies as you like at home or with a partner. Some partners offer same-day printing. You pay the printer directly."
       },
       "image_edits": {
         "title": "5 AI image edits",
@@ -88,7 +81,7 @@
       },
       "text_edits": {
         "title": "20 AI text edits",
-        "description": "Five free AI text edits per account. Translation uses one edit per chapter. Manual text edits are free."
+        "description": "Five free AI text edits per account. Translation uses one edit per chapter."
       },
       "print": "Printed books",
       "printShipping": "Standard delivery is included in the first-copy price.",
@@ -98,7 +91,7 @@
       "hardcover": "A5 hardcover",
       "square": "Square hardcover",
       "extraChapters": "For A5 books, each chapter after the fourth costs {price} per copy.",
-      "ground": "Faster delivery costs {price} per order where available."
+      "ground": "Faster delivery costs <strong>{price}</strong> per order where available."
     },
     "resumeAmount": "Resume payment of {amount}",
     "useBalance": "Use {amount} of my balance",

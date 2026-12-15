@@ -80,7 +80,7 @@ const PartnersPageContent = () => {
         </div>
       </section>
 
-      <section ref={directoryRef}>
+      <section id="printers" className="scroll-mt-24" ref={directoryRef}>
         <PartnersDirectorySection />
       </section>
 

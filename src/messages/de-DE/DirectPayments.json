@@ -54,33 +54,26 @@
       "create": "Dein Buch erstellen",
       "ebook": {
         "title": "Standard-E-Book",
-        "description": "Dein erstes E-Book ist kostenlos. Jedes E-Book enthält die vollständige illustrierte Geschichte, eine Online-Leseansicht und einen Link zum Teilen."
+        "firstFree": "Dein erstes E-Book ist völlig kostenlos.",
+        "afterFirst": "Jedes weitere Standard-E-Book kostet <strong>{price}</strong>.",
+        "description": "Jedes E-Book enthält die vollständige illustrierte Geschichte, eine Online-Leseansicht und einen Link zum Teilen."
       },
       "premium_ebook": {
         "title": "Premium-Kinder-E-Book",
         "description": "Ein illustriertes Kinderbuch mit gestalteten Doppelseiten und Text in den Illustrationen. Lies und teile es online."
       },
-      "premiumAvailability": "Das Premium-Format ist für geeignete Kinderbücher verfügbar, wenn die experimentellen Funktionen aktiviert sind und das Pilotprogramm läuft.",
-      "journey": "Was dein Buch kostet",
-      "journeyDescription": "Jeder Gesamtpreis enthält das E-Book und die gewählte Zusatzleistung. Die Druckpreise enthalten ein Exemplar mit Standardversand. Die A5-Preise gelten für bis zu vier Kapitel.",
+      "premiumAvailability": "Das Premium-Format ist für geeignete Kinderbücher verfügbar, wenn die experimentellen Funktionen aktiviert sind.",
       "format": "Format",
-      "firstStandard": "Erstes Standard-E-Book",
-      "standard": "Weitere Standard-E-Books",
-      "premium": "Premium-E-Book",
       "ebookOnly": "Online-E-Book",
-      "withAudio": "E-Book + Hörbuch",
-      "withPdf": "E-Book + druckfertiges PDF",
-      "withSoftcover": "E-Book + A5-Softcover",
-      "withHardcover": "E-Book + A5-Hardcover",
-      "withSquare": "E-Book + quadratisches Hardcover",
-      "extras": "Hörbücher, PDFs und Bearbeitungen",
+      "editing": "Buch bearbeiten",
+      "manualEdits": "Du kannst den Text selbst völlig kostenlos bearbeiten.",
       "audiobook": {
-        "title": "Hörbuch",
-        "description": "Höre die vertonte Fassung eines Buches, das du bereits erstellt hast."
+        "title": "Hörbücher",
+        "description": "Wähle die passende Stimme für deine Geschichte. Auf Wunsch kannst du Hintergrundmusik hinzufügen."
       },
       "self_print": {
-        "title": "Druckfertiges PDF",
-        "description": "Sie erhalten Umschlag und Innenteil per E-Mail als zwei PDFs oder Links. Sie wählen und bezahlen die Druckerei selbst."
+        "title": "Druckfertige PDFs",
+        "description": "Du erhältst die PDFs für Umschlag und Innenteil per E-Mail. Drucke so viele Exemplare, wie du möchtest, zu Hause oder bei einer Partnerdruckerei. Manche drucken noch am selben Tag. Du bezahlst die Druckerei direkt."
       },
       "image_edits": {
         "title": "5 KI-Bildbearbeitungen",
@@ -88,7 +81,7 @@
       },
       "text_edits": {
         "title": "20 KI-Textbearbeitungen",
-        "description": "Fünf kostenlose KI-Textbearbeitungen pro Konto. Übersetzungen benötigen eine Bearbeitung pro Kapitel. Manuelle Textänderungen sind kostenlos."
+        "description": "Fünf kostenlose KI-Textbearbeitungen pro Konto. Übersetzungen benötigen eine Bearbeitung pro Kapitel."
       },
       "print": "Gedruckte Bücher",
       "printShipping": "Der Standardversand ist im Preis des ersten Exemplars enthalten.",
@@ -98,7 +91,7 @@
       "hardcover": "A5-Hardcover",
       "square": "Quadratisches Hardcover",
       "extraChapters": "Bei A5-Büchern kostet jedes Kapitel nach dem vierten {price} pro Exemplar.",
-      "ground": "Schnellerer Versand kostet {price} pro Bestellung, sofern verfügbar."
+      "ground": "Schnellerer Versand kostet <strong>{price}</strong> pro Bestellung, sofern verfügbar."
     },
     "resumeAmount": "Zahlung über {amount} fortsetzen",
     "useBalance": "{amount} Guthaben nutzen",

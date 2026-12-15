@@ -1,5 +1,36 @@
 {
   "HomePage": {
+    "christmasGifts": {
+      "deliveryTitle": "There’s still time for Christmas!",
+      "deliveryBody": "Order by Friday, December 18, for Christmas delivery in Portugal. Or give a personalised eBook or audiobook, wherever you are. Prefer a physical gift? Download your print-ready PDFs and print locally.",
+      "lastMinuteTitle": "The perfect Christmas gift is still within reach!",
+      "lastMinuteBody": "Give a personalised eBook or audiobook, anywhere in the world. Or download your print-ready PDFs and print locally, even on the same day at participating partners.",
+      "explore": "Explore Christmas gift options",
+      "heading": "One story. Four ways to give it.",
+
+      "close": "Close",
+      "printedAfter": "The Christmas delivery deadline has passed, but you can still order a printed book for later.",
+      "printed": {
+        "title": "Printed book",
+        "body": "Order by December 18 for Christmas delivery in Portugal.",
+        "cta": "Create a printed gift"
+      },
+      "local": {
+        "title": "Print locally",
+        "body": "Request cover and interior PDFs by email and print locally, even on the same day where available.",
+        "cta": "Find a print partner"
+      },
+      "ebook": {
+        "title": "eBook",
+        "body": "Share your story online with a link.",
+        "cta": "Create an eBook"
+      },
+      "audio": {
+        "title": "Audiobook",
+        "body": "Once your story is published, add narration with optional music for an extra fee. Then share the story link.",
+        "cta": "Create an audiobook"
+      }
+    },
     "title": "Welcome",
     "intents": {
       "christmas": {

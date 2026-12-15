@@ -1,5 +1,36 @@
 {
   "HomePage": {
+    "christmasGifts": {
+      "deliveryTitle": "Es ist noch Zeit bis Weihnachten!",
+      "deliveryBody": "Bestelle bis Freitag, 18. Dezember, für eine Lieferung in Portugal vor Weihnachten. Oder verschenke ein personalisiertes eBook oder Hörbuch, wo immer du bist. Lieber ein Geschenk zum Anfassen? Lade deine druckfertigen PDFs herunter und lass sie vor Ort drucken.",
+      "lastMinuteTitle": "Das perfekte Weihnachtsgeschenk ist noch in Reichweite!",
+      "lastMinuteBody": "Verschenke ein personalisiertes eBook oder Hörbuch, überall auf der Welt. Oder lade deine druckfertigen PDFs herunter und lass sie vor Ort drucken, bei teilnehmenden Partnern sogar am selben Tag.",
+      "explore": "Weihnachtsgeschenke entdecken",
+      "heading": "Eine Geschichte. Vier Arten, sie zu verschenken.",
+
+      "close": "Schließen",
+      "printedAfter": "Die Bestellfrist für eine Lieferung zu Weihnachten ist vorbei. Du kannst weiterhin ein gedrucktes Buch für später bestellen.",
+      "printed": {
+        "title": "Gedrucktes Buch",
+        "body": "Bestelle bis zum 18. Dezember für eine Lieferung in Portugal vor Weihnachten.",
+        "cta": "Gedrucktes Geschenk erstellen"
+      },
+      "local": {
+        "title": "Vor Ort drucken",
+        "body": "Fordere die PDFs für Umschlag und Innenteil per E-Mail an und lass sie vor Ort drucken, wo verfügbar sogar am selben Tag.",
+        "cta": "Druckpartner finden"
+      },
+      "ebook": {
+        "title": "eBook",
+        "body": "Teile deine Geschichte online über einen Link.",
+        "cta": "eBook erstellen"
+      },
+      "audio": {
+        "title": "Hörbuch",
+        "body": "Füge nach der Veröffentlichung eine separat bezahlte Vertonung mit optionaler Musik hinzu und teile deine Geschichte.",
+        "cta": "Hörbuch erstellen"
+      }
+    },
     "title": "Willkommen",
     "intents": {
       "christmas": {

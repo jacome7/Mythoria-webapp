@@ -54,33 +54,26 @@
       "create": "Criar o seu livro",
       "ebook": {
         "title": "E-book standard",
-        "description": "O primeiro é grátis. Cada e-book inclui a história ilustrada completa, leitura online e um link para partilhar."
+        "firstFree": "O seu primeiro e-book é totalmente grátis.",
+        "afterFirst": "Cada e-book standard adicional custa <strong>{price}</strong>.",
+        "description": "Cada e-book inclui a história ilustrada completa, leitura online e um link para partilhar."
       },
       "premium_ebook": {
         "title": "E-book infantil premium",
         "description": "Um livro infantil ilustrado, com páginas compostas em dupla e texto integrado nas ilustrações. Leia-o e partilhe-o online."
       },
-      "premiumAvailability": "O formato premium está disponível para livros infantis elegíveis quando as funcionalidades experimentais estão ativas e o programa piloto está aberto.",
-      "journey": "Quanto custa o seu livro",
-      "journeyDescription": "Cada total inclui o e-book e o extra selecionado. Os totais de impressão incluem um exemplar e entrega normal. Os totais A5 consideram até quatro capítulos.",
+      "premiumAvailability": "O formato premium está disponível para livros infantis elegíveis quando as funcionalidades experimentais estão ativas.",
       "format": "Formato",
-      "firstStandard": "Primeiro e-book standard",
-      "standard": "E-books standard seguintes",
-      "premium": "E-book premium",
       "ebookOnly": "E-book online",
-      "withAudio": "E-book + audiolivro",
-      "withPdf": "E-book + PDF para impressão",
-      "withSoftcover": "E-book + capa mole A5",
-      "withHardcover": "E-book + capa dura A5",
-      "withSquare": "E-book + capa dura quadrada",
-      "extras": "Audiolivros, PDFs e edições",
+      "editing": "Edição do livro",
+      "manualEdits": "Editar o texto manualmente é totalmente grátis.",
       "audiobook": {
-        "title": "Audiolivro",
-        "description": "Ouça uma versão narrada de um livro que já criou."
+        "title": "Audiolivros",
+        "description": "Escolha a voz que melhor combina com a sua história. Se quiser, adicione música de fundo."
       },
       "self_print": {
-        "title": "PDF pronto para impressão",
-        "description": "Enviamos a capa e o miolo por e-mail em dois PDFs ou ligações. Escolha a gráfica e pague-lhe diretamente."
+        "title": "PDFs prontos para impressão",
+        "description": "Enviamos os PDFs da capa e do miolo por e-mail. Imprima quantos exemplares quiser em casa ou numa gráfica parceira. Algumas imprimem no próprio dia. Pague diretamente à gráfica."
       },
       "image_edits": {
         "title": "5 edições de imagem com IA",
@@ -88,7 +81,7 @@
       },
       "text_edits": {
         "title": "20 edições de texto com IA",
-        "description": "Cinco edições de texto com IA grátis por conta. A tradução usa uma edição por capítulo. As alterações manuais ao texto são grátis."
+        "description": "Cinco edições de texto com IA grátis por conta. A tradução usa uma edição por capítulo."
       },
       "print": "Livros impressos",
       "printShipping": "A entrega normal está incluída no preço do primeiro exemplar.",
@@ -98,7 +91,7 @@
       "hardcover": "Capa dura A5",
       "square": "Capa dura quadrada",
       "extraChapters": "Nos livros A5, cada capítulo após o quarto custa {price} por exemplar.",
-      "ground": "A entrega mais rápida custa {price} por pedido, quando disponível."
+      "ground": "A entrega mais rápida custa <strong>{price}</strong> por pedido, quando disponível."
     },
     "resumeAmount": "Retomar pagamento de {amount}",
     "useBalance": "Usar {amount} do saldo",

@@ -1,5 +1,36 @@
 {
   "HomePage": {
+    "christmasGifts": {
+      "deliveryTitle": "Il est encore temps pour Noël !",
+      "deliveryBody": "Commandez avant le vendredi 18 décembre pour une livraison au Portugal avant Noël. Ou offrez un eBook ou un livre audio personnalisé, où que vous soyez. Vous préférez un cadeau physique ? Téléchargez vos PDF prêts à imprimer et faites-les imprimer près de chez vous.",
+      "lastMinuteTitle": "Le cadeau de Noël idéal est encore à portée de main !",
+      "lastMinuteBody": "Offrez un eBook ou un livre audio personnalisé, partout dans le monde. Ou téléchargez vos PDF prêts à imprimer et faites-les imprimer localement, même le jour même chez les partenaires participants.",
+      "explore": "Découvrir les cadeaux de Noël",
+      "heading": "Une histoire. Quatre façons de l’offrir.",
+
+      "close": "Fermer",
+      "printedAfter": "La date limite de livraison pour Noël est passée, mais vous pouvez toujours commander un livre imprimé pour plus tard.",
+      "printed": {
+        "title": "Livre imprimé",
+        "body": "Commandez avant le 18 décembre pour une livraison au Portugal avant Noël.",
+        "cta": "Créer un cadeau imprimé"
+      },
+      "local": {
+        "title": "Impression locale",
+        "body": "Demandez par e-mail les PDF de la couverture et de l’intérieur et faites-les imprimer localement, même le jour même lorsque c’est possible.",
+        "cta": "Trouver un imprimeur partenaire"
+      },
+      "ebook": {
+        "title": "eBook",
+        "body": "Partagez votre histoire en ligne grâce à un lien.",
+        "cta": "Créer un eBook"
+      },
+      "audio": {
+        "title": "Livre audio",
+        "body": "Après publication, ajoutez une narration payante séparément, avec musique facultative, et partagez votre histoire.",
+        "cta": "Créer un livre audio"
+      }
+    },
     "title": "Accueillir",
     "intents": {
       "christmas": {

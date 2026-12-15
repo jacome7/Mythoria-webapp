@@ -12,30 +12,19 @@ import {
 } from '@/lib/direct-payments/catalog';
 import { formatEuros } from './checkout-client';
 
-const options = [
-  { key: 'audiobook', icon: Headphones },
-  { key: 'self_print', icon: Download },
+const editOptions = [
   { key: 'image_edits', icon: Paintbrush },
   { key: 'text_edits', icon: PenLine },
 ] as const;
 
-const journeyOptions = [
-  { name: 'ebookOnly', standard: 0, premium: 0 },
-  { name: 'withAudio', standard: DIRECT_PRICES.audiobook, premium: DIRECT_PRICES.audiobook },
-  { name: 'withPdf', standard: DIRECT_PRICES.self_print, premium: DIRECT_PRICES.self_print },
-  { name: 'withSoftcover', standard: DIRECT_PRINT_PRICES.softcover.firstCopy },
-  { name: 'withHardcover', standard: DIRECT_PRINT_PRICES.hardcover.firstCopy },
-  { name: 'withSquare', premium: DIRECT_PRINT_PRICES.square.firstCopy },
-] as const;
-
-function PriceComparison({
+function PrintPrices({
   formatLabel,
   columns,
   rows,
 }: {
   formatLabel: string;
   columns: string[];
-  rows: { label: string; amounts: (string | null)[] }[];
+  rows: { label: string; amounts: string[] }[];
 }) {
   return (
     <>
@@ -44,20 +33,17 @@ function PriceComparison({
           <li key={label} className="min-w-0 rounded-xl border border-base-300 bg-base-100 p-4">
             <h3 className="mb-2 font-semibold">{label}</h3>
             <dl className="divide-y divide-base-300 text-sm">
-              {amounts.map(
-                (amount, index) =>
-                  amount !== null && (
-                    <div
-                      key={columns[index]}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5"
-                    >
-                      <dt>{columns[index]}</dt>
-                      <dd className="whitespace-nowrap text-right font-semibold tabular-nums">
-                        {amount}
-                      </dd>
-                    </div>
-                  ),
-              )}
+              {amounts.map((amount, index) => (
+                <div
+                  key={columns[index]}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5"
+                >
+                  <dt>{columns[index]}</dt>
+                  <dd className="whitespace-nowrap text-right font-semibold tabular-nums">
+                    {amount}
+                  </dd>
+                </div>
+              ))}
             </dl>
           </li>
         ))}
@@ -81,7 +67,7 @@ function PriceComparison({
                 <th scope="row">{label}</th>
                 {amounts.map((amount, index) => (
                   <td key={columns[index]} className="whitespace-nowrap text-right tabular-nums">
-                    {amount ?? '—'}
+                    {amount}
                   </td>
                 ))}
               </tr>
@@ -117,7 +103,21 @@ export default function DirectPricing() {
           >
             <BookOpen className="text-primary" size={26} aria-hidden="true" />
             <h2 className="text-xl font-semibold">{t(`pricing.${key}.title`)}</h2>
-            <p className="text-2xl font-bold">{euros(DIRECT_PRICES[key])}</p>
+            {key === 'ebook' ? (
+              <>
+                <strong className="block rounded-lg bg-primary/10 px-3 py-2 text-lg leading-snug text-balance text-primary">
+                  {t('pricing.ebook.firstFree')}
+                </strong>
+                <p className="font-medium text-balance">
+                  {t.rich('pricing.ebook.afterFirst', {
+                    price: euros(DIRECT_PRICES.ebook),
+                    strong: (amount) => <strong className="font-bold">{amount}</strong>,
+                  })}
+                </p>
+              </>
+            ) : (
+              <p className="text-2xl font-bold">{euros(DIRECT_PRICES[key])}</p>
+            )}
             <p>{t(`pricing.${key}.description`)}</p>
             {key === 'premium_ebook' && (
               <p className="text-sm text-base-content/75">{t('pricing.premiumAvailability')}</p>
@@ -126,48 +126,12 @@ export default function DirectPricing() {
         ))}
       </section>
 
-      <section className="space-y-4" aria-labelledby="journey-prices">
-        <h2 id="journey-prices" className="text-2xl font-bold">
-          {t('pricing.journey')}
-        </h2>
-        <p className="text-sm">{t('pricing.journeyDescription')}</p>
-        <PriceComparison
-          formatLabel={t('pricing.format')}
-          columns={[t('pricing.firstStandard'), t('pricing.standard'), t('pricing.premium')]}
-          rows={journeyOptions.map((option) => ({
-            label: t(`pricing.${option.name}`),
-            amounts: [
-              'standard' in option ? euros(option.standard) : null,
-              'standard' in option ? euros(DIRECT_PRICES.ebook + option.standard) : null,
-              'premium' in option ? euros(DIRECT_PRICES.premium_ebook + option.premium) : null,
-            ],
-          }))}
-        />
-      </section>
-
-      <section aria-labelledby="extras-prices" className="space-y-4">
-        <h2 id="extras-prices" className="text-2xl font-bold">
-          {t('pricing.extras')}
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {options.map(({ key, icon: Icon }) => (
-            <div className="space-y-2 rounded-xl border border-base-300 bg-base-100 p-4" key={key}>
-              <h3 className="flex items-center gap-2 font-semibold">
-                <Icon aria-hidden="true" size={18} /> {t(`pricing.${key}.title`)}
-              </h3>
-              <p className="font-bold">{euros(DIRECT_PRICES[key])}</p>
-              <p className="text-sm">{t(`pricing.${key}.description`)}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section aria-labelledby="print-prices" className="space-y-4">
         <h2 id="print-prices" className="text-2xl font-bold">
           {t('pricing.print')}
         </h2>
         <p className="text-sm">{t('pricing.printShipping')}</p>
-        <PriceComparison
+        <PrintPrices
           formatLabel={t('pricing.format')}
           columns={[t('pricing.firstCopy'), t('pricing.extraCopy')]}
           rows={Object.entries(DIRECT_PRINT_PRICES).map(([format, price]) => ({
@@ -179,14 +143,45 @@ export default function DirectPricing() {
           {t('pricing.extraChapters', { price: euros(DIRECT_PRINT_EXTRA_CHAPTER_CENTS) })}
         </p>
         <p className="text-sm">
-          {t('pricing.ground', { price: euros(DIRECT_PRINT_GROUND_CENTS) })}
+          {t.rich('pricing.ground', {
+            price: euros(DIRECT_PRINT_GROUND_CENTS),
+            strong: (amount) => <strong className="font-bold">{amount}</strong>,
+          })}
         </p>
+        <div className="space-y-2 rounded-xl border border-base-300 bg-base-100 p-4">
+          <h3 className="flex items-center gap-2 font-semibold">
+            <Download aria-hidden="true" size={18} /> {t('pricing.self_print.title')}
+          </h3>
+          <p className="font-bold">{euros(DIRECT_PRICES.self_print)}</p>
+          <p className="text-sm">{t('pricing.self_print.description')}</p>
+        </div>
       </section>
 
-      <div className="space-y-2 rounded-xl bg-base-200 p-4">
-        <h2 className="font-semibold">{t('balance')}</h2>
-        <p className="text-sm">{t('balanceDescription')}</p>
-      </div>
+      <section aria-labelledby="audio-prices" className="space-y-3">
+        <h2 id="audio-prices" className="flex items-center gap-2 text-2xl font-bold">
+          <Headphones aria-hidden="true" size={22} /> {t('pricing.audiobook.title')}
+        </h2>
+        <p className="text-xl font-bold">{euros(DIRECT_PRICES.audiobook)}</p>
+        <p>{t('pricing.audiobook.description')}</p>
+      </section>
+
+      <section aria-labelledby="editing-prices" className="space-y-4">
+        <h2 id="editing-prices" className="text-2xl font-bold">
+          {t('pricing.editing')}
+        </h2>
+        <p className="font-semibold">{t('pricing.manualEdits')}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {editOptions.map(({ key, icon: Icon }) => (
+            <div className="space-y-2 rounded-xl border border-base-300 bg-base-100 p-4" key={key}>
+              <h3 className="flex items-center gap-2 font-semibold">
+                <Icon aria-hidden="true" size={18} /> {t(`pricing.${key}.title`)}
+              </h3>
+              <p className="font-bold">{euros(DIRECT_PRICES[key])}</p>
+              <p className="text-sm">{t(`pricing.${key}.description`)}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <FaqComponent
         initialSection="credits-pricing-and-payments"

@@ -54,33 +54,26 @@
       "create": "Créer votre livre",
       "ebook": {
         "title": "E-book standard",
-        "description": "Le premier est gratuit. Chaque e-book comprend l’histoire illustrée complète, la lecture en ligne et un lien de partage."
+        "firstFree": "Votre premier e-book est entièrement gratuit.",
+        "afterFirst": "Chaque e-book standard supplémentaire coûte <strong>{price}</strong>.",
+        "description": "Chaque e-book comprend l’histoire illustrée complète, la lecture en ligne et un lien de partage."
       },
       "premium_ebook": {
         "title": "E-book jeunesse premium",
         "description": "Un livre jeunesse illustré, avec une mise en page en doubles pages et du texte intégré aux illustrations. Lisez-le et partagez-le en ligne."
       },
-      "premiumAvailability": "Le format premium est disponible pour les livres jeunesse éligibles lorsque les fonctionnalités expérimentales sont activées et que le programme pilote est ouvert.",
-      "journey": "Combien coûtera votre livre",
-      "journeyDescription": "Chaque total comprend l’e-book et l’option choisie. Les totaux imprimés comprennent un exemplaire et la livraison standard. Les prix A5 supposent un maximum de quatre chapitres.",
+      "premiumAvailability": "Le format premium est disponible pour les livres jeunesse éligibles lorsque les fonctionnalités expérimentales sont activées.",
       "format": "Format",
-      "firstStandard": "Premier e-book standard",
-      "standard": "E-books standard suivants",
-      "premium": "E-book premium",
       "ebookOnly": "E-book en ligne",
-      "withAudio": "E-book + livre audio",
-      "withPdf": "E-book + PDF prêt à imprimer",
-      "withSoftcover": "E-book + broché A5",
-      "withHardcover": "E-book + relié A5",
-      "withSquare": "E-book + relié carré",
-      "extras": "Livres audio, PDF et retouches",
+      "editing": "Modification du livre",
+      "manualEdits": "Modifier vous-même le texte est entièrement gratuit.",
       "audiobook": {
-        "title": "Livre audio",
-        "description": "Écoutez une version narrée d’un livre que vous avez déjà créé."
+        "title": "Livres audio",
+        "description": "Choisissez la voix qui convient à votre histoire. Ajoutez une musique de fond si vous le souhaitez."
       },
       "self_print": {
-        "title": "PDF prêt à imprimer",
-        "description": "Nous envoyons la couverture et l’intérieur par e-mail sous forme de deux PDF ou liens. Vous choisissez et réglez l’imprimeur."
+        "title": "PDF prêts à imprimer",
+        "description": "Vous recevez par e-mail les PDF de la couverture et des pages intérieures. Imprimez autant d’exemplaires que vous le souhaitez chez vous ou chez un imprimeur partenaire. Certains proposent l’impression le jour même. Vous payez directement l’imprimeur."
       },
       "image_edits": {
         "title": "5 retouches d’image par IA",
@@ -88,7 +81,7 @@
       },
       "text_edits": {
         "title": "20 retouches de texte par IA",
-        "description": "Cinq retouches de texte par IA gratuites par compte. La traduction utilise une retouche par chapitre. Les modifications manuelles du texte sont gratuites."
+        "description": "Cinq retouches de texte par IA gratuites par compte. La traduction utilise une retouche par chapitre."
       },
       "print": "Livres imprimés",
       "printShipping": "La livraison standard est incluse dans le prix du premier exemplaire.",
@@ -98,7 +91,7 @@
       "hardcover": "Relié A5",
       "square": "Relié carré",
       "extraChapters": "Pour les livres A5, chaque chapitre après le quatrième coûte {price} par exemplaire.",
-      "ground": "La livraison plus rapide coûte {price} par commande, lorsqu’elle est disponible."
+      "ground": "La livraison plus rapide coûte <strong>{price}</strong> par commande, lorsqu’elle est disponible."
     },
     "resumeAmount": "Reprendre le paiement de {amount}",
     "useBalance": "Utiliser {amount} de mon solde",

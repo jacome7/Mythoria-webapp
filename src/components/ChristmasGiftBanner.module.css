@@ -1,0 +1,224 @@
+.banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(0.9rem, 3vw, 1.65rem);
+  width: min(calc(100% - 2rem), 68rem);
+  margin: clamp(0.875rem, 2.5vw, 1.5rem) auto;
+  padding: clamp(0.8rem, 2.2vw, 1.25rem) clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid #827546;
+  border-radius: 1.25rem;
+  background: linear-gradient(110deg, #173e35, #22463d 65%, #173b33);
+  box-shadow:
+    inset 0 0 0 3px #ffffff0f,
+    0 6px 16px #2b30231c;
+  color: #fff7df;
+}
+
+.giftImage {
+  width: clamp(3rem, 8vw, 5rem);
+  height: auto;
+  filter: drop-shadow(0 3px 4px #0e2b245e);
+}
+
+.bannerHeading,
+.dialogHeading {
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 700;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.banner > div > h2.bannerHeading {
+  color: #fff7df;
+  font-size: clamp(1.35rem, 2.6vw, 1.9rem);
+}
+
+.bannerBody {
+  margin-top: 0.3rem;
+  color: #f0e7ce;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.explore {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #e8ca85;
+  border-radius: 9999px;
+  background: #f4dfac;
+  color: #233832;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.explore:hover {
+  background: #fff0c8;
+}
+
+.explore:focus-visible {
+  outline: 2px solid #fff4d8;
+  outline-offset: 3px;
+}
+
+.dialog {
+  box-sizing: border-box;
+  width: min(calc(100% - 2rem), 50rem);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 1rem;
+  border: 1px solid #ba9c59;
+  border-radius: 1.4rem;
+  background: #fffaf0;
+  color: #203d34;
+  box-shadow: 0 24px 64px #16292060;
+}
+
+.dialog::backdrop {
+  background: #10251fc2;
+}
+
+.dialogPanel {
+  padding: clamp(1rem, 4vw, 1.75rem);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.dialogHeading {
+  font-size: clamp(1.55rem, 4vw, 2.15rem);
+}
+
+.close {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid #ddd2b5;
+  border-radius: 50%;
+  background: #fffdf6;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: #f8ebca;
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.95rem;
+  border: 1px solid #e0d4b8;
+  border-radius: 0.9rem;
+  background: #fffdf7;
+}
+
+.optionHeading {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.optionIcon {
+  display: grid;
+  width: 2.3rem;
+  height: 2.3rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.65rem;
+  background: #f2e6c6;
+  color: #264b3c;
+}
+
+.option p {
+  color: #46534b;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.optionLink {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.4rem;
+  color: #205346;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.optionLink {
+  margin-top: auto;
+}
+
+.optionLink:hover {
+  color: #132f29;
+}
+
+.close:focus-visible,
+.optionLink:focus-visible {
+  outline: 2px solid #286453;
+  outline-offset: 2px;
+}
+
+.explore svg,
+.optionLink svg {
+  flex: none;
+}
+
+@media (max-width: 47.99rem) {
+  .banner {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.7rem 0.75rem;
+  }
+
+  .banner > div {
+    display: contents;
+  }
+
+  .bannerBody,
+  .explore {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+
+  .explore {
+    justify-self: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .options {
+    grid-template-columns: 1fr;
+  }
+}

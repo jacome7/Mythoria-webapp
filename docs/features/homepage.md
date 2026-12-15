@@ -1,5 +1,11 @@
 # Homepage (Mythoria Home Experience)
 
+## Christmas 2026 gift options
+
+The localized homepage shows a gift banner above the hero from December 15 through 25, Lisbon time. Through December 18 the dialog leads with Christmas delivery in Portugal. At midnight on December 19 it promotes local printing and digital gifts, moving physical delivery to the end and explaining that the deadline has passed. At midnight on December 26 the banner disappears and any open gift dialog closes. These dates apply only in 2026 and are independent of the seasonal artwork and story intent.
+
+The printer link opens the printer directory. The other gift links open the Christmas creation flow.
+
 ## Purpose
 
 The Homepage is the first-touch experience for Mythoria. It showcases what the platform does, who it is for, and how to get started. Visitors can explore sample stories, understand the creation flow, and jump into story creation or sign-up.

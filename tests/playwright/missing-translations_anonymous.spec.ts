@@ -59,6 +59,37 @@ async function gotoAndCheck(page: Page, fullPath: string) {
   expect(errorLike).toBeLessThan(2);
 }
 
+test('standard pricing highlights the free first eBook before the price for later books', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/en-US/pricing');
+  const card = page.getByRole('heading', { name: 'Standard eBook', exact: true }).locator('..');
+  await expect(card.locator(':scope > strong')).toHaveText('Your first eBook is completely free.');
+  const laterPrice = card.locator('strong + p');
+  await expect(laterPrice).toHaveText('Each additional standard eBook costs €5.00.');
+  await expect(laterPrice.locator('strong')).toHaveText('€5.00');
+});
+
+test('pricing groups PDFs with print and lists audio before editing', async ({ page }) => {
+  await page.goto('/en-US/pricing');
+  await expect(page.getByText('What your book will cost')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Mythoria balance', exact: true })).toHaveCount(0);
+  await expect(page.locator('main section[aria-labelledby$="-prices"] > h2')).toHaveText([
+    'Printed books',
+    'Audiobooks',
+    'Book editing',
+  ]);
+  const print = page.getByRole('region', { name: 'Printed books' });
+  await expect(print.getByText(/Faster delivery costs/).locator('strong')).toHaveText('€9.00');
+  await expect(print.getByText('Print-ready PDFs')).toBeVisible();
+  await expect(print.getByText('€4.00')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Audiobooks' })).toContainText('€3.00');
+  const editing = page.getByRole('region', { name: 'Book editing' });
+  await expect(editing).toContainText('Editing the text yourself is completely free.');
+  await expect(editing.getByText('€2.50')).toHaveCount(2);
+});
+
 test('all anonymous locale pages contain complete translations', async ({ page }) => {
   await page.addInitScript((tag: string) => {
     (window as unknown as { __i18nMissingLogs: string[] }).__i18nMissingLogs = [];

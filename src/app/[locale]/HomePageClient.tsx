@@ -1,6 +1,13 @@
 'use client';
 
 import Image from 'next/image';
+import { useSyncExternalStore } from 'react';
+import ChristmasGiftBanner from '@/components/ChristmasGiftBanner';
+import {
+  christmasGiftPhase,
+  subscribeToChristmasGifts,
+  type ChristmasGiftPhase,
+} from '@/lib/christmas-gifts';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Show } from '@clerk/nextjs';
@@ -14,6 +21,7 @@ import PaperCutHero from '@/components/papercut/PaperCutHero';
 import HomepageBookGallery from '@/components/HomepageBookGallery';
 
 interface HomePageClientProps {
+  initialGiftPhase?: ChristmasGiftPhase;
   storyTemplatesEnabled?: boolean;
   homepageGuides?: Array<{
     href: string;
@@ -22,7 +30,17 @@ interface HomePageClientProps {
   }>;
 }
 
+function ChristmasCampaign({ initialPhase }: { initialPhase: ChristmasGiftPhase }) {
+  const phase = useSyncExternalStore(
+    subscribeToChristmasGifts,
+    () => christmasGiftPhase(Date.now()),
+    () => initialPhase,
+  );
+  return phase === 'hidden' ? null : <ChristmasGiftBanner phase={phase} />;
+}
+
 export default function HomePageClient({
+  initialGiftPhase,
   homepageGuides = [],
   storyTemplatesEnabled = false,
 }: HomePageClientProps) {
@@ -31,6 +49,7 @@ export default function HomePageClient({
 
   return (
     <div className="homepage-paper-bg min-h-screen text-base-content">
+      {initialGiftPhase && <ChristmasCampaign initialPhase={initialGiftPhase} />}
       <PaperCutHero />
       <HomepageBookGallery storyTemplatesEnabled={storyTemplatesEnabled} />
       <div className="container mx-auto px-4 py-4">
