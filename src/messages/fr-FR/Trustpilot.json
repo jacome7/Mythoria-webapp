@@ -18,7 +18,7 @@
   "widgetError": "Impossible de charger le formulaire. Utilisez le lien vers le profil.",
   "opensNewTab": "Ouvre un nouvel onglet",
   "invitationLabel": "Recevoir une invitation Trustpilot",
-  "invitationDescription": "Autorisez Mythoria à partager votre adresse e-mail, votre langue et une référence aléatoire avec Trustpilot pour recevoir une invitation facultative. Vous pouvez retirer cette autorisation dans votre profil. Ce choix est distinct du consentement aux e-mails marketing.",
+  "invitationDescription": "Sept jours après la fin de votre première tentative de création d’un livre, Mythoria pourra transmettre votre adresse e-mail, votre langue et une référence aléatoire à Trustpilot pour une seule invitation facultative. D’ici là, vous pouvez retirer votre accord dans votre profil. Ce choix est indépendant des e-mails marketing.",
   "invitationSaving": "Enregistrement…",
   "invitationSaved": "Préférence enregistrée.",
   "invitationError": "Impossible d’enregistrer la préférence. Réessayez.",

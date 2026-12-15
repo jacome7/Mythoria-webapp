@@ -129,7 +129,7 @@
       "note": "No other third-party receives identifiable data unless you explicitly integrate optional services (e.g. payment, mailing list), in which case those processors will be listed here before activation.",
       "trustpilot": {
         "title": "Trustpilot review invitations",
-        "description": "With your permission, we share your email address, language and a random reference with Trustpilot so it can send one optional review invitation. No story content is shared. Trustpilot handles its review service independently; see its privacy policy. If your email changes, we ask for permission again. Withdrawing in your profile stops future transfers; for an invitation already transferred, contact us.",
+        "description": "With your separate permission, Mythoria waits seven days after your first attempt to create a book ends, even if it was unsuccessful. Only then may we share your email address, language and a random reference with Trustpilot to request one immediate review invitation. You can withdraw permission in your profile to stop the transfer. Once we share the data, we cannot guarantee individual cancellation. This choice is independent of marketing consent. We never share your story. Changing your email address invalidates your permission. Trustpilot operates its review service under its own privacy policy.",
         "publication": "Mythoria is responsible for invitation data. Trustpilot processes it on our behalf. Contact Mythoria to exercise your rights about an invitation. Only if you choose to publish a review will your review and display name appear publicly under Trustpilot’s own rules.",
         "privacyLink": "Read Trustpilot’s privacy policy"
       }

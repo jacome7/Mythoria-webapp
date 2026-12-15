@@ -12,6 +12,8 @@ import { notificationFetch } from '@/lib/notification-client';
 import { getTrustpilotConfig } from './config';
 
 const policyVersion = 'trustpilot-v1';
+// The worker may transfer data starting at this exact instant, never before it.
+const invitationDelayMs = 7 * 86_400_000;
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 type Grant = typeof permissions.$inferSelect;
 type Change = { granted: boolean; revision: string };
@@ -71,7 +73,7 @@ export async function invitationPreference(
     const [grant] = await tx.select().from(permissions).where(eq(permissions.authorId, authorId));
     const current = snapshot(authorId, emailDigest, grant);
     const cutoff = Date.parse(process.env.TRUSTPILOT_INVITATIONS_START_AT ?? '');
-    let available = false;
+    let grantTime: Date | undefined;
     if (getTrustpilotConfig().invitations && Number.isFinite(cutoff)) {
       // Apply the window only AFTER finding the first experience. Never backfill an older customer.
       const [first] = await tx
@@ -95,21 +97,23 @@ export async function invitationPreference(
         .limit(1);
       const ended = first?.terminalAt?.getTime();
       const now = Date.now();
-      available =
+      if (
         !!first?.orderId &&
         !!ended &&
         ended >= cutoff &&
         ended <= now &&
-        now - ended <= 7 * 86400000 &&
-        (!storyId || storyId === first.storyId);
+        now < ended + invitationDelayMs &&
+        (!storyId || storyId === first.storyId)
+      )
+        grantTime = new Date(now);
     }
+    const available = !!grantTime;
     if (!change)
       return {
         status: 200,
         body: available || (!storyId && current.granted) ? { ...current, available } : null,
       };
-    if (change.revision !== current.revision || (change.granted && !available))
-      return { status: 409 };
+    if (change.revision !== current.revision) return { status: 409 };
     if (change.granted === current.granted) return { status: 200, body: { ...current, available } };
     if (!change.granted) {
       const [withdrawn] = await tx
@@ -123,11 +127,12 @@ export async function invitationPreference(
         cancel: { authorId, consentId: withdrawn.consentId },
       };
     }
+    if (!grantTime) return { status: 409 };
     const evidence = {
       consentId: randomUUID(),
       emailDigest,
       policyVersion,
-      grantedAt: new Date(),
+      grantedAt: grantTime,
       revokedAt: null,
     };
     const [saved] = await tx

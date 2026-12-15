@@ -154,6 +154,56 @@ const target = process.env.TRUSTPILOT_TEST_DATABASE_URL;
       await pool.query('update authors set account_closed_at=now() where author_id=$1', [user]);
       expect((await invitationPreference(user)).status).toBe(401);
     });
+    it('closes opt-in exactly seven days after the first experience but still allows withdrawal', async () => {
+      const ended = Date.parse('2026-03-26T14:00:00Z');
+      const due = Date.parse('2026-04-02T14:00:00Z');
+      process.env.TRUSTPILOT_INVITATIONS_START_AT = new Date(ended).toISOString();
+      const { user, story } = await fixture('failed');
+      await pool.query('update story_generation_requests set terminal_at=$1 where author_id=$2', [
+        new Date(ended),
+        user,
+      ]);
+      const now = jest.spyOn(Date, 'now').mockReturnValue(due - 1);
+      try {
+        const { body } = await invitationPreference(user, story);
+        expect(body).toMatchObject({ available: true, granted: false });
+        const grant = { revision: body!.revision, granted: true };
+        const saved = await invitationPreference(user, story, grant, 'example@fixture.invalid');
+        expect(saved.body?.granted).toBe(true);
+        const evidence = await pool.query(
+          'select granted_at from trustpilot_review_permissions where author_id=$1',
+          [user],
+        );
+        expect(evidence.rows[0].granted_at.getTime()).toBe(due - 1);
+        now.mockReturnValue(due);
+        expect((await invitationPreference(user, story)).body).toBeNull();
+        expect((await invitationPreference(user)).body).toMatchObject({
+          available: false,
+          granted: true,
+        });
+        const withdrawn = await invitationPreference(user, undefined, {
+          granted: false,
+          revision: saved.body!.revision,
+        });
+        expect(withdrawn.body).toMatchObject({ available: false, granted: false });
+        expect(notificationFetch).toHaveBeenCalledTimes(1);
+        expect(
+          (
+            await invitationPreference(
+              user,
+              undefined,
+              {
+                granted: true,
+                revision: withdrawn.body!.revision,
+              },
+              'example@fixture.invalid',
+            )
+          ).status,
+        ).toBe(409);
+      } finally {
+        now.mockRestore();
+      }
+    });
     it('never promotes copies, pending jobs or a later experience over a pre-launch first one', async () => {
       const { user, story } = await fixture('queued');
       expect((await invitationPreference(user)).body).toBeNull();
