@@ -110,7 +110,25 @@ export function useDirectCheckout(input: CheckoutInput | null) {
       };
       const recoveryId = new URLSearchParams(location.search).get('recoverOrder') ?? quote.id;
       if (recoveryId) {
-        const { order, checkoutUrl } = await getDirectCheckout(recoveryId);
+        let { order, checkoutUrl } = await getDirectCheckout(recoveryId);
+        // Reconfirm the exact destination before reopening a hosted print session.
+        if (
+          currentAction.kind === 'print' &&
+          order.status === 'pending_payment' &&
+          matchesCheckout(input, order)
+        ) {
+          ({ order, checkoutUrl } = await startCheckout({
+            input,
+            action: currentAction,
+            requestKey: order.requestKey,
+            returnPath: `/${locale}/payment-return?request=${order.requestKey}`,
+            expected: {
+              priceCents: order.priceCents,
+              walletCents: order.walletCents,
+              stripeCents: order.stripeCents,
+            },
+          }));
+        }
         if (!matchesCheckout(input, order)) throw new CheckoutError('recovery_mismatch');
         if (
           order.status === 'ready' ||
@@ -170,7 +188,12 @@ export function useDirectCheckout(input: CheckoutInput | null) {
         pendingRequest.current = null;
         retryQuote();
         setFailure({ key: serialized, message: 'quoteChanged' });
-      } else if (reason instanceof CheckoutError && reason.code === 'recovery_mismatch') {
+      } else if (
+        reason instanceof CheckoutError &&
+        ['recovery_mismatch', 'direct_checkout_conflict', 'print_selection_changed'].includes(
+          reason.code ?? '',
+        )
+      ) {
         setFailure({ key: serialized, message: 'orderSelectionChanged' });
       } else {
         setFailure({ key: serialized, message: 'checkoutError' });

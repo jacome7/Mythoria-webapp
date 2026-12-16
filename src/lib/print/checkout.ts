@@ -11,6 +11,7 @@ import {
   addresses,
   authors,
   directOrders,
+  directPrintCheckouts,
   printFulfillments,
   printFulfillmentSettings,
   printProviders,
@@ -279,6 +280,7 @@ async function getCheckoutContext(
   author: CheckoutAuthor,
   reader: Pick<typeof db, 'select'>,
   lockStory = false,
+  frozen?: z.infer<typeof shippingSchema>,
 ) {
   requirePrintReady();
   const matchingStory = reader
@@ -287,10 +289,23 @@ async function getCheckoutContext(
     .where(purchasableStory(input.storyId, author.authorId));
   const [story] = await (lockStory ? matchingStory.for('share') : matchingStory);
   if (!story) throw new PrintError('story_unavailable', 'The published story is unavailable.', 404);
-  const [address] = await reader
+  const [savedAddress] = await reader
     .select()
     .from(addresses)
     .where(and(eq(addresses.addressId, input.shippingId), eq(addresses.authorId, author.authorId)));
+  // The address book can be edited or deleted during hosted Checkout.
+  const address = frozen
+    ? {
+        addressId: savedAddress?.addressId ?? null,
+        line1: frozen.street1,
+        line2: frozen.street2,
+        city: frozen.city,
+        postalCode: frozen.postcode,
+        country: frozen.country_code,
+        stateRegion: frozen.state_code,
+        phone: frozen.phone_number,
+      }
+    : savedAddress;
   if (!address)
     throw new PrintError('address_unavailable', 'The shipping address is unavailable.', 404);
   const street = normalizeAddressName(address.line1);
@@ -447,6 +462,16 @@ async function checkFasterDelivery(
   );
 }
 
+const selectionSchema = printDeliveryOptionsSchema.extend({
+  deliveryPriority: deliveryPrioritySchema.default('normal'),
+});
+export const printSnapshotSchema = z.object({
+  selection: selectionSchema,
+  shipping: shippingSchema,
+  providerMode: z.enum(['manual', 'lulu']),
+});
+export type PrintSnapshot = z.infer<typeof printSnapshotSchema>;
+
 // No money is held before validating ownership, binding, revision, address and the selected service.
 // The final reservation repeats this check because the selection can change while at Stripe.
 export async function validateDirectPrintSelection(
@@ -455,9 +480,7 @@ export async function validateDirectPrintSelection(
   storyId: string | undefined,
   options: unknown,
 ) {
-  const selection = printDeliveryOptionsSchema
-    .extend({ deliveryPriority: deliveryPrioritySchema.default('normal') })
-    .parse(raw);
+  const selection = selectionSchema.parse(raw);
   const context = await getCheckoutContext(selection, author, db);
   if (context.binding === 'hardcover' && !context.setting?.hardcoverEnabled)
     throw new DirectPaymentError('hardcover_unavailable');
@@ -484,7 +507,10 @@ export async function validateDirectPrintSelection(
       !(await checkFasterDelivery(context, shipping, selection.numberOfCopies)))
   )
     throw new DirectPaymentError('delivery_unavailable');
-  return { country: context.country, providerMode: context.providerMode };
+  return {
+    destination: { country: context.country, providerMode: context.providerMode },
+    snapshot: { selection, shipping, providerMode: context.providerMode },
+  };
 }
 
 export async function getCheckoutDeliveryOptions(
@@ -538,14 +564,32 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
       return { ...previous, duplicate: true };
     }
     if (!input.directOrderId) throw new DirectPaymentError('payment_required', 402);
-    const context = await getCheckoutContext(input, author, tx, true);
+    const [saved] = await tx
+      .select({ snapshot: directPrintCheckouts.snapshot, requestKey: directOrders.requestKey })
+      .from(directPrintCheckouts)
+      .innerJoin(directOrders, eq(directOrders.id, directPrintCheckouts.orderId))
+      .where(
+        and(eq(directOrders.id, input.directOrderId), eq(directOrders.authorId, author.authorId)),
+      );
+    const frozen = saved && printSnapshotSchema.parse(saved.snapshot);
+    if (
+      frozen &&
+      (input.intentId !== saved.requestKey ||
+        !isDeepStrictEqual(frozen.selection, selectionSchema.parse(input)))
+    ) {
+      throw new DirectPaymentError('print_selection_changed');
+    }
+    const context = await getCheckoutContext(input, author, tx, true, frozen?.shipping);
+    if (frozen && context.providerMode !== frozen.providerMode)
+      throw new DirectPaymentError('print_provider_changed');
     const { story, address, provider, setting, binding, premiumEdition, providerMode, country } =
       context;
     const serviceCode = input.printingOption.serviceCode;
     if (deliveryPriority === 'faster' && providerMode !== 'lulu') throw fasterDeliveryUnavailable();
     // A paid reservation keeps its agreed options. Recheck supplier safety below.
     const extraChapters = premiumEdition ? 0 : Math.max(0, story.chapterCount - 4);
-    const shipping = getCheckoutShipping(input, author, context);
+    const shipping = frozen?.shipping ?? getCheckoutShipping(input, author, context);
+    if (frozen && providerMode === 'lulu') validateLuluShipping(shipping);
     if (
       deliveryPriority === 'faster' &&
       !(await checkFasterDelivery(context, shipping, input.numberOfCopies))
@@ -618,7 +662,7 @@ async function reservePrintCheckout(input: z.infer<typeof checkoutSchema>, autho
         creditsSpent: 0,
         shippingSnapshot: {
           ...shipping,
-          addressId: address.addressId,
+          addressId: input.shippingId,
           buyerRecipient: input.recipient,
         },
         updatedAt: new Date(),

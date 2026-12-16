@@ -1,3 +1,4 @@
+import type { PrintSnapshot } from '@/lib/print/checkout';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, lte, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -8,6 +9,7 @@ import {
   directEntitlementLedger,
   directOrderRefunds,
   directOrders,
+  directPrintCheckouts,
   paymentEvents,
   paymentOrders,
   productGenerationRequests,
@@ -314,6 +316,7 @@ export async function reserveDirectOrder(
     returnUrl: string;
     email: string;
     locale?: string;
+    printSnapshot?: PrintSnapshot;
     metadata?: Record<string, unknown>;
     emailCampaignRecipientId?: string;
   },
@@ -340,9 +343,21 @@ export async function reserveDirectOrder(
       .where(
         and(eq(directOrders.authorId, authorId), eq(directOrders.requestKey, input.requestKey)),
       );
+    async function checkPrintSnapshot(order: DirectOrder) {
+      if (!checkout.printSnapshot || !order.stripeCents) return;
+      const [saved] = await tx
+        .select({
+          matches: sql<boolean>`${directPrintCheckouts.snapshot} = ${JSON.stringify(checkout.printSnapshot)}::jsonb`,
+        })
+        .from(directPrintCheckouts)
+        .where(eq(directPrintCheckouts.orderId, order.id));
+      // Checkouts opened before migration 0068 still use the original browser flow.
+      if (saved && !saved.matches) throw new DirectPaymentError('print_selection_changed');
+    }
     if (existing) {
       if (existing.requestHash !== requestHash)
         throw new DirectPaymentError('direct_checkout_conflict');
+      await checkPrintSnapshot(existing);
       return existing;
     }
     const active = await findActiveOrder(tx, authorId, input, options);
@@ -355,7 +370,10 @@ export async function reserveDirectOrder(
         input.expected.stripeCents !== quote.stripeCents)
     )
       throw new DirectPaymentError('quote_changed');
-    if (active) return active;
+    if (active) {
+      await checkPrintSnapshot(active);
+      return active;
+    }
 
     const id = randomUUID();
     const external = quote.stripeCents > 0;
@@ -428,6 +446,11 @@ export async function reserveDirectOrder(
         returnUrl: checkout.returnUrl,
       })
       .returning();
+    if (external && order.product === 'print' && checkout.printSnapshot) {
+      await tx
+        .insert(directPrintCheckouts)
+        .values({ orderId: id, snapshot: checkout.printSnapshot });
+    }
     if (input.bookDetails && (order.product === 'ebook' || order.product === 'premium_ebook')) {
       const { customAuthor, dedicationMessage } = input.bookDetails;
       if (order.targetId && (customAuthor !== undefined || dedicationMessage !== undefined)) {
@@ -556,6 +579,8 @@ export async function consumeDirectOrder(
       throw new DirectPaymentError('direct_order_not_ready', 402);
     }
     if (order.product === 'print' && options && 'format' in options) {
+      if (order.refundedCents || order.balanceConvertedCents)
+        throw new DirectPaymentError('payment_review_required');
       const [story] = await transaction
         .select({ chapterCount: stories.chapterCount })
         .from(stories)

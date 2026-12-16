@@ -16,12 +16,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const input = directCheckoutInput.parse(body);
     if (!input.expected) return privateJson({ error: 'quote_required' }, 400);
-    let printDestination: { country: string; providerMode: string } | undefined;
+    let print;
     if (input.product === 'print') {
       const { validateDirectPrintSelection } = await import('@/lib/print/checkout');
       const { PrintError } = await import('@/lib/print/contracts');
       try {
-        printDestination = await validateDirectPrintSelection(
+        print = await validateDirectPrintSelection(
           body.printSelection,
           author,
           input.targetId,
@@ -41,8 +41,9 @@ export async function POST(request: NextRequest) {
       returnUrl,
       email: author.email,
       locale,
+      printSnapshot: print?.snapshot,
       metadata: {
-        ...(printDestination && { printDestination }),
+        ...(print && { printDestination: print.destination }),
         ...(await prepareDirectCheckout(
           request,
           author.authorId,

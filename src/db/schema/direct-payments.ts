@@ -189,3 +189,14 @@ export const paymentReviews = pgTable('payment_reviews', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   resolvedAt: timestamp('resolved_at', { withTimezone: true }),
 });
+export const directPrintCheckouts = pgTable(
+  'direct_print_checkouts',
+  {
+    orderId: uuid('order_id')
+      .primaryKey()
+      .references(() => directOrders.id, { onDelete: 'cascade' }),
+    snapshot: jsonb('snapshot').notNull(),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('direct_print_checkouts_due_idx').on(t.nextAttemptAt)],
+);

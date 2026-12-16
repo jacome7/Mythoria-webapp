@@ -748,7 +748,12 @@ export async function handleDirectStripeEvent(event: Stripe.Event) {
       ) {
         await expireReservedOrder(order, session);
       } else {
-        await syncSession(order, session);
+        const settled = await syncSession(order, session);
+        if (settled.product === 'print' && settled.status === 'ready' && settled.capturedAt) {
+          // Capture has committed. A failed fulfillment is retried independently of Stripe.
+          const { fulfillPaidPrint } = await import('@/lib/print/paid-checkout');
+          await fulfillPaidPrint(settled.id);
+        }
       }
       return true;
     }

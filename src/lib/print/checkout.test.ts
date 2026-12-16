@@ -123,9 +123,11 @@ describe('paid print checkout recovery', () => {
       callback({
         execute: jest.fn().mockResolvedValue(undefined),
         select: (selection?: { conflictingPrintRequestId?: unknown }) =>
-          selection?.conflictingPrintRequestId
-            ? { from: () => ({ where: () => ({ limit: mockOrderNumberLookup }) }) }
-            : mockBuilder(),
+          selection && 'snapshot' in selection
+            ? { from: () => ({ innerJoin: () => ({ where: () => [] }) }) }
+            : selection?.conflictingPrintRequestId
+              ? { from: () => ({ where: () => ({ limit: mockOrderNumberLookup }) }) }
+              : mockBuilder(),
         update: (table: unknown) => {
           mockUpdates(table);
           return {
@@ -335,7 +337,7 @@ describe('paid print checkout recovery', () => {
         copies: fasterForm.numberOfCopies,
         delivery: 'mail',
       }),
-    ).resolves.toEqual({ country: 'GB', providerMode: 'manual' });
+    ).resolves.toMatchObject({ destination: { country: 'GB', providerMode: 'manual' } });
   });
 
   it('advertises Faster in cents when availability and Lulu checkout are both enabled', async () => {

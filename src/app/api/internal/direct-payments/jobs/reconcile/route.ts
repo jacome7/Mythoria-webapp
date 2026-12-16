@@ -1,3 +1,4 @@
+import { reconcilePaidPrints } from '@/lib/print/paid-checkout';
 import { reviewLateWorkflowFailures } from '@/lib/direct-payments/review';
 import { verifySchedulerRequest } from '@/lib/scheduler-auth';
 import { directPaymentLogger } from '@/lib/direct-payments/http';
@@ -28,9 +29,10 @@ export async function POST(request: Request) {
     }
     const refunds = await reconcileDirectRefunds();
     const legacyReviewed = await reviewLateWorkflowFailures();
+    const prints = await reconcilePaidPrints();
     return Response.json(
-      { scanned: orders.length, statusChanges, failures, refunds, legacyReviewed },
-      { status: failures || refunds.failures ? 503 : 200 },
+      { scanned: orders.length, statusChanges, failures, refunds, legacyReviewed, prints },
+      { status: failures || prints.failures || refunds.failures ? 503 : 200 },
     );
   } catch (error) {
     directPaymentLogger.error('direct_reconciliation_failed', {

@@ -477,6 +477,13 @@
       "when": 1797375180419,
       "tag": "0067_trustpilot_review_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797419360775,
+      "tag": "0068_direct_print_checkouts",
+      "breakpoints": true
     }
   ]
 }

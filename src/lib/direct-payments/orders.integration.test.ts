@@ -29,6 +29,8 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Client, Pool } from 'pg';
 import type Stripe from 'stripe';
 import {
+  addresses,
+  directPrintCheckouts,
   authors,
   authorCreditBalances,
   analyticsOutbox,
@@ -60,7 +62,12 @@ import { fiscalDocumentService, lineItemsFromOrder } from '@/db/services/fiscal-
 import { finishDirectEditJob } from '@/lib/direct-edit-jobs';
 import { buildKeyInvoiceDocumentPayload } from '@/lib/keyinvoice/document-builder';
 import { cancelPrintBeforeDispatch, requestPrintCancellation } from '@/lib/print/cancellation';
-import { recoverPrintCheckout } from '@/lib/print/checkout';
+import { reconcilePaidPrints } from '@/lib/print/paid-checkout';
+import {
+  startPrintCheckout,
+  validateDirectPrintSelection,
+  recoverPrintCheckout,
+} from '@/lib/print/checkout';
 import { withPrintTicket } from '@/lib/print/fulfillment';
 import { getPurchaserPrintOrder, listPurchaserPrintOrders } from '@/lib/print/purchaser-orders';
 import {
@@ -107,6 +114,8 @@ jest.mock('@/db/services/payment', () => ({
 jest.mock('@/lib/auth', () => ({ getCurrentAuthor: jest.fn() }));
 jest.mock('@/config/environment', () => ({
   getEnvironmentConfig: () => ({
+    storyGeneration: { apiKey: 'fixture' },
+    notification: { apiKey: 'fixture' },
     admin: { apiUrl: 'https://admin.example.test', apiKey: 'fixture' },
   }),
 }));
@@ -126,6 +135,10 @@ const checkout = {
     KEYINVOICE_FALLBACK_TAX_ID: '3',
     KEYINVOICE_PAYMENT_METHOD_ID_STRIPE: '7',
     KEYINVOICE_PRODUCT_IDS_BY_PACKAGE_KEY_JSON: '{"direct_text_edits":"MYT-TXT20"}',
+    PRINT_PROOF_BUCKET: 'fixture',
+    PRINT_INTERNAL_AUDIENCE: 'https://test.example',
+    PRINT_ADMIN_SERVICE_ACCOUNT: 'admin@example.test',
+    PRINT_SCHEDULER_SERVICE_ACCOUNT: 'worker@example.test',
     DIRECT_PAYMENTS_ENABLED: 'true',
     DIRECT_STRIPE_TAX_CODES_JSON: JSON.stringify({
       ebook: 'txcd_00000001',
@@ -627,7 +640,8 @@ const checkout = {
     {
       billingCountry = 'PT',
       taxCountry = 'PT',
-    }: { billingCountry?: string; taxCountry?: 'PT' | 'GB' } = {},
+      autoPrint = false,
+    }: { billingCountry?: string; taxCountry?: 'PT' | 'GB'; autoPrint?: boolean } = {},
   ) {
     const open = stripeSession(order, false);
     mockStripe.checkout.sessions.create.mockResolvedValue(open);
@@ -692,7 +706,9 @@ const checkout = {
         .where(eq(referralOutbox.dedupeKey, `payment-fiscal:${order.id}`)),
     ).toMatchObject([{ kind: 'payment-fiscal-document', payload: { orderId: order.id } }]);
     const expectedStatus =
-      order.product === 'image_edits' || order.product === 'text_edits' ? 'consumed' : 'ready';
+      autoPrint || order.product === 'image_edits' || order.product === 'text_edits'
+        ? 'consumed'
+        : 'ready';
     expect((await getOwnedDirectOrder(order.authorId, order.id)).status).toBe(expectedStatus);
     return payment;
   }
@@ -1545,6 +1561,136 @@ const checkout = {
       .returning();
     return { request, fulfillment };
   }
+
+  it.each(['webhook', 'lost response', 'scheduler'])(
+    'fulfills a paid print without a browser return via %s',
+    async (mode) => {
+      const lostResponse = mode === 'lost response';
+      const authorId = await fixture(100);
+      const targetId = await story(authorId, 'published');
+      await mockDatabase
+        .update(stories)
+        .set({ chapterCount: 4 })
+        .where(eq(stories.storyId, targetId));
+      const [address] = await mockDatabase
+        .insert(addresses)
+        .values({
+          authorId,
+          type: 'delivery',
+          line1: 'Original street',
+          city: 'Porto',
+          country: 'PT',
+          postalCode: '4000-000',
+        })
+        .returning();
+      await mockDatabase.insert(printProviders).values({
+        name: 'Fixture',
+        companyName: 'Fixture',
+        emailAddress: checkout.email,
+        phoneNumber: '1',
+        address: 'Example',
+        postalCode: '00000',
+        city: 'Test',
+        country: 'PT',
+        prices: {},
+        availableCountries: ['PT'],
+      });
+      const author = { authorId, email: checkout.email, displayName: 'Test' };
+      const input = {
+        product: 'print' as const,
+        targetId,
+        requestKey: randomUUID(),
+        useWallet: true,
+        options: { copies: 1, format: 'softcover', delivery: 'mail' },
+        expected: { priceCents: 2700, walletCents: 100, stripeCents: 2600 },
+      };
+      const { snapshot, destination } = await validateDirectPrintSelection(
+        {
+          storyId: targetId,
+          shippingId: address.addressId,
+          printingOption: { serviceCode: 'printedSoftCover' },
+          recipientSource: 'someone_else',
+          recipient: { name: 'Gift', email: 'gift@example.test', phone_number: '123' },
+        },
+        author,
+        targetId,
+        input.options,
+      );
+      const details = {
+        ...checkout,
+        printSnapshot: snapshot,
+        metadata: { printDestination: destination },
+      };
+      const order = await reserveDirectOrder(authorId, input, details);
+      await mockDatabase
+        .update(addresses)
+        .set({ line1: 'Edited street' })
+        .where(eq(addresses.addressId, address.addressId));
+      const changed = { ...snapshot, shipping: { ...snapshot.shipping, street1: 'Edited street' } };
+      await expect(
+        reserveDirectOrder(
+          authorId,
+          { ...input, requestKey: randomUUID() },
+          { ...details, printSnapshot: changed },
+        ),
+      ).rejects.toMatchObject({ code: 'print_selection_changed' });
+      const form = { ...snapshot.selection, directOrderId: order.id, intentId: input.requestKey };
+      await expect(
+        startPrintCheckout({ ...form, shippingId: randomUUID() }, author),
+      ).rejects.toMatchObject({ code: 'print_selection_changed' });
+      const ticketId = randomUUID();
+      const attempts: string[] = [];
+      const admin = jest.spyOn(global, 'fetch').mockImplementation(async (url, options) => {
+        expect(String(url)).toBe('https://admin.example.test/api/tickets/paid-print');
+        const { printRequestId } = JSON.parse(String(options?.body)).orderDetails;
+        attempts.push(printRequestId);
+        if (lostResponse && attempts.length === 1) throw Error('lost response');
+        return Response.json({ id: ticketId, metadata: { printRequestId } });
+      });
+      try {
+        if (mode === 'scheduler') {
+          mockStripe.checkout.sessions.create.mockResolvedValue(stripeSession(order, false));
+          await syncDirectStripeOrder(order, true);
+          mockStripe.checkout.sessions.retrieve.mockResolvedValue(stripeSession(order, true));
+          await syncDirectStripeOrder(order);
+          expect(attempts).toEqual([]);
+          await expect(reconcilePaidPrints()).resolves.toEqual({ scanned: 1, failures: 0 });
+        } else await confirmExternal(order, { autoPrint: true });
+        const paid = await getOwnedDirectOrder(authorId, order.id);
+        expect(attempts).toEqual([paid.actionId]);
+        if (lostResponse) {
+          await mockDatabase
+            .update(directPrintCheckouts)
+            .set({ nextAttemptAt: new Date(0) })
+            .where(eq(directPrintCheckouts.orderId, order.id));
+          await expect(reconcilePaidPrints()).resolves.toEqual({ scanned: 1, failures: 0 });
+          expect(attempts).toEqual([paid.actionId, paid.actionId]);
+        }
+        const rows = await mockDatabase
+          .select()
+          .from(printFulfillments)
+          .where(eq(printFulfillments.authorId, authorId));
+        expect(rows).toMatchObject([
+          {
+            ticketId,
+            status: 'pending',
+            intentId: input.requestKey,
+            shippingSnapshot: { street1: 'Original street', name: 'Gift' },
+          },
+        ]);
+        await expect(startPrintCheckout(form, author)).resolves.toMatchObject({
+          duplicate: true,
+          request: { id: paid.actionId },
+        });
+        await expect(reconcilePaidPrints()).resolves.toEqual({ scanned: 0, failures: 0 });
+        expect(JSON.stringify(mockStripe.checkout.sessions.create.mock.calls)).not.toContain(
+          'Original street',
+        );
+      } finally {
+        admin.mockRestore();
+      }
+    },
+  );
 
   it('lets only the purchaser recover an awaiting direct print ticket without paying or ordering again', async () => {
     const authorId = await fixture(2700);

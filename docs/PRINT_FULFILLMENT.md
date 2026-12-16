@@ -206,3 +206,11 @@ See the [sandbox smoke instructions](lulu-sandbox.md) for synthetic supplier ver
 For a local WebApp connected to the shared order database, set `PRINT_DEV_REMOTE_PREVIEWS=true` in the ignored WebApp `.env.local` when local Google credentials cannot sign PDFs. This development-only option requires the same permission to obtain an ID token for `PRINT_ADMIN_SERVICE_ACCOUNT` as local Admin. It calls the deployed Mythoria print service with the linked order and ticket IDs using only the authenticated `get` operation. Only Storage preview URLs matching the ticket, order, version and proof identity are used. Disable this option for isolated test data.
 
 A failed preview returns a missing link and leaves proof QA, holds and review metadata intact. Admin can retry loading the order. The override never signs purchaser or supplier links and never forwards dispatch, revision or payment commands. Normal signing is still required for those operations.
+
+## Stripe print fulfillment
+
+Apply WebApp migration 0068 before serving this revision. It adds a private, temporary checkout snapshot keyed by direct order. Existing purchases have no snapshot. For a legacy paid order still marked ready, have the purchaser resume the original checkout and confirm delivery. Never infer the recipient from the address book.
+
+For new Stripe print orders, checkout saves the validated selection and shipping details in the payment reservation transaction. A verified paid Checkout event starts reservation and ticket confirmation after capture commits. The authenticated direct payment reconciliation job also scans due snapshots independently of payment expiry. It retries unfinished work after five minutes, including lost Admin responses, and removes completed or terminal snapshots. An interrupted attempt can safely resume with the original request key and print request ID. Browser completion shares the same reservation checks. Receipt delivery uses the existing print worker.
+
+Monitor `paid_print_fulfillment_retry` by order ID and error code. Repeated failures require investigation of the payment, supplier configuration and edition before retry. A provider change blocks automatic substitution. Check `paid_print_confirmed` for the linked print request and Admin ticket. Do not log snapshots or manually create a second order. Proof review and dispatch rules still apply.
