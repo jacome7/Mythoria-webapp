@@ -2,7 +2,7 @@
   "referralsTitle": "Parceiros de referência",
   "referralsDescription": "Guardar uma ligação de referência durante 90 dias para que compras elegíveis apoiem o parceiro que te indicou a Mythoria. Independente da análise e da publicidade.",
   "title": "As suas escolhas de privacidade",
-  "message": "Os cookies essenciais permitem que a Mythoria funcione. Podes escolher se autorizas cookies de análise, publicidade ou referência.",
+  "message": "Os cookies essenciais permitem o funcionamento da Mythoria. Escolha se permite cookies de análise, publicidade e recomendação, bem como conteúdos incorporados da Trustpilot.",
   "privacyLink": "Saber mais",
   "acceptAll": "Aceitar tudo",
   "rejectAll": "Recusar opcionais",
@@ -10,10 +10,12 @@
   "analyticsTitle": "Análise",
   "analyticsDescription": "Ajuda-nos a perceber como o site é usado e a melhorá-lo.",
   "advertisingTitle": "Publicidade",
-  "advertisingDescription": "Mede o desempenho das campanhas quando autorizas a análise e a publicidade.",
+  "advertisingDescription": "Mede o desempenho das campanhas quando autoriza a análise e a publicidade.",
   "back": "Voltar",
   "savePreferences": "Guardar preferências",
   "manageCookies": "Gerir Definições de Cookies",
   "manageCookiesDescription": "Pode alterar as suas preferências de cookies a qualquer momento clicando no botão abaixo.",
-  "closePreferences": "Fechar"
+  "closePreferences": "Fechar",
+  "trustpilotTitle": "Avaliações da Trustpilot",
+  "trustpilotDescription": "Permite que o botão de avaliação incorporado se ligue à Trustpilot, que pode guardar cookies."
 }

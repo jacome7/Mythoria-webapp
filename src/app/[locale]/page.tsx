@@ -33,18 +33,14 @@ export default async function Home({ params }: HomePageProps) {
   const { locale } = await params;
   const homepageGuides = getHomepageLandingPageGuides(locale);
   const now = await getNow();
-  const { homepage, collector, established } = getTrustpilotConfig();
+  const { homepage, collector } = getTrustpilotConfig();
 
   return (
     <HomePageClient
       homepageGuides={homepageGuides}
       storyTemplatesEnabled
       initialGiftPhase={christmasGiftPhase(now.getTime())}
-      trustpilotCommunity={
-        homepage ? (
-          <TrustpilotCommunitySection collector={collector} established={established} />
-        ) : null
-      }
+      trustpilotCommunity={homepage ? <TrustpilotCommunitySection collector={collector} /> : null}
     />
   );
 }

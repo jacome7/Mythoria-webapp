@@ -36,7 +36,7 @@ describe('CookieConsentBanner', () => {
 
     expect(getStoredConsent()).toMatchObject({
       version: 3,
-      preferences: { analytics: false, advertising: false },
+      preferences: { analytics: false, advertising: false, trustpilot: false },
     });
   });
 
@@ -45,7 +45,7 @@ describe('CookieConsentBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'acceptAll' }));
 
     expect(getStoredConsent()).toMatchObject({
-      preferences: { analytics: true, advertising: true },
+      preferences: { analytics: true, advertising: true, trustpilot: true },
     });
     expect(window.gtag).not.toHaveBeenCalled();
   });
@@ -57,6 +57,7 @@ describe('CookieConsentBanner', () => {
     act(() => window.dispatchEvent(new Event(CONSENT_PREFERENCES_REQUESTED_EVENT)));
     expect(screen.getByRole('checkbox', { name: /analyticsTitle/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /advertisingTitle/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /trustpilotTitle/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'closePreferences' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(getStoredConsent()?.preferences?.analytics).toBe(true);
@@ -75,5 +76,25 @@ describe('CookieConsentBanner', () => {
         ad_storage: 'denied',
       },
     });
+  });
+
+  it('allows Trustpilot alone and lets the visitor withdraw it in cookie preferences', async () => {
+    await showBanner();
+    fireEvent.click(screen.getByRole('button', { name: 'customize' }));
+    const trustpilot = screen.getByRole('checkbox', { name: /trustpilotTitle/ });
+    expect(trustpilot).not.toBeChecked();
+    fireEvent.click(trustpilot);
+    fireEvent.click(screen.getByRole('button', { name: 'savePreferences' }));
+    expect(getStoredConsent()?.preferences).toEqual({
+      analytics: false,
+      advertising: false,
+      referrals: false,
+      trustpilot: true,
+    });
+
+    act(() => window.dispatchEvent(new Event(CONSENT_PREFERENCES_REQUESTED_EVENT)));
+    fireEvent.click(screen.getByRole('checkbox', { name: /trustpilotTitle/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'savePreferences' }));
+    expect(getStoredConsent()?.preferences?.trustpilot).toBe(false);
   });
 });

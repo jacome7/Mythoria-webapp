@@ -3,19 +3,6 @@
   "pricingIntro": "Antes de elegir, conoce la experiencia de otros clientes.",
   "readLink": "Leer opiniones en Trustpilot",
   "footerLink": "Mythoria en Trustpilot",
-  "earlyTitle": "Tu opinión también forma parte de nuestra historia",
-  "earlyQuestion": "¿Has creado un libro con Mythoria?",
-  "earlyBody": "Cuéntanos cómo fue tu experiencia. Tu opinión ayuda a otras personas a conocer Mythoria y nos ayuda a mejorar cada libro.",
-  "establishedTitle": "Cada libro tiene una historia. Cada cliente también.",
-  "establishedBody": "Descubre qué dicen las personas que ya han creado libros personalizados con Mythoria.",
-  "establishedInvite": "Comparte también tu experiencia.",
-  "faqTitle": "¿Dónde puedo consultar opiniones sobre Mythoria?",
-  "faqBody": "Mythoria es una plataforma portuguesa de creación de libros personalizados e ilustrados. Puedes consultar nuestro perfil en Trustpilot, una plataforma independiente donde los clientes comparten sus experiencias.",
-  "profileLink": "Visitar el perfil de Trustpilot",
-  "widgetNotice": "Al cargar el formulario, tu navegador se conecta a Trustpilot, que puede utilizar cookies o tecnologías similares.",
-  "widgetLoad": "Cargar formulario de Trustpilot",
-  "widgetHide": "Ocultar formulario",
-  "widgetError": "No se ha podido cargar el formulario. Usa el enlace al perfil.",
   "opensNewTab": "Se abre en una pestaña nueva",
   "invitationLabel": "Recibir una invitación de Trustpilot",
   "invitationDescription": "Siete días después de que termine tu primer intento de crear un libro, Mythoria podrá compartir tu correo electrónico, tu idioma y una referencia aleatoria con Trustpilot para una única invitación opcional. Hasta entonces, puedes retirar tu autorización en tu perfil. Esta elección es independiente de los correos comerciales.",
@@ -24,5 +11,6 @@
   "invitationError": "No se ha podido guardar la preferencia. Inténtalo de nuevo.",
   "invitationSent": "La invitación ya se ha enviado.",
   "invitationWithdrawn": "Se ha retirado tu autorización.",
-  "privacyLink": "Política de privacidad"
+  "privacyLink": "Política de privacidad",
+  "writeLink": "Valóranos en Trustpilot"
 }

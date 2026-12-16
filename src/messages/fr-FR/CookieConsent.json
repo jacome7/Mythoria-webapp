@@ -2,7 +2,7 @@
   "referralsTitle": "Partenaires de parrainage",
   "referralsDescription": "Mémoriser un lien pendant 90 jours afin que les achats éligibles soutiennent le partenaire qui t’a recommandé Mythoria. Indépendant des statistiques et de la publicité.",
   "title": "Vos choix de confidentialité",
-  "message": "Les cookies essentiels permettent à Mythoria de fonctionner. Tu peux choisir d’autoriser les cookies de statistiques, de publicité ou de parrainage.",
+  "message": "Les cookies essentiels assurent le fonctionnement de Mythoria. Choisissez si vous autorisez les cookies d’analyse, de publicité et de parrainage, ainsi que les contenus intégrés Trustpilot.",
   "privacyLink": "En savoir plus",
   "acceptAll": "Tout accepter",
   "rejectAll": "Refuser les optionnels",
@@ -15,5 +15,7 @@
   "savePreferences": "Enregistrer les préférences",
   "manageCookies": "Gérer les Paramètres de Cookies",
   "manageCookiesDescription": "Vous pouvez modifier vos préférences de cookies à tout moment en cliquant sur le bouton ci-dessous.",
-  "closePreferences": "Fermer"
+  "closePreferences": "Fermer",
+  "trustpilotTitle": "Avis Trustpilot",
+  "trustpilotDescription": "Autorise le bouton d’avis intégré à se connecter à Trustpilot, qui peut déposer des cookies."
 }

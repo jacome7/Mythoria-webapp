@@ -2,6 +2,6 @@
   "StoryCounter": {
     "error": "Error loading",
     "notAvailable": "N/A",
-    "description": "{count, plural, =1 {book completed on Mythoria} other {books completed on Mythoria}}"
+    "description": "{count, plural, =1 {story generated on Mythoria} other {stories generated on Mythoria}}"
   }
 }

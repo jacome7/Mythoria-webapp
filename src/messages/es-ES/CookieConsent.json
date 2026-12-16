@@ -2,7 +2,7 @@
   "referralsTitle": "Colaboradores de recomendación",
   "referralsDescription": "Recordar un enlace durante 90 días para que las compras elegibles apoyen al colaborador que te recomendó Mythoria. Independiente de la analítica y la publicidad.",
   "title": "Tus opciones de privacidad",
-  "message": "Las cookies esenciales permiten que Mythoria funcione. Puedes elegir si aceptas cookies de analítica, publicidad o recomendación.",
+  "message": "Las cookies esenciales permiten que Mythoria funcione. Elige si permites cookies de análisis, publicidad y recomendación, y contenido integrado de Trustpilot.",
   "privacyLink": "Saber más",
   "acceptAll": "Aceptar todo",
   "rejectAll": "Rechazar opcionales",
@@ -15,5 +15,7 @@
   "savePreferences": "Guardar preferencias",
   "manageCookies": "Gestionar Configuración de Cookies",
   "manageCookiesDescription": "Puedes cambiar tus preferencias de cookies en cualquier momento haciendo clic en el botón de abajo.",
-  "closePreferences": "Cerrar"
+  "closePreferences": "Cerrar",
+  "trustpilotTitle": "Opiniones de Trustpilot",
+  "trustpilotDescription": "Permite que el botón de valoración integrado se conecte a Trustpilot, que puede instalar cookies."
 }

@@ -1,8 +1,12 @@
 'use client';
 
-import Link from 'next/link';
+import {
+  CONSENT_UPDATED_EVENT,
+  TRUSTPILOT_CONSENT_UPDATED_EVENT,
+  getStoredConsent,
+} from '@/lib/consent';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { trackTrustpilot } from '@/lib/trustpilot/analytics';
 import TrustpilotProfileLink from './TrustpilotProfileLink';
 import styles from './TrustpilotCommunitySection.module.css';
@@ -13,7 +17,6 @@ const WIDGET_HEIGHT = '52px';
 const TIMEOUT_MS = 8_000;
 
 type TrustpilotWidgetApi = { loadFromElement: (element: HTMLElement) => void };
-type CollectorStatus = 'idle' | 'loading' | 'loaded' | 'failed';
 
 let bootstrap: Promise<TrustpilotWidgetApi> | undefined;
 
@@ -44,7 +47,7 @@ function loadBootstrap(): Promise<TrustpilotWidgetApi> {
 
     document.head.append(script);
   }).catch((error: unknown) => {
-    // A later explicit request can recover from a temporary network or script failure.
+    // A later visit can recover from a temporary network or script failure.
     bootstrap = undefined;
     throw error;
   });
@@ -52,17 +55,49 @@ function loadBootstrap(): Promise<TrustpilotWidgetApi> {
   return bootstrap;
 }
 
-export default function TrustpilotCollector() {
-  const locale = useLocale();
+function subscribe(onChange: () => void) {
+  window.addEventListener(CONSENT_UPDATED_EVENT, onChange);
+  window.addEventListener(TRUSTPILOT_CONSENT_UPDATED_EVENT, onChange);
+  return () => {
+    window.removeEventListener(CONSENT_UPDATED_EVENT, onChange);
+    window.removeEventListener(TRUSTPILOT_CONSENT_UPDATED_EVENT, onChange);
+  };
+}
+
+function hasPermission() {
+  return getStoredConsent()?.preferences?.trustpilot === true;
+}
+
+function ReviewLink() {
   const t = useTranslations('Trustpilot');
-  const id = useId();
+  return (
+    <TrustpilotProfileLink
+      placement="community"
+      writeReview
+      className="btn btn-primary min-h-11 max-w-full rounded-full px-5"
+    >
+      {t('writeLink')}
+    </TrustpilotProfileLink>
+  );
+}
+
+export default function TrustpilotCollector({ enabled }: { enabled: boolean }) {
+  const locale = useLocale();
+  const allowed = useSyncExternalStore(subscribe, hasPermission, () => false);
+  return (
+    <div className={styles.collector}>
+      {enabled && allowed ? <OfficialWidget key={locale} locale={locale} /> : <ReviewLink />}
+    </div>
+  );
+}
+
+function OfficialWidget({ locale }: { locale: string }) {
   const frameHost = useRef<HTMLDivElement>(null);
-  const [allowed, setAllowed] = useState(false);
-  const [status, setStatus] = useState<CollectorStatus>('idle');
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const host = frameHost.current;
-    if (!allowed || !host) return;
+    if (!host) return;
 
     let active = true;
     let settled = false;
@@ -73,7 +108,7 @@ export default function TrustpilotCollector() {
       settled = true;
       window.clearTimeout(frameTimeout);
       if (result === 'failed') host?.replaceChildren();
-      setStatus(result);
+      if (result === 'loaded') setLoaded(true);
       trackTrustpilot(
         `trustpilot_collector_${result === 'loaded' ? 'loaded' : 'error'}`,
         'community',
@@ -103,9 +138,10 @@ export default function TrustpilotCollector() {
     document.addEventListener('securitypolicyviolation', onSecurityPolicyViolation);
 
     const start = () => {
+      if (!active || !hasPermission()) return;
       void loadBootstrap()
         .then((api) => {
-          if (!active || settled || !host.isConnected) return;
+          if (!active || settled || !host.isConnected || !hasPermission()) return;
 
           // Insert the vendor markup only after the bootstrap has finished scanning the page.
           const placeholder = document.createElement('div');
@@ -133,11 +169,11 @@ export default function TrustpilotCollector() {
               observer?.disconnect();
               start();
             },
-            { rootMargin: '160px 0px' },
+            { rootMargin: '480px 0px' },
           );
 
     if (observer) observer.observe(host);
-    else queueMicrotask(() => settle('failed'));
+    else start();
 
     return () => {
       active = false;
@@ -148,42 +184,16 @@ export default function TrustpilotCollector() {
       document.removeEventListener('securitypolicyviolation', onSecurityPolicyViolation);
       host.replaceChildren();
     };
-  }, [allowed, locale]);
+  }, [locale]);
 
   return (
-    <div className={styles.collector}>
-      <p className={styles.notice} id={`${id}-notice`}>
-        {t('widgetNotice')}{' '}
-        <Link href={`/${locale}/privacy-policy`} className={styles.textLink}>
-          {t('privacyLink')}
-        </Link>
-      </p>
-      <button
-        type="button"
-        className={`${styles.permission} ${allowed ? styles.withdraw : ''}`}
-        aria-describedby={`${id}-notice`}
-        aria-controls={`${id}-widget`}
-        onClick={() => {
-          setAllowed(!allowed);
-          setStatus(allowed ? 'idle' : 'loading');
-        }}
-      >
-        {t(allowed ? 'widgetHide' : 'widgetLoad')}
-      </button>
-      <div id={`${id}-widget`} className={styles.widget} aria-busy={status === 'loading'}>
-        <div ref={frameHost} className={status === 'loaded' ? '' : styles.pendingWidget} />
-        {status === 'loading' && (
-          <span className="loading loading-dots loading-sm self-center" aria-hidden="true" />
-        )}
-        {status === 'failed' && (
-          <div className={styles.widgetError} role="status">
-            {t('widgetError')}{' '}
-            <TrustpilotProfileLink placement="community" className={styles.textLink}>
-              {t('profileLink')}
-            </TrustpilotProfileLink>
-          </div>
-        )}
-      </div>
-    </div>
+    <>
+      {!loaded && <ReviewLink />}
+      <div
+        ref={frameHost}
+        className={styles.widget}
+        style={{ visibility: loaded ? 'visible' : 'hidden' }}
+      />
+    </>
   );
 }

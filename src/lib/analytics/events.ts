@@ -10,6 +10,7 @@ import { DIRECT_ECOMMERCE_ITEMS, isDirectEcommerceItemId } from './ecommerce';
 export const GA4_EVENT_NAMES = [
   'trustpilot_section_view',
   'trustpilot_profile_click',
+  'trustpilot_review_click',
   'trustpilot_collector_loaded',
   'trustpilot_collector_error',
   'page_view',
@@ -197,6 +198,7 @@ const trustpilot = { placement: oneOf('community', 'footer', 'pricing', 'hero'),
 const events: Record<GA4EventName, Record<string, Validator>> = {
   trustpilot_section_view: trustpilot,
   trustpilot_profile_click: trustpilot,
+  trustpilot_review_click: trustpilot,
   trustpilot_collector_loaded: trustpilot,
   trustpilot_collector_error: trustpilot,
   page_view: {},

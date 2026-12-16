@@ -602,8 +602,8 @@ export const storyService = {
       ),
     );
 
-    // Older conventional books can predate durable requests. Their worker set the story
-    // to published at completion. Require the recorded progress and a complete book as evidence.
+    // Older conventional books can predate durable requests. Use their completion evidence
+    // independently of the current editorial status.
     const hasLegacyChapters = sql<boolean>`
       ${stories.chapterCount} > 0
       and nullif(btrim(${stories.coverUri}), '') is not null
@@ -640,7 +640,6 @@ export const storyService = {
       .innerJoin(authors, eq(authors.authorId, stories.authorId))
       .where(
         and(
-          eq(stories.status, 'published'),
           sql`${stories.features}->>'isCopy' is distinct from 'true'`,
           // Clerk development identities and synthetic addresses used by our local fixtures.
           sql`${authors.email} !~* '[+]clerk_test@|@[^@]+[.](invalid|test)$'`,

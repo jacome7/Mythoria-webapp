@@ -12,3 +12,7 @@ export function trustpilotProfileUrl(locale: string) {
   const host = profileHosts.get(locale);
   return host ? `https://${host}${profilePath}` : TRUSTPILOT_PROFILE_URL;
 }
+
+export function trustpilotReviewUrl(locale: string) {
+  return `https://${profileHosts.get(locale) ?? 'www.trustpilot.com'}/evaluate/mythoria.pt`;
+}

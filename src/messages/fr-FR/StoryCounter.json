@@ -2,6 +2,6 @@
   "StoryCounter": {
     "error": "Chargement d'erreur",
     "notAvailable": "N / A",
-    "description": "{count, plural, =1 {livre terminé sur Mythoria} other {livres terminés sur Mythoria}}"
+    "description": "{count, plural, =1 {histoire générée sur Mythoria} other {histoires générées sur Mythoria}}"
   }
 }

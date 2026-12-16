@@ -3,19 +3,6 @@
   "pricingIntro": "Avant de choisir, découvrez l’expérience d’autres clients.",
   "readLink": "Lire les avis sur Trustpilot",
   "footerLink": "Mythoria sur Trustpilot",
-  "earlyTitle": "Votre avis fait aussi partie de notre histoire",
-  "earlyQuestion": "Avez-vous créé un livre avec Mythoria ?",
-  "earlyBody": "Racontez-nous votre expérience. Votre avis aide les autres à découvrir Mythoria et nous aide à améliorer chaque livre.",
-  "establishedTitle": "Chaque livre a une histoire. Chaque client aussi.",
-  "establishedBody": "Découvrez les avis des personnes qui ont créé des livres personnalisés avec Mythoria.",
-  "establishedInvite": "Partagez aussi votre expérience.",
-  "faqTitle": "Où consulter les avis sur Mythoria ?",
-  "faqBody": "Mythoria est une plateforme portugaise de création de livres personnalisés et illustrés. Consultez notre profil sur Trustpilot, une plateforme indépendante où les clients partagent leurs expériences.",
-  "profileLink": "Voir le profil Trustpilot",
-  "widgetNotice": "Le chargement du formulaire connecte votre navigateur à Trustpilot, qui peut utiliser des cookies ou technologies similaires.",
-  "widgetLoad": "Charger le formulaire Trustpilot",
-  "widgetHide": "Masquer le formulaire",
-  "widgetError": "Impossible de charger le formulaire. Utilisez le lien vers le profil.",
   "opensNewTab": "Ouvre un nouvel onglet",
   "invitationLabel": "Recevoir une invitation Trustpilot",
   "invitationDescription": "Sept jours après la fin de votre première tentative de création d’un livre, Mythoria pourra transmettre votre adresse e-mail, votre langue et une référence aléatoire à Trustpilot pour une seule invitation facultative. D’ici là, vous pouvez retirer votre accord dans votre profil. Ce choix est indépendant des e-mails marketing.",
@@ -24,5 +11,6 @@
   "invitationError": "Impossible d’enregistrer la préférence. Réessayez.",
   "invitationSent": "L’invitation a déjà été envoyée.",
   "invitationWithdrawn": "Votre autorisation a été retirée.",
-  "privacyLink": "Politique de confidentialité"
+  "privacyLink": "Politique de confidentialité",
+  "writeLink": "Donnez votre avis sur Trustpilot"
 }

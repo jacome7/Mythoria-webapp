@@ -313,7 +313,13 @@ export default function HomePageClient({
 
         {/* Story Counter Section */}
         <ScrollFadeIn threshold={0.1} rootMargin="0px 0px -20px 0px">
-          <section className="my-16 text-center empty:hidden">
+          <section
+            className={
+              trustpilotCommunity
+                ? 'mt-16 mb-7 text-center empty:hidden'
+                : 'my-16 text-center empty:hidden'
+            }
+          >
             <StoryCounter>
               <h2 className="font-display mx-auto mb-6 max-w-4xl text-4xl font-bold leading-tight text-[color:var(--color-primary)]">
                 {tHomePage('community.title')}

@@ -2,7 +2,7 @@
   "referralsTitle": "Referral partners",
   "referralsDescription": "Remember a referral link for 90 days so eligible purchases can support the partner who referred you. Independent from analytics and advertising.",
   "title": "Your privacy choices",
-  "message": "Essential cookies keep Mythoria working. You can choose whether to allow analytics, advertising, or referral cookies.",
+  "message": "Essential cookies keep Mythoria working. Choose whether to allow analytics, advertising, referral cookies and Trustpilot embeds.",
   "privacyLink": "Learn more",
   "acceptAll": "Accept all",
   "rejectAll": "Reject optional",
@@ -15,5 +15,7 @@
   "savePreferences": "Save preferences",
   "manageCookies": "Manage Cookie Settings",
   "manageCookiesDescription": "You can change your cookie preferences at any time by clicking the button below.",
-  "closePreferences": "Close"
+  "closePreferences": "Close",
+  "trustpilotTitle": "Trustpilot reviews",
+  "trustpilotDescription": "Allow the embedded review button to connect to Trustpilot, which may set cookies."
 }

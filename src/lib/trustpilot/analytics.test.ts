@@ -4,6 +4,7 @@ import { getTrustpilotConfig } from './config';
 it.each([
   'trustpilot_section_view',
   'trustpilot_profile_click',
+  'trustpilot_review_click',
   'trustpilot_collector_loaded',
   'trustpilot_collector_error',
 ])('only permits placement and locale for %s', (event) => {

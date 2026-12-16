@@ -2,7 +2,7 @@
   "referralsTitle": "Empfehlungspartner",
   "referralsDescription": "Einen Empfehlungslink 90 Tage speichern, damit berechtigte Käufe den Partner unterstützen, der dir Mythoria empfohlen hat. Unabhängig von Analyse und Werbung.",
   "title": "Deine Datenschutzauswahl",
-  "message": "Notwendige Cookies sorgen dafür, dass Mythoria funktioniert. Du kannst entscheiden, ob du Analyse-, Werbe- oder Empfehlungscookies erlaubst.",
+  "message": "Notwendige Cookies ermöglichen den Betrieb von Mythoria. Wählen Sie, ob Sie Analyse-, Werbe- und Empfehlungscookies sowie Trustpilot-Einbettungen zulassen.",
   "privacyLink": "Mehr erfahren",
   "acceptAll": "Alle akzeptieren",
   "rejectAll": "Optionale ablehnen",
@@ -15,5 +15,7 @@
   "savePreferences": "Einstellungen speichern",
   "manageCookies": "Cookie-Einstellungen verwalten",
   "manageCookiesDescription": "Du kannst deine Cookie-Präferenzen jederzeit ändern, indem du auf den Button unten klickst.",
-  "closePreferences": "Schließen"
+  "closePreferences": "Schließen",
+  "trustpilotTitle": "Trustpilot-Bewertungen",
+  "trustpilotDescription": "Erlaubt der eingebetteten Bewertungsschaltfläche, sich mit Trustpilot zu verbinden, das Cookies setzen kann."
 }

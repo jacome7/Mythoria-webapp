@@ -4,17 +4,19 @@ The public profile, the Review Collector and email collection are separate. No T
 
 ## What visitors see
 
-| WebApp runtime setting            | Default | Effect                                                                                                                                                           |
-| --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the open-book section after the completed-book counter. The localized footer link and canonical Organization identity stay available independently.         |
-| `TRUSTPILOT_ESTABLISHED_PROFILE`  | `false` | Switch to reader-first copy and add hero and price links only after a manual count of five published reviews of any rating. Reset if the count falls below five. |
-| `TRUSTPILOT_COLLECTOR_ENABLED`    | `false` | After privacy validation, offer the official Review Collector on the homepage. No script is requested before an explicit choice and proximity to the viewport.   |
-| `TRUSTPILOT_INVITATIONS_ENABLED`  | `false` | Offer a separate unchecked permission to eligible creators. Existing grants remain withdrawable in the profile when paused.                                      |
-| `TRUSTPILOT_INVITATIONS_START_AT` | unset   | Use the same approved UTC activation timestamp in both services. Without a valid cutoff no new grants are possible.                                              |
+| WebApp runtime setting            | Default | Effect                                                                                                                                                                 |
+| --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the compact write and read actions after the generated-story counter. The localized footer link and canonical Organization identity stay available independently. |
+| `TRUSTPILOT_ESTABLISHED_PROFILE`  | `false` | Add hero and price links after manually confirming three published reviews of any rating. Reset below three.                                                           |
+| `TRUSTPILOT_COLLECTOR_ENABLED`    | `false` | Enable the official button for visitors who allow the Trustpilot embed. Direct links work independently.                                                               |
+| `TRUSTPILOT_INVITATIONS_ENABLED`  | `false` | Offer a separate unchecked permission to eligible creators. Existing grants remain withdrawable in the profile when paused.                                            |
+| `TRUSTPILOT_INVITATIONS_START_AT` | unset   | Use the same approved UTC activation timestamp in both services. Without a valid cutoff no new grants are possible.                                                    |
 
-The five-review threshold is a presentation choice. No local stars, score, customer quotes, standalone logo, review markup or endorsement claim may be added under this design. Use the localized profile links and the official widget. Its script is loaded asynchronously once per document. Hiding removes the frame, and the choice is not saved across visits. External cookies may need to be removed through browser settings. Links remain usable without JavaScript and when the collector fails.
+The three-review threshold is a manual presentation choice. Keep the flag off until the public profile shows at least three reviews. No local stars, score, customer quotes, standalone logo, review markup or endorsement claim may be added under this design. The server renders localized links to the review form and profile. With the collector enabled and explicit Trustpilot cookie permission (including a new Accept all choice), the official branded button replaces the form link once loaded near the viewport. The profile link stays visible. No JavaScript, an older cookie, refusal, a timeout or a blocked script leaves both links usable.
 
-The public `GET /api/stories?action=count` counts unique published books with reliable completion evidence. Standard books require a completed uncompensated request or, for older books without requests, a completed state or full progress with cover and complete chapters. Premium books need a pinned published manifest and a successful run when requests exist. Copies, reading proofs and known fixture identities are excluded. Results are shared in process for 60 seconds. Errors hide this section. Personal profile statistics are unchanged.
+The Trustpilot preference is independent of analytics, advertising, referrals and email invitations. Manage it in the footer cookie settings. Disabling it removes the frame, including in other tabs when they synchronize. Trustpilot-only changes preserve the existing consent timestamp and expiry. Third-party cookies already set can be removed in browser settings.
+
+The public `GET /api/stories?action=count` counts distinct generated stories across all current editorial statuses and visibility levels. Never-generated drafts and failed-only attempts do not count. A successful story still counts once after a later failed attempt. Standard books require a completed uncompensated request or, for older books without requests, a completed state or full progress with cover and complete chapters. Premium books need a pinned published manifest and a successful run when requests exist. Copies, reading proofs and known fixture identities are excluded. Results are shared in process for 60 seconds. Errors hide this section. Personal profile statistics are unchanged.
 
 ## Permission and delivery
 
@@ -42,11 +44,11 @@ See the [Notification Engine runbook](../../notification-engine/docs/trustpilot-
 
 ## Measurement
 
-Consent-aware GA4 events are `trustpilot_section_view`, `trustpilot_profile_click`, `trustpilot_collector_loaded` and `trustpilot_collector_error`. Custom dimensions are restricted to placement and supported locale. No private page URLs or customer references are sent. Frame loading and clicks do not demonstrate submission. Never inspect cross-origin content.
+Consent-aware GA4 events are `trustpilot_section_view`, `trustpilot_profile_click`, `trustpilot_review_click` (direct form link), `trustpilot_collector_loaded` and `trustpilot_collector_error`. Custom dimensions are restricted to placement and supported locale. No private page URLs or customer references are sent. Frame loading and clicks do not demonstrate submission. Never inspect cross-origin content.
 
 Every 28 days compare dated snapshots of published reviews, recency, rating distribution, invitation delivery and completion where available, response rate and response time. Track homepage registrations, first completed books, first paid orders and print orders by cohort. Compare branded search impressions and clicks, and record independent citations for the same AI queries, locales and tools. Keep campaign and consent changes visible in the comparison. Answer genuine reviews promptly, in the customer's language, without revealing private details. Keep business name, website, logo, service descriptions and support contacts current.
 
-At 1 review confirm visibility. At 5 enable the established stage regardless of the average. At 10 review recurring concerns. At 25 examine registration and purchase outcomes. At 50 reassess placements and collection efficiency. Do not automatically upgrade. Wait for baseline reconciliation before a separate hero test using sign-ups and first purchases as primary outcomes and completion, mobile performance and navigation abandonment as safeguards.
+At 1 review confirm visibility. At 3 enable the established stage regardless of the average. At 10 review recurring concerns. At 25 examine registration and purchase outcomes. At 50 reassess placements and collection efficiency. Do not automatically upgrade. Wait for baseline reconciliation before a separate hero test using sign-ups and first purchases as primary outcomes and completion, mobile performance and navigation abandonment as safeguards.
 
 ## Local verification
 

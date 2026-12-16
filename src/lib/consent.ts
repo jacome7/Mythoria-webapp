@@ -34,6 +34,7 @@ export interface ConsentPreferences {
   analytics: boolean;
   advertising: boolean;
   referrals?: boolean;
+  trustpilot?: boolean;
 }
 
 export interface VersionedStoredConsent extends StoredConsent {
@@ -50,6 +51,7 @@ export interface ConsentUpdatedDetail {
 export const CONSENT_COOKIE_NAME = 'mythoria_consent';
 export const CONSENT_EXPIRY_DAYS = 365; // 12 months
 export const CONSENT_UPDATED_EVENT = 'mythoria:consent-updated';
+export const TRUSTPILOT_CONSENT_UPDATED_EVENT = 'mythoria:trustpilot-consent-updated';
 export const CONSENT_PREFERENCES_REQUESTED_EVENT = 'mythoria:consent-preferences-requested';
 export const CONSENT_COOKIE_VERSION = 3;
 
@@ -138,8 +140,10 @@ export function getStoredConsent(): StoredConsent | null {
     )
       return null;
     const preferences = consentPreferencesFromState(parsed.state);
-    if (parsed.version === CONSENT_COOKIE_VERSION)
+    if (parsed.version === CONSENT_COOKIE_VERSION) {
       preferences.referrals = parsed.preferences?.referrals === true;
+      preferences.trustpilot = parsed.preferences?.trustpilot === true;
+    }
     return parsed.version === CONSENT_COOKIE_VERSION
       ? {
           version: CONSENT_COOKIE_VERSION,
@@ -154,24 +158,27 @@ export function getStoredConsent(): StoredConsent | null {
 }
 
 /**
- * Save consent choice to cookie
+ * Save consent to the cookie. Return true when the caller should update Google Consent Mode.
  */
 export function saveConsent(
   state: ConsentState,
   preferences = consentPreferencesFromState(state),
-): void {
+): boolean {
   if (typeof window === 'undefined') {
-    return;
+    return false;
   }
 
   const previous = getStoredConsent();
-  if (
+  const sameExistingPreferences =
     previous?.version === CONSENT_COOKIE_VERSION &&
     previous.preferences?.analytics === preferences.analytics &&
     previous.preferences.advertising === preferences.advertising &&
-    (previous.preferences.referrals === true) === (preferences.referrals === true)
+    (previous.preferences.referrals === true) === (preferences.referrals === true);
+  if (
+    sameExistingPreferences &&
+    (previous.preferences?.trustpilot === true) === (preferences.trustpilot === true)
   )
-    return;
+    return false;
   const revokeReferral =
     previous?.preferences?.referrals === true && preferences.referrals !== true;
   const revokeAnalytics = previous?.state.analytics_storage === 'granted' && !preferences.analytics;
@@ -182,18 +189,21 @@ export function saveConsent(
   const stored: VersionedStoredConsent = {
     version: CONSENT_COOKIE_VERSION,
     state,
-    timestamp: Math.max(Date.now(), (previous?.timestamp ?? 0) + 1, lastChoice + 1),
+    // Keep the existing analytics grant and cookie expiry when only Trustpilot changes.
+    timestamp: sameExistingPreferences
+      ? previous.timestamp
+      : Math.max(Date.now(), (previous?.timestamp ?? 0) + 1, lastChoice + 1),
     preferences,
   };
 
-  const expires = new Date();
+  const expires = new Date(stored.timestamp);
   expires.setDate(expires.getDate() + CONSENT_EXPIRY_DAYS);
 
   const cookieValue = encodeURIComponent(JSON.stringify(stored));
 
   // Set cookie with SameSite=Lax for security, Secure for HTTPS
   document.cookie = `${CONSENT_COOKIE_NAME}=${cookieValue}; expires=${expires.toUTCString()}; path=/; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
-  lastChoice = stored.timestamp;
+  lastChoice = Math.max(lastChoice, stored.timestamp);
   if (previous && (revokeAnalytics || revokeAdvertising) && typeof fetch === 'function')
     void revokeAnalyticsAttributionReceipt(
       revokeAnalytics ? 'analytics' : 'advertising',
@@ -202,6 +212,8 @@ export function saveConsent(
   notifyOtherTabs();
   if (revokeReferral && typeof fetch === 'function')
     void fetch('/api/referrals/clear', { method: 'POST' }).catch(() => undefined);
+  if (sameExistingPreferences) window.dispatchEvent(new Event(TRUSTPILOT_CONSENT_UPDATED_EVENT));
+  return !sameExistingPreferences;
 }
 
 /**
@@ -231,16 +243,18 @@ function notifyOtherTabs() {
 }
 
 export function observeConsentChanges() {
-  let observed = getStoredConsent()?.timestamp;
+  let observed = getStoredConsent();
   const remember = () => {
-    observed = getStoredConsent()?.timestamp;
+    observed = getStoredConsent();
   };
   const reconcile = () => {
     retryAnalyticsWithdrawal();
     const stored = getStoredConsent();
-    if (stored?.timestamp === observed) return;
-    observed = stored?.timestamp;
-    updateGoogleConsent(stored?.state ?? getDefaultConsent());
+    const changedChoice = stored?.timestamp !== observed?.timestamp;
+    const changedTrustpilot = stored?.preferences?.trustpilot !== observed?.preferences?.trustpilot;
+    observed = stored;
+    if (changedChoice) updateGoogleConsent(stored?.state ?? getDefaultConsent());
+    else if (changedTrustpilot) window.dispatchEvent(new Event(TRUSTPILOT_CONSENT_UPDATED_EVENT));
   };
   const onStorage = (event: StorageEvent) => {
     if (event.key === signal) reconcile();
@@ -251,6 +265,7 @@ export function observeConsentChanges() {
   };
   retryAnalyticsWithdrawal();
   window.addEventListener(CONSENT_UPDATED_EVENT, remember);
+  window.addEventListener(TRUSTPILOT_CONSENT_UPDATED_EVENT, remember);
   window.addEventListener('storage', onStorage);
   window.addEventListener('focus', reconcile);
   window.addEventListener('pageshow', reconcile);
@@ -258,6 +273,7 @@ export function observeConsentChanges() {
   document.addEventListener('visibilitychange', reconcile);
   return () => {
     window.removeEventListener(CONSENT_UPDATED_EVENT, remember);
+    window.removeEventListener(TRUSTPILOT_CONSENT_UPDATED_EVENT, remember);
     window.removeEventListener('storage', onStorage);
     window.removeEventListener('focus', reconcile);
     window.removeEventListener('pageshow', reconcile);

@@ -209,7 +209,7 @@
       "referrals": "Referral attribution is optional and has its own cookie preference, separate from analytics and advertising. The mythoria_referral_visitor and mythoria_referral_attribution cookies contain opaque identifiers and expire after 90 days. With your consent, the latest valid referral link can be associated with your account. You may explicitly change that association for future activity in your profile. Clearing referral cookies stops anonymous attribution and does not rewrite past orders or your saved account association. Partners see aggregate activity and anonymous customer references; they cannot see your name, email, story titles, or story content. Payment and commission records remain in the financial archive under our retention policy after account deletion.",
       "trustpilot": {
         "title": "Trustpilot review collector",
-        "description": "The optional review collector loads only when you choose to load it and connects your browser to Trustpilot, which may use cookies or similar technologies. Hiding it stops displaying it; use browser settings to remove cookies already stored. Your choice is not saved between visits."
+        "description": "The optional review button loads if you enable Trustpilot in cookie preferences or accept all. Your choice is saved in cookie preferences for up to 12 months. Your browser connects to Trustpilot and shares your IP address and browser metadata. Trustpilot may use cookies. Disabling the preference stops the widget. Use browser settings to remove cookies already stored. Direct links to Trustpilot remain available without this consent. This choice does not authorize email invitations."
       }
     },
     "section8": {

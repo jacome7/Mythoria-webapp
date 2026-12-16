@@ -148,19 +148,33 @@ const finishedLegacyStory = {
   it('counts each free and paid book once across successful and failed regenerations', async () => {
     await insertBook({ requests: [{}, {}] });
     await insertBook({
-      story: { isPublic: true },
+      story: { status: 'draft', storyGenerationStatus: 'failed' },
       requests: [{ creditsSpent: 10 }, { status: 'failed' }],
     });
     await expect(storyService.getTotalStoriesCount()).resolves.toBe(2);
   });
 
+  it.each(['temporary', 'draft', 'writing', 'published', null] as const)(
+    'counts a generated story with current status %s',
+    async (status) => {
+      await insertBook({ story: { status, isPublic: false }, requests: [{}] });
+      await expect(storyService.getTotalStoriesCount()).resolves.toBe(1);
+    },
+  );
+
   const eligible: [reason: string, book: BookFixture][] = [
-    ['explicit legacy completion', { story: { storyGenerationStatus: 'completed' } }],
+    [
+      'explicit legacy completion',
+      { story: { status: 'draft', storyGenerationStatus: 'completed' } },
+    ],
     [
       'legacy completion with complete chapters',
       { story: finishedLegacyStory, chapterNumbers: [1, 1, 2] },
     ],
-    ['a completed premium edition', { story: { features: { premiumBook } }, requests: [{}] }],
+    [
+      'a completed premium edition',
+      { story: { status: 'draft', features: { premiumBook } }, requests: [{}] },
+    ],
     ['a premium edition predating recorded requests', { story: { features: { premiumBook } } }],
   ];
   it.each(eligible)('counts %s', async (_reason, book) => {
@@ -169,7 +183,8 @@ const finishedLegacyStory = {
   });
 
   const excluded: [reason: string, book: BookFixture][] = [
-    ['a draft', { story: { status: 'draft' }, requests: [{}] }],
+    ['a never-generated draft', { story: { status: 'draft' } }],
+    ['a never-generated temporary story', { story: { status: 'temporary' } }],
     ['a failed run', { requests: [{ status: 'failed' }] }],
     ['a compensated run', { requests: [{ compensatedAt: new Date() }] }],
     ['a queue-published request', { requests: [{ status: 'published', terminalAt: null }] }],

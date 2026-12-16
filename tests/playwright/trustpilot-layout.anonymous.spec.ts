@@ -2,6 +2,7 @@ import { test, expect } from './support/fixtures';
 import en from '../../src/messages/en-US/Trustpilot.json';
 import pt from '../../src/messages/pt-PT/Trustpilot.json';
 import de from '../../src/messages/de-DE/Trustpilot.json';
+import deHome from '../../src/messages/de-DE/HomePage.json';
 import es from '../../src/messages/es-ES/Trustpilot.json';
 import fr from '../../src/messages/fr-FR/Trustpilot.json';
 
@@ -40,10 +41,14 @@ for (const [locale, copy, host, width, intent] of [
     const { rejectAll } = cookies[locale];
     await page.getByRole('button', { name: rejectAll }).click();
     const section = page.getByRole('region', {
-      name: established ? copy.establishedTitle : copy.earlyTitle,
+      name: copy.footerLink,
     });
-    await expect(section.getByText(copy.faqBody)).toBeVisible();
-    await expect(section.locator('a[href*="trustpilot.com"]').first()).toHaveAttribute(
+    await expect(section.getByRole('link')).toHaveCount(2);
+    await expect(section.getByRole('link', { name: new RegExp(copy.writeLink) })).toHaveAttribute(
+      'href',
+      `https://${host}.trustpilot.com/evaluate/mythoria.pt`,
+    );
+    await expect(section.getByRole('link', { name: new RegExp(copy.readLink) })).toHaveAttribute(
       'href',
       `https://${host}.trustpilot.com/review/mythoria.pt`,
     );
@@ -51,6 +56,11 @@ for (const [locale, copy, host, width, intent] of [
       established ? 1 : 0,
     );
     await section.scrollIntoViewIfNeeded();
+    if (locale === 'de-DE') {
+      const heading = page.getByRole('heading', { name: deHome.HomePage.community.title });
+      await expect(heading).toBeVisible();
+      expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     const fits = await section.evaluate(
       (el) =>
         el.scrollWidth <= el.clientWidth + 1 &&
@@ -58,18 +68,8 @@ for (const [locale, copy, host, width, intent] of [
     );
     expect(fits).toBe(true);
     expect(requests).toEqual([]);
-    await expect
-      .poll(() =>
-        section
-          .locator('img')
-          .evaluateAll((images) =>
-            images.every((img) => (img as HTMLImageElement).naturalWidth > 0),
-          ),
-      )
-      .toBe(true);
+    expect(await section.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(140);
     const path = testInfo.outputPath(`review-${locale}.png`);
-    // Centre long mobile sections in a taller capture so the sticky header stays above the book.
-    await page.setViewportSize({ width, height: 1800 });
     await section.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await section.screenshot({ path, animations: 'disabled' });
     await testInfo.attach('review-section', { path, contentType: 'image/png' });
@@ -89,6 +89,10 @@ test.describe('independent HTML', () => {
     await expect(
       page.locator('footer').getByRole('link', { name: new RegExp(pt.footerLink) }),
     ).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(pt.writeLink) })).toHaveAttribute(
+      'href',
+      'https://pt.trustpilot.com/evaluate/mythoria.pt',
+    );
     await expect(page.locator('script[src*="trustpilot.com"]')).toHaveCount(0);
   });
 });
