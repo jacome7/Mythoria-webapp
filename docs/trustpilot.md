@@ -6,7 +6,7 @@ The public profile, the Review Collector and email collection are separate. No T
 
 | WebApp runtime setting            | Default | Effect                                                                                                                                                                 |
 | --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the compact write and read actions after the generated-story counter. The localized footer link and canonical Organization identity stay available independently. |
+| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the compact write and read actions after the community story counter. The localized footer link and canonical Organization identity stay available independently. |
 | `TRUSTPILOT_ESTABLISHED_PROFILE`  | `false` | Add hero and price links after manually confirming three published reviews of any rating. Reset below three.                                                           |
 | `TRUSTPILOT_COLLECTOR_ENABLED`    | `false` | Enable the official button for visitors who allow the Trustpilot embed. Direct links work independently.                                                               |
 | `TRUSTPILOT_INVITATIONS_ENABLED`  | `false` | Offer a separate unchecked permission to eligible creators. Existing grants remain withdrawable in the profile when paused.                                            |
@@ -16,7 +16,7 @@ The three-review threshold is a manual presentation choice. Keep the flag off un
 
 The Trustpilot preference is independent of analytics, advertising, referrals and email invitations. Manage it in the footer cookie settings. Disabling it removes the frame, including in other tabs when they synchronize. Trustpilot-only changes preserve the existing consent timestamp and expiry. Third-party cookies already set can be removed in browser settings.
 
-The public `GET /api/stories?action=count` counts distinct generated stories across all current editorial statuses and visibility levels. Never-generated drafts and failed-only attempts do not count. A successful story still counts once after a later failed attempt. Standard books require a completed uncompensated request or, for older books without requests, a completed state or full progress with cover and complete chapters. Premium books need a pinned published manifest and a successful run when requests exist. Copies, reading proofs and known fixture identities are excluded. Results are shared in process for 60 seconds. Errors hide this section. Personal profile statistics are unchanged.
+The public `GET /api/stories?action=count` returns the number of rows in `stories`, including drafts, copies, reading proofs, and fixtures. Generation attempts leave the count at one per story row. The homepage labels the total “stories started on Mythoria.” The server shares successful results in process for 60 seconds. A failed request hides the counter.
 
 ## Permission and delivery
 

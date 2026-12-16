@@ -36,7 +36,7 @@ The Homepage is the first-touch experience for Mythoria. It showcases what the p
 - **How it works timeline**
   - A step-by-step overview of the story creation process.
 - **Live community counter**
-  - A live-updating counter showing the number of stories created.
+  - A live-updating counter labeled “stories started on Mythoria.”
 - **Sign-up call to action**
   - Only visible to signed-out visitors.
 - **Product Hunt badge**
@@ -127,8 +127,8 @@ Key UI sections and their sources:
   - Uses DaisyUI timeline classes.
 - **Story Counter**
   - `StoryCounter` polls `/api/stories?action=count` every 150 seconds.
-  - Returned count is transformed in the UI (`count * 2 + 100`) before display.
-  - Error and loading states are localized via `StoryCounter.json`.
+  - The API counts every row in `stories`, including drafts, copies, and fixtures. The UI displays the returned total.
+  - The counter stays hidden while the initial request loads or if a request fails. Its label comes from `StoryCounter.json`.
 - **Signed-out CTA**
   - Wrapped in Clerk’s `SignedOut` to show only to anonymous users.
 - **Quote of the Day**

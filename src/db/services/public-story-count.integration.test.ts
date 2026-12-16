@@ -15,7 +15,7 @@ jest.mock('../index', () => ({
 // Create an empty mythoria_book_count_test database on a disposable PostgreSQL cluster
 // bound to 127.0.0.1 on a non-default port. Push the WebApp Drizzle schema to that database
 // with the isolated DB_* settings, then set BOOK_COUNT_TEST_DATABASE_URL to its URL.
-// Run npm test -- --runInBand src/db/services/completed-book-count.integration.test.ts.
+// Run npm test -- --runInBand src/db/services/public-story-count.integration.test.ts.
 const databaseUrl = process.env.BOOK_COUNT_TEST_DATABASE_URL;
 
 type BookFixture = {
@@ -47,7 +47,7 @@ const finishedLegacyStory = {
   coverUri: 'cover.webp',
 };
 
-(databaseUrl ? describe : describe.skip)('public book count on isolated PostgreSQL', () => {
+(databaseUrl ? describe : describe.skip)('public story count on isolated PostgreSQL', () => {
   let client: Client;
   let inTransaction = false;
 
@@ -145,7 +145,7 @@ const finishedLegacyStory = {
     await expect(storyService.getTotalStoriesCount()).resolves.toBe(0);
   });
 
-  it('counts each free and paid book once across successful and failed regenerations', async () => {
+  it('counts each free and paid story once across successful and failed regenerations', async () => {
     await insertBook({ requests: [{}, {}] });
     await insertBook({
       story: { status: 'draft', storyGenerationStatus: 'failed' },
@@ -155,14 +155,14 @@ const finishedLegacyStory = {
   });
 
   it.each(['temporary', 'draft', 'writing', 'published', null] as const)(
-    'counts a generated story with current status %s',
+    'counts a private story with editorial status %s and no generation request',
     async (status) => {
-      await insertBook({ story: { status, isPublic: false }, requests: [{}] });
+      await insertBook({ story: { status, isPublic: false } });
       await expect(storyService.getTotalStoriesCount()).resolves.toBe(1);
     },
   );
 
-  const eligible: [reason: string, book: BookFixture][] = [
+  const storyVariants: [reason: string, book: BookFixture][] = [
     [
       'explicit legacy completion',
       { story: { status: 'draft', storyGenerationStatus: 'completed' } },
@@ -176,15 +176,6 @@ const finishedLegacyStory = {
       { story: { status: 'draft', features: { premiumBook } }, requests: [{}] },
     ],
     ['a premium edition predating recorded requests', { story: { features: { premiumBook } } }],
-  ];
-  it.each(eligible)('counts %s', async (_reason, book) => {
-    await insertBook(book);
-    await expect(storyService.getTotalStoriesCount()).resolves.toBe(1);
-  });
-
-  const excluded: [reason: string, book: BookFixture][] = [
-    ['a never-generated draft', { story: { status: 'draft' } }],
-    ['a never-generated temporary story', { story: { status: 'temporary' } }],
     ['a failed run', { requests: [{ status: 'failed' }] }],
     ['a compensated run', { requests: [{ compensatedAt: new Date() }] }],
     ['a queue-published request', { requests: [{ status: 'published', terminalAt: null }] }],
@@ -226,8 +217,8 @@ const finishedLegacyStory = {
       },
     ],
   ];
-  it.each(excluded)('excludes %s', async (_reason, book) => {
+  it.each(storyVariants)('counts %s', async (_reason, book) => {
     await insertBook(book);
-    await expect(storyService.getTotalStoriesCount()).resolves.toBe(0);
+    await expect(storyService.getTotalStoriesCount()).resolves.toBe(1);
   });
 });

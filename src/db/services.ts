@@ -18,22 +18,8 @@ import {
   promotionCodes,
   promotionCodeRedemptions,
   analyticsOutbox,
-  storyGenerationRequests,
 } from './schema';
-import {
-  eq,
-  and,
-  or,
-  count,
-  desc,
-  sql,
-  asc,
-  max,
-  exists,
-  isNull,
-  isNotNull,
-  notExists,
-} from 'drizzle-orm';
+import { eq, and, or, count, desc, sql, asc, max } from 'drizzle-orm';
 import { ClerkUserForSync } from '@/types/clerk';
 import { clerkCreationTime, canRecoverSignUp, signUpOutboxEntry } from '@/lib/analytics/signup';
 import { conversions } from '@/lib/openai-ads/events';
@@ -586,72 +572,7 @@ export const storyService = {
   },
 
   async getTotalStoriesCount() {
-    const generationRequests = () =>
-      db.select({ runId: storyGenerationRequests.runId }).from(storyGenerationRequests);
-    const hasGenerationRequest = eq(storyGenerationRequests.storyId, stories.storyId);
-    const hasNoRecordedRun = notExists(generationRequests().where(hasGenerationRequest));
-    const hasCompletedRun = exists(
-      generationRequests().where(
-        and(
-          hasGenerationRequest,
-          eq(storyGenerationRequests.authorId, stories.authorId),
-          eq(storyGenerationRequests.status, 'completed'),
-          isNotNull(storyGenerationRequests.terminalAt),
-          isNull(storyGenerationRequests.compensatedAt),
-        ),
-      ),
-    );
-
-    // Older conventional books can predate durable requests. Use their completion evidence
-    // independently of the current editorial status.
-    const hasLegacyChapters = sql<boolean>`
-      ${stories.chapterCount} > 0
-      and nullif(btrim(${stories.coverUri}), '') is not null
-      and (
-        select count(distinct ${chapters.chapterNumber}) from ${chapters}
-        where ${chapters.storyId} = ${stories.storyId}
-          and ${chapters.chapterNumber} between 1 and ${stories.chapterCount}
-          and length(trim(regexp_replace(${chapters.htmlContent}, '<[^>]+>', ' ', 'g'))) > 0
-      ) = ${stories.chapterCount}`;
-    const hasLegacyCompletion = and(
-      hasNoRecordedRun,
-      or(
-        eq(stories.storyGenerationStatus, 'completed'),
-        and(
-          isNull(stories.storyGenerationStatus),
-          eq(stories.storyGenerationCompletedPercentage, 100),
-          hasLegacyChapters,
-        ),
-      ),
-    );
-    const hasPremiumEdition = and(
-      publishedPremiumBook,
-      sql`${stories.features} #>> '{premiumBook,readingProof}' is distinct from 'true'`,
-      sql`nullif(btrim(${stories.features} #>> '{premiumBook,revision}'), '') is not null`,
-      sql`nullif(btrim(${stories.features} #>> '{premiumBook,manifest,key}'), '') is not null`,
-      sql`${stories.features} #>> '{premiumBook,manifest,generation}' ~ '^[1-9][0-9]*$'`,
-      sql`${stories.features} #>> '{premiumBook,manifest,sha256}' ~ '^[a-f0-9]{64}$'`,
-      or(hasCompletedRun, hasNoRecordedRun),
-    );
-
-    const [result] = await db
-      .select({ value: count() })
-      .from(stories)
-      .innerJoin(authors, eq(authors.authorId, stories.authorId))
-      .where(
-        and(
-          sql`${stories.features}->>'isCopy' is distinct from 'true'`,
-          // Clerk development identities and synthetic addresses used by our local fixtures.
-          sql`${authors.email} !~* '[+]clerk_test@|@[^@]+[.](invalid|test)$'`,
-          or(
-            hasPremiumEdition,
-            and(
-              sql`not coalesce(${stories.features} ? 'premiumBook', false)`,
-              or(hasCompletedRun, hasLegacyCompletion),
-            ),
-          ),
-        ),
-      );
+    const [result] = await db.select({ value: count() }).from(stories);
     return result.value;
   },
   async updateStory(storyId: string, updates: Partial<typeof stories.$inferInsert>) {

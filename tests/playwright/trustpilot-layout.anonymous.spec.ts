@@ -37,6 +37,10 @@ for (const [locale, copy, host, width, intent] of [
         return route.abort();
       },
     );
+    await page.route(
+      (url) => url.pathname === '/api/stories' && url.searchParams.get('action') === 'count',
+      (route) => route.fulfill({ json: { count: 37 } }),
+    );
     await page.goto('/' + locale + intent, { waitUntil: 'domcontentloaded' });
     const { rejectAll } = cookies[locale];
     await page.getByRole('button', { name: rejectAll }).click();
@@ -56,6 +60,10 @@ for (const [locale, copy, host, width, intent] of [
       established ? 1 : 0,
     );
     await section.scrollIntoViewIfNeeded();
+    if (locale === 'en-US') {
+      await expect(page.getByText('stories started on Mythoria', { exact: true })).toBeVisible();
+      await expect(page.getByText('37', { exact: true })).toBeVisible();
+    }
     if (locale === 'de-DE') {
       const heading = page.getByRole('heading', { name: deHome.HomePage.community.title });
       await expect(heading).toBeVisible();

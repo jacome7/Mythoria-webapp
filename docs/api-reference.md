@@ -130,6 +130,14 @@ GET /api/stories?page=1&limit=10&status=all&sort=created_at
 }
 ```
 
+#### Count Stories Across Mythoria
+
+```http
+GET /api/stories?action=count
+```
+
+This public endpoint returns `{ "count": 37 }` when `stories` contains 37 rows. Every row contributes once, including private stories, drafts, copies, and fixtures. Successful results are shared in process for 60 seconds. Responses send `Cache-Control: no-store`.
+
 #### Create Story
 
 ```http
