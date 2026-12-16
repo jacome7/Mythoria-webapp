@@ -18,6 +18,7 @@ export default function TrustpilotProfileLink({
 }) {
   const locale = useLocale();
   const t = useTranslations('Trustpilot');
+  const brand = 'Trustpilot';
 
   const trackClick = () =>
     trackTrustpilot(
@@ -38,8 +39,15 @@ export default function TrustpilotProfileLink({
         if (event.button === 1) trackClick();
       }}
     >
-      {children}
-      {placement !== 'footer' && (
+      {writeReview && children.endsWith(brand) ? (
+        <>
+          {children.slice(0, -brand.length)}
+          <strong className="block text-3xl font-extrabold">{brand}</strong>
+        </>
+      ) : (
+        children
+      )}
+      {!writeReview && placement !== 'footer' && (
         <ExternalLink
           aria-hidden="true"
           className="ml-1 inline-block size-[0.8em] align-[-0.06em]"

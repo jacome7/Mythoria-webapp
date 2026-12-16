@@ -71,11 +71,7 @@ function hasPermission() {
 function ReviewLink() {
   const t = useTranslations('Trustpilot');
   return (
-    <TrustpilotProfileLink
-      placement="community"
-      writeReview
-      className="btn btn-primary min-h-11 max-w-full rounded-full px-5"
-    >
+    <TrustpilotProfileLink placement="community" writeReview className={styles.writeLink}>
       {t('writeLink')}
     </TrustpilotProfileLink>
   );

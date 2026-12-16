@@ -27,7 +27,7 @@ for (const [locale, copy, host, width, intent] of [
   ['es-ES', es, 'es', 390, ''],
   ['de-DE', de, 'de', 360, '?intent=sports_teams'],
 ] as const) {
-  test(`review section fits at ${width}px in ${locale}`, async ({ page }, testInfo) => {
+  test(`review panel fits at ${width}px in ${locale}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const requests: string[] = [];
     await page.route(
@@ -47,8 +47,9 @@ for (const [locale, copy, host, width, intent] of [
     const section = page.getByRole('region', {
       name: copy.footerLink,
     });
+    const write = section.getByRole('link', { name: new RegExp(copy.writeLink) });
     await expect(section.getByRole('link')).toHaveCount(2);
-    await expect(section.getByRole('link', { name: new RegExp(copy.writeLink) })).toHaveAttribute(
+    await expect(write).toHaveAttribute(
       'href',
       `https://${host}.trustpilot.com/evaluate/mythoria.pt`,
     );
@@ -60,6 +61,10 @@ for (const [locale, copy, host, width, intent] of [
       established ? 1 : 0,
     );
     await section.scrollIntoViewIfNeeded();
+    await expect(section).toHaveCSS('background-color', 'rgb(209, 250, 229)');
+    await expect(section).toHaveCSS('border-radius', '16px');
+    await expect(write.locator('..')).toHaveCSS('border-bottom-style', 'solid');
+    await expect(write.locator('..')).toHaveCSS('border-bottom-width', '1px');
     if (locale === 'en-US') {
       await expect(page.getByText('stories started on Mythoria', { exact: true })).toBeVisible();
       await expect(page.getByText('37', { exact: true })).toBeVisible();
@@ -69,14 +74,22 @@ for (const [locale, copy, host, width, intent] of [
       await expect(heading).toBeVisible();
       expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
-    const fits = await section.evaluate(
-      (el) =>
-        el.scrollWidth <= el.clientWidth + 1 &&
-        el.getBoundingClientRect().right <= window.innerWidth + 1,
-    );
-    expect(fits).toBe(true);
+    const panel = await section.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      return {
+        leftGutter: bounds.left,
+        rightGutter: window.innerWidth - bounds.right,
+        width: bounds.width,
+        height: bounds.height,
+        horizontalOverflow: el.scrollWidth - el.clientWidth,
+      };
+    });
+    expect(panel.leftGutter).toBeGreaterThan(0);
+    expect(panel.rightGutter).toBeGreaterThan(0);
+    expect(panel.width).toBeLessThanOrEqual(352);
+    expect(panel.horizontalOverflow).toBeLessThanOrEqual(1);
+    expect(panel.height).toBeLessThan(208);
     expect(requests).toEqual([]);
-    expect(await section.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(140);
     const path = testInfo.outputPath(`review-${locale}.png`);
     await section.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await section.screenshot({ path, animations: 'disabled' });
