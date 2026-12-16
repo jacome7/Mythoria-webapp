@@ -3,6 +3,7 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { createLogger, format, transports } from 'winston';
 import { db } from '@/db';
 import { analyticsAttributions, authors } from '@/db/schema';
 import { STORY_INTENTS } from '@/constants/intents';
@@ -29,6 +30,12 @@ import {
 import { AD_CONTEXT_LIMITS } from '@/lib/openai-ads/types';
 
 export const runtime = 'nodejs';
+
+const attributionLogger = createLogger({
+  defaultMeta: { service: 'mythoria-webapp', component: 'analytics-attribution' },
+  format: format.combine(format.timestamp(), format.json()),
+  transports: [new transports.Console()],
+});
 
 const STORY_SHARE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const optionalValue = z.string().trim().max(255).optional();
@@ -130,13 +137,24 @@ function retryId(key: string, grant: Date) {
 }
 
 export async function POST(request: NextRequest) {
-  return capture(request);
+  return capture(request, { requestId: randomUUID(), started: performance.now() });
+}
+
+function sqlState(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  // Drizzle wraps the driver error in a cause. Its message includes query parameters.
+  const { code, cause } = error as { code?: unknown; cause?: { code?: unknown } };
+  return [cause?.code, code].find(
+    (value): value is string => typeof value === 'string' && /^[0-9A-Z]{5}$/.test(value),
+  );
 }
 
 async function capture(
   request: NextRequest,
+  diagnostics: { requestId: string; started: number },
   retryBody?: z.infer<typeof attributionSchema>,
 ): Promise<NextResponse> {
+  let stage = 'consent';
   try {
     if (analyticsPrivacyPaused()) return NextResponse.json({ captured: false }, { status: 202 });
     const cookie = request.cookies.get(CONSENT_COOKIE_NAME)?.value;
@@ -152,9 +170,10 @@ async function capture(
         { captured: false, reason: 'grant_unverified', retryAfterMs: grantRetryDelay(cookie) },
         { status: 202 },
       );
+    stage = 'request_body';
     const key = z.string().uuid().safeParse(request.headers.get('x-receipt-retry'));
     const candidate = key.success ? retryId(key.data, consentEvidence.consentChoiceAt) : undefined;
-    const body = retryBody ?? attributionSchema.parse(await request.json());
+    const body = retryBody ?? attributionSchema.parse(await request.json().catch(() => undefined));
     const incoming = sanitizeClientAnalyticsContext(body.analyticsContext);
     const now = new Date();
     const validExistingId = z
@@ -162,6 +181,7 @@ async function capture(
       .uuid()
       .safeParse(request.cookies.get('mythoria_attribution')?.value);
     const lookupId = !retryBody && validExistingId.success ? validExistingId.data : candidate;
+    stage = 'receipt_lookup';
     const [priorRow] = lookupId
       ? await db
           .select()
@@ -194,8 +214,10 @@ async function capture(
       consentEvidence &&
       (currentRow.consentChoiceAt?.getTime() !== consentEvidence.consentChoiceAt.getTime() ||
         currentRow.consentVersion !== consentEvidence.consentVersion);
+    stage = 'authentication';
     const userId =
       currentRow && !changedGrant && !currentRow.authorId ? undefined : (await auth()).userId;
+    stage = 'author_lookup';
     const [author] = userId
       ? await db
           .select({ authorId: authors.authorId })
@@ -204,6 +226,7 @@ async function capture(
           .limit(1)
       : [];
 
+    stage = 'receipt_context';
     // A shared browser may have switched accounts since the last capture.
     // Never update another account's receipt or inherit its campaign.
     const differentOwner = currentRow?.authorId && currentRow.authorId !== author?.authorId;
@@ -347,6 +370,7 @@ async function capture(
         ];
       }),
     );
+    stage = 'receipt_update';
     const [existing] = existingRow
       ? await db
           .update(analyticsAttributions)
@@ -433,6 +457,7 @@ async function capture(
     if (existingRow && !existing) {
       // A concurrent retry may have won the update. Acknowledge its receipt
       // without changing it if it still represents this request's grant and pair.
+      stage = 'concurrent_receipt_lookup';
       const [winner] =
         candidate === existingRow.attributionId
           ? await db
@@ -458,6 +483,7 @@ async function capture(
         return NextResponse.json({ captured: false }, { status: 202 });
       attribution = { attributionId: winner.attributionId };
     } else if (!existing) {
+      stage = 'receipt_insert';
       const insert = db.insert(analyticsAttributions).values({
         ...insertValues,
         attributionId: candidate,
@@ -468,7 +494,7 @@ async function capture(
           ? insert.onConflictDoNothing({ target: analyticsAttributions.attributionId })
           : insert
       ).returning({ attributionId: analyticsAttributions.attributionId });
-      if (!inserted && candidate && !retryBody) return capture(request, body);
+      if (!inserted && candidate && !retryBody) return capture(request, diagnostics, body);
       attribution = inserted;
     }
     if (!attribution) return NextResponse.json({ captured: false }, { status: 202 });
@@ -479,6 +505,7 @@ async function capture(
         operation: existingRow ? 'upgraded' : 'created',
       });
     }
+    stage = 'response';
     const response = NextResponse.json({ captured: true });
     response.cookies.set('mythoria_attribution', attribution.attributionId, {
       httpOnly: true,
@@ -492,7 +519,18 @@ async function capture(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Invalid attribution data' }, { status: 400 });
     }
-    console.error('Failed to capture analytics attribution');
-    return NextResponse.json({ error: 'Attribution capture failed' }, { status: 500 });
+    attributionLogger.error('Failed to capture analytics attribution', {
+      severity: 'ERROR',
+      requestId: diagnostics.requestId,
+      stage,
+      elapsedMs: Math.round(performance.now() - diagnostics.started),
+      retry: Boolean(retryBody),
+      errorType: error instanceof Error ? error.constructor.name : typeof error,
+      sqlState: sqlState(error),
+    });
+    return NextResponse.json(
+      { error: 'Attribution capture failed' },
+      { status: 500, headers: { 'x-request-id': diagnostics.requestId } },
+    );
   }
 }

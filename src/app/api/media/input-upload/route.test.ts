@@ -26,7 +26,7 @@ jest.mock('@google-cloud/storage', () => ({
   },
 }));
 jest.mock('winston', () => ({
-  createLogger: () => ({ warn: jest.fn() }),
+  createLogger: () => ({ warn: jest.fn(), error: jest.fn() }),
   format: { combine: jest.fn(), timestamp: jest.fn(), json: jest.fn() },
   transports: { Console: jest.fn() },
 }));
@@ -163,6 +163,16 @@ it('forwards only bounded analysis failure codes and recovery actions', async ()
   expect(await analyze(request({ objectPath: 'owner/inputs/photo.webp' }))).toMatchObject({
     status: 503,
     body: { error: 'Story media analysis failed', code: 'provider_busy', recovery: 'retry' },
+  });
+  expect(wizardMediaLogger.error).toHaveBeenCalledWith('wizard_media_request_failed', {
+    severity: 'ERROR',
+    requestId,
+    assetId,
+    operation: 'analysis',
+    stage: 'workflow_response',
+    status: 503,
+    code: 'provider_busy',
+    elapsedMs: expect.any(Number),
   });
 });
 

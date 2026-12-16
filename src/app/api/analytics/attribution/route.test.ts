@@ -5,6 +5,7 @@ import { analyticsReference } from '@/lib/analytics/reference';
 const mockSelect = jest.fn();
 const mockUpdate = jest.fn();
 const mockInsert = jest.fn();
+const mockAttributionError = jest.fn();
 
 jest.mock('@/db', () => ({
   db: {
@@ -15,6 +16,11 @@ jest.mock('@/db', () => ({
 }));
 
 jest.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: null }) }));
+jest.mock('winston', () => ({
+  createLogger: () => ({ error: (...args: unknown[]) => mockAttributionError(...args) }),
+  format: { combine: jest.fn(), timestamp: jest.fn(), json: jest.fn() },
+  transports: { Console: jest.fn() },
+}));
 
 import { POST } from './route';
 
@@ -33,7 +39,7 @@ const analyticsContext = {
 };
 
 function request(
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | string,
   withCookie = false,
   advertising = false,
 ): NextRequest {
@@ -51,7 +57,7 @@ function request(
       'content-type': 'application/json',
       cookie: `mythoria_consent=${consent}${withCookie ? `; mythoria_attribution=${attributionId}` : ''}`,
     },
-    body: JSON.stringify(body),
+    body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 }
 
@@ -76,6 +82,36 @@ describe('POST /api/analytics/attribution', () => {
     mockSelect.mockReset();
     mockUpdate.mockReset();
     mockInsert.mockReset();
+    mockAttributionError.mockClear();
+  });
+
+  it('treats malformed JSON as a client error without logging the input', async () => {
+    const response = await POST(request('{"private":"malformed'));
+    expect(response.status).toBe(400);
+    expect(mockSelect).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockAttributionError).not.toHaveBeenCalled();
+  });
+
+  it('logs the failed database stage and safe SQLSTATE with a correlation ID', async () => {
+    const cause = Object.assign(new Error('private database detail'), { code: '42P01' });
+    mockSelect.mockImplementation(() => {
+      throw new Error('private SQL and parameters', { cause });
+    });
+    const response = await POST(request({ analyticsContext }, true));
+    const requestId = response.headers.get('x-request-id');
+    expect(response.status).toBe(500);
+    expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await response.json()).toEqual({ error: 'Attribution capture failed' });
+    expect(mockAttributionError).toHaveBeenCalledWith('Failed to capture analytics attribution', {
+      severity: 'ERROR',
+      requestId,
+      stage: 'receipt_lookup',
+      elapsedMs: expect.any(Number),
+      retry: false,
+      errorType: 'Error',
+      sqlState: '42P01',
+    });
   });
 
   it('leaves consented receipt collection paused without reading or writing attribution', async () => {

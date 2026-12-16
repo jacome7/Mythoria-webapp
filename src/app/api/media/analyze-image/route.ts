@@ -17,6 +17,7 @@ import { wizardMediaLogger, wizardMediaRequestId } from '@/lib/wizard-media-logg
  * Returns: { success, objectPath, metadata }
  */
 export async function POST(request: NextRequest) {
+  const started = performance.now();
   const requestId = wizardMediaRequestId(request.headers);
   const operation = 'analysis';
   const assetId = wizardMediaRequestId(
@@ -24,13 +25,18 @@ export async function POST(request: NextRequest) {
   );
   const headers = { 'x-request-id': requestId };
   let stage = 'identity';
-  const respond = (body: unknown, status: number) => {
+  const respond = (body: unknown, status: number, code?: MediaAnalysisCode) => {
     if (status >= 400) {
-      wizardMediaLogger.warn('wizard_media_request_failed', {
+      const logFailure = status >= 500 ? 'error' : 'warn';
+      wizardMediaLogger[logFailure]('wizard_media_request_failed', {
+        severity: status >= 500 ? 'ERROR' : 'WARNING',
         requestId,
+        assetId,
         operation,
         stage,
         status,
+        code,
+        elapsedMs: Math.round(performance.now() - started),
       });
     }
     return NextResponse.json(body, { status, headers });
@@ -73,6 +79,7 @@ export async function POST(request: NextRequest) {
       return respond(
         { error: 'Story media analysis failed', code, recovery: mediaRecovery(code) },
         resp.status,
+        code,
       );
     }
     stage = 'workflow_response';
@@ -81,6 +88,7 @@ export async function POST(request: NextRequest) {
     return respond(
       { error: 'Story media analysis failed', code: 'analysis_failed', recovery: 'retry' },
       500,
+      'analysis_failed',
     );
   }
 }
