@@ -28,6 +28,7 @@ import { getLandingPageIntentContext } from '@/content/landing-pages';
 import { parseIntentContext } from '@/lib/campaign-context';
 import { INTENT_CONTEXT_COOKIE } from '@/types/intent-context';
 import {
+  isScannerPath,
   applyPublicContextCookies,
   getCanonicalRedirectResponse,
   getCanonicalRequestRedirect,
@@ -235,4 +236,11 @@ describe('router state validation', () => {
       ),
     ).toBeNull();
   });
+});
+
+it('rejects only exact scanner paths before localization', () => {
+  expect(isScannerPath('/wp-admin/install.php')).toBe(true);
+  expect(isScannerPath('/en-US/.sendgrid/credentials')).toBe(true);
+  expect(isScannerPath('/pt-PT/p/credentials.yaml')).toBe(false);
+  expect(isScannerPath('/api/credentials.yaml')).toBe(false);
 });

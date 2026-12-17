@@ -28,6 +28,14 @@ import { recordAnonymousDocumentRequest } from '@/db/services/anonymous-analytic
 
 const intlMiddleware = createMiddleware(routing);
 
+// Return one empty 404 instead of redirecting scanners to localized pages.
+// Cloud Run still records the original request for security review.
+export function isScannerPath(pathname: string): boolean {
+  return /^\/(?:[a-z]{2}-[a-z]{2}\/)?(?:wp-admin\/install\.php|xmlrpc\.php|php_?info\.php|actuator\/(?:env|heapdump|configprops)|db_backup\.sql\.gz|credentials\.ya?ml|\.sendgrid\/credentials|\.config\/(?:sendgrid|postmark)\/config|\.mailgun\/credentials|\.digitalocean\/config\.ya?ml)\/?$/i.test(
+    pathname,
+  );
+}
+
 function firstForwardedValue(value: string | null): string | null {
   return value?.split(',')[0]?.trim() || null;
 }
@@ -159,6 +167,10 @@ export function rejectInvalidRouterState(req: NextRequest): NextResponse | null 
 export const proxy = clerkMiddleware(
   async (auth, req: NextRequest, event) => {
     const pathname = req.nextUrl.pathname;
+
+    if (isScannerPath(pathname)) {
+      return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
 
     // Allow service worker, manifest, and well-known assets to bypass i18n/auth so they stay at the root scope
     if (
