@@ -125,8 +125,18 @@ export const test = base.extend<{ clerkFixture: void }>({
                 __internal_updateProps: noop,
                 mountSignIn: noop,
                 unmountSignIn: noop,
-                mountSignUp: noop,
-                unmountSignUp: noop,
+                mountSignUp(host: HTMLElement) {
+                  // Model Clerk-owned controls without contacting the authentication provider.
+                  const form = document.createElement('form');
+                  form.innerHTML =
+                    '<input type="email" required aria-label="Test email"><input type="checkbox" required aria-label="Test consent"><button>Test registration</button>';
+                  form.onsubmit = (event) => {
+                    event.preventDefault();
+                    form.dataset.submitted = 'true';
+                  };
+                  host.replaceChildren(form);
+                },
+                unmountSignUp: (host: HTMLElement) => host.replaceChildren(),
                 mountUserButton: noop,
                 unmountUserButton: noop,
               },

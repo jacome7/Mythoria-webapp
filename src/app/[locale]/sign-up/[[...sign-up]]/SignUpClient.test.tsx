@@ -117,3 +117,36 @@ it('redeems a deliberate switch from Clerk with the original continuation', asyn
   expect(destination.searchParams.get('signup_ref')).toBe(reference);
   expect(destination.searchParams.has('auth_ref')).toBe(false);
 });
+
+it('allows a separately mounted signup form to retry after missing consent', () => {
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+  // Clerk owns the form DOM, outside the host React event tracker.
+  const form = document.createElement('form');
+  const terms = document.createElement('input');
+  terms.type = 'checkbox';
+  terms.required = true;
+  form.append(terms);
+  screen.getByRole('checkbox').after(form);
+  const submit = jest.fn((event: Event) => event.preventDefault());
+  form.addEventListener('submit', submit);
+
+  form.requestSubmit();
+  expect(submit).not.toHaveBeenCalled();
+  expect(terms.validationMessage).toBe(translations.requiredChoice);
+  terms.click();
+  form.requestSubmit();
+  expect(submit).toHaveBeenCalledTimes(1);
+
+  terms.click();
+  expect(form.checkValidity()).toBe(false);
+  terms.click();
+  expect(form.checkValidity()).toBe(true);
+});
+
+it('does not clear validation errors owned by Clerk', () => {
+  render(<SignUpClient locale="pt-PT" translations={translations} leadSession={null} />);
+  const terms = screen.getByRole('checkbox') as HTMLInputElement;
+  terms.setCustomValidity('Provider error');
+  fireEvent.click(terms);
+  expect(terms.validationMessage).toBe('Provider error');
+});

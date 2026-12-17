@@ -173,7 +173,8 @@ export default function SignUpClient({ locale, translations, leadSession }: Sign
               )
                 target.setCustomValidity(translations.requiredChoice);
             }}
-            onChangeCapture={({ target }) => {
+            // Clerk mounts its own controls. Capture native input even when React misses change.
+            onInputCapture={({ target }) => {
               if (
                 target instanceof HTMLInputElement &&
                 target.type === 'checkbox' &&
