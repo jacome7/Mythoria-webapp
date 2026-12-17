@@ -43,7 +43,9 @@ jest.mock('@/db', () => ({
   },
 }));
 jest.mock('@/lib/notifications/client', () => ({
-  notificationClient: { sendCreditsAddedNotification: jest.fn() },
+  notificationClient: {
+    sendCreditsAddedNotification: jest.fn().mockResolvedValue({ success: true }),
+  },
 }));
 jest.mock('@/db/services/fiscal-documents', () => ({
   fiscalDocumentService: { issueForCompletedStripeOrder: jest.fn() },
