@@ -8,13 +8,16 @@ const liveUsage = z
     eventId: z.uuid(),
     authorId: z.uuid(),
     projectId: z.uuid(),
-    model: z.enum(['gemini-3.8-live', 'gemini-4-live']),
+    model: z.enum(['gemini-3.8-live', 'gemini-4-live', 'gemini-live-1']),
     operation: z.enum(['interview', 'dictation']),
     inputTokens: count,
     outputTokens: count,
     audioInputTokens: count,
     audioOutputTokens: count,
     imageInputTokens: count,
+    cachedTextTokens: count.optional(),
+    cachedAudioTokens: count.optional(),
+    cachedImageTokens: count.optional(),
     thinkingTokens: count,
     estimated: z.boolean(),
   })
@@ -22,7 +25,10 @@ const liveUsage = z
   .refine(
     (v) =>
       v.inputTokens >= v.audioInputTokens + v.imageInputTokens &&
-      v.outputTokens >= v.audioOutputTokens + v.thinkingTokens,
+      v.outputTokens >= v.audioOutputTokens + v.thinkingTokens &&
+      (v.cachedTextTokens ?? 0) <= v.inputTokens - v.audioInputTokens - v.imageInputTokens &&
+      (v.cachedAudioTokens ?? 0) <= v.audioInputTokens &&
+      (v.cachedImageTokens ?? 0) <= v.imageInputTokens,
   );
 
 // The dedicated gateway has a WebApp callback key only. Keep the SGW key server-side.

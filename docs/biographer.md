@@ -57,7 +57,7 @@ Production migration ledger records `0050_biographer_complete` at ID 129 and `00
 
 ## Internal Live usage
 
-The Live gateway sends authenticated counters to `POST /api/biographer/internal/usage`. WebApp validates the internal key and a strict event schema, then relays to SGW `POST /api/biographer/usage` using server credentials. Preserve event IDs for retries. Never add transcript, audio or arbitrary metadata to this endpoint. Saved recordings and Whisperer dictation also send server-resolved author and project IDs to SGW with their existing transcription requests.
+The Live gateway sends authenticated counters to `POST /api/biographer/internal/usage`. WebApp validates the internal key and a strict event schema, then relays to SGW `POST /api/biographer/usage` using server credentials. Accept gemini-live-1 and gemini-3.8-live, plus gemini-4-live for legacy receipts. Optional cachedTextTokens, cachedAudioTokens and cachedImageTokens must fit within their respective input totals. Preserve event IDs for retries. Never add transcript, audio or arbitrary metadata to this endpoint. Saved recordings and Whisperer dictation also send server-resolved author and project IDs to SGW with their existing transcription requests.
 
 Deploy the SGW API first, then WebApp and finally the dedicated Live gateway. The SGW model release guide (docs/ai-upgrade.md) covers Vertex EU qualification, pricing, tests and rollback. No WebApp migration or browser credentials are required.
 

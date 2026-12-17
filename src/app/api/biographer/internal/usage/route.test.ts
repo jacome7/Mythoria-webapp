@@ -19,7 +19,7 @@ const event = {
   eventId: id,
   authorId: id,
   projectId: id,
-  model: 'gemini-4-live',
+  model: 'gemini-live-1',
   operation: 'interview',
   inputTokens: 35,
   outputTokens: 20,
@@ -27,6 +27,9 @@ const event = {
   audioOutputTokens: 19,
   thinkingTokens: 0,
   imageInputTokens: 0,
+  cachedTextTokens: 5,
+  cachedAudioTokens: 20,
+  cachedImageTokens: 0,
   estimated: false,
 };
 const call = (payload: unknown, key = 'test') =>
@@ -48,8 +51,28 @@ it('requires gateway authentication and rejects private content or invalid split
   expect((await call(event, 'wrong')).status).toBe(401);
   expect((await call({ ...event, text: 'private' })).status).toBe(400);
   expect((await call({ ...event, audioInputTokens: 36 })).status).toBe(400);
+  expect((await call({ ...event, cachedTextTokens: 6 })).status).toBe(400);
+  expect((await call({ ...event, cachedAudioTokens: 31 })).status).toBe(400);
+  expect((await call({ ...event, cachedImageTokens: 1 })).status).toBe(400);
   expect(sgwFetch).not.toHaveBeenCalled();
 });
+it.each(['gemini-3.8-live', 'gemini-4-live'])(
+  'accepts legacy usage without cache counters for %s',
+  async (model) => {
+    jest.mocked(sgwFetch).mockResolvedValueOnce(new Response('{}'));
+    expect(
+      (
+        await call({
+          ...event,
+          model,
+          cachedTextTokens: undefined,
+          cachedAudioTokens: undefined,
+          cachedImageTokens: undefined,
+        })
+      ).status,
+    ).toBe(200);
+  },
+);
 it('relays only validated usage with its stable id and reports delivery failure', async () => {
   jest
     .mocked(sgwFetch)
