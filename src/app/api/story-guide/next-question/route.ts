@@ -8,6 +8,14 @@ import {
   guideRequestSchema,
 } from '@/lib/story-templates/journey';
 
+import { createLogger, format, transports } from 'winston';
+
+const logger = createLogger({
+  defaultMeta: { service: 'mythoria-webapp', component: 'story-guide' },
+  format: format.json(),
+  transports: [new transports.Console()],
+});
+
 export async function POST(request: NextRequest) {
   const author = await getCurrentAuthor();
   if (!author) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -31,16 +39,28 @@ export async function POST(request: NextRequest) {
   ) {
     return NextResponse.json({ error: 'Unknown template or mode' }, { status: 400 });
   }
-  const fallback = () =>
-    NextResponse.json({
+  const started = performance.now();
+  const deadline = AbortSignal.timeout(7000);
+  const fallback = (reason: string, status?: number) => {
+    const question = fallbackQuestion(template, input.previousQuestions, input.mode === 'memory');
+    if (!request.signal.aborted)
+      logger.warn('Story guide fallback', {
+        reason,
+        status,
+        revision: input.revision,
+        elapsedMs: Math.round(performance.now() - started),
+        hasQuestion: question !== null,
+      });
+    return NextResponse.json({
       revision: input.revision,
       source: 'fallback',
-      question: fallbackQuestion(template, input.previousQuestions, input.mode === 'memory'),
+      question,
     });
+  };
   try {
     const response = await sgwFetch('/ai/text/story-guide', {
       method: 'POST',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(11_000)]),
+      signal: AbortSignal.any([request.signal, deadline]),
       body: JSON.stringify({
         authorId: author.authorId,
         guideSessionId: input.guideSessionId,
@@ -60,14 +80,22 @@ export async function POST(request: NextRequest) {
         ...(input.photoAnswers ? { photoAnswers: true } : {}),
       }),
     });
-    if (!response.ok) return fallback();
+    if (!response.ok)
+      return fallback(
+        response.status === 504
+          ? 'generation_timeout'
+          : response.status === 429
+            ? 'quota'
+            : 'upstream_error',
+        response.status,
+      );
     const result = await response.json();
-    if (result.revision !== input.revision) return fallback();
+    if (result?.revision !== input.revision) return fallback('revision_mismatch');
     if (result.question === null)
       return NextResponse.json({ revision: input.revision, source: 'ai', question: null });
     const question = guideQuestionSchema.safeParse(result.question);
-    if (!question.success || input.previousQuestions.includes(question.data.text))
-      return fallback();
+    if (!question.success) return fallback('invalid_question');
+    if (input.previousQuestions.includes(question.data.text)) return fallback('repeated_question');
     const { photoTarget, customOnly: _customOnly, ...plainQuestion } = question.data;
     return NextResponse.json({
       revision: input.revision,
@@ -78,8 +106,14 @@ export async function POST(request: NextRequest) {
         suggestedChoiceId: input.mode === 'memory' ? null : question.data.suggestedChoiceId,
       },
     });
-  } catch {
+  } catch (error) {
     // Guidance is optional. Do not log the request, provider response, or personal answers.
-    return fallback();
+    return fallback(
+      deadline.aborted
+        ? 'gateway_timeout'
+        : error instanceof SyntaxError
+          ? 'invalid_json'
+          : 'network_error',
+    );
   }
 }

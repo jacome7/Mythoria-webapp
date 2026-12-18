@@ -56,3 +56,5 @@ Keep original staging paths for retries: acceptance is not proof of relocation. 
 ## Image request diagnostics
 
 A Next Image reply of `"w" parameter (width) is required` can come from background prefetch when the browser sends literal `amp;w` and `amp;q` query keys. Check the request's referrer. Requests from the generated `swe-worker` were confirmed on both the candidate and canonical deployments, while correctly encoded optimizer requests returned images. The WebApp keeps its service worker, navigation page cache and offline fallback, with the entry worker's HTML asset scan disabled.
+
+The next-question endpoint allows seven seconds for SGW including transport. Local fallback logs record reason, upstream status when available, elapsed time, revision and question availability. Cancelled clients do not generate fallback warnings.

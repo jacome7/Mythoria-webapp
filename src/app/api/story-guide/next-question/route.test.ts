@@ -5,6 +5,12 @@ import { getCurrentAuthor } from '@/lib/auth';
 import { sgwFetch } from '@/lib/sgw-client';
 import { getStoryTemplate } from '@/lib/story-templates/catalog';
 
+const mockWarn = jest.fn();
+jest.mock('winston', () => ({
+  createLogger: () => ({ warn: (...args: unknown[]) => mockWarn(...args) }),
+  format: { json: jest.fn() },
+  transports: { Console: jest.fn() },
+}));
 jest.mock('@/lib/auth', () => ({ getCurrentAuthor: jest.fn() }));
 jest.mock('@/lib/sgw-client', () => ({ sgwFetch: jest.fn() }));
 
@@ -130,7 +136,7 @@ describe('next story guide question API', () => {
       request({ ...body, premise: 'My drawing travels under the ocean.' }),
     );
     expect(await response.json()).toEqual({ revision: 7, source: 'ai', question });
-    expect(timeout).toHaveBeenCalledWith(11_000);
+    expect(timeout).toHaveBeenCalledWith(7000);
     const [url, options] = jest.mocked(sgwFetch).mock.calls[0];
     expect(url).toBe('/ai/text/story-guide');
     expect(options?.signal).toBeInstanceOf(AbortSignal);
@@ -178,6 +184,19 @@ describe('next story guide question API', () => {
     expect((await (await POST(request())).json()).source).toBe('fallback');
     jest.mocked(sgwFetch).mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
     expect((await (await POST(request())).json()).source).toBe('fallback');
+  });
+
+  it('logs a bounded timeout diagnostic without customer data', async () => {
+    jest.mocked(sgwFetch).mockResolvedValueOnce(new Response('PRIVATE', { status: 504 }));
+    const response = await POST(request());
+    expect((await response.json()).source).toBe('fallback');
+    expect(mockWarn).toHaveBeenCalledWith('Story guide fallback', {
+      reason: 'generation_timeout',
+      status: 504,
+      revision: 7,
+      elapsedMs: expect.any(Number),
+      hasQuestion: true,
+    });
   });
 
   it('skips repeated questions and stops when the local fallback is exhausted', async () => {
