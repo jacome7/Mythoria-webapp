@@ -12,5 +12,12 @@
   "invitationSent": "The invitation has already been sent.",
   "invitationWithdrawn": "Your permission was withdrawn.",
   "privacyLink": "Privacy policy",
-  "writeLink": "Review us on Trustpilot"
+  "writeLink": "Review us on Trustpilot",
+  "ratingExcellent": "Excellent",
+  "ratingGreat": "Great",
+  "ratingAverage": "Average",
+  "ratingPoor": "Poor",
+  "ratingBad": "Bad",
+  "scoreLine": "{score} out of 5 • {count, plural, =1 {# review} other {# reviews}}",
+  "reviewPrompt": "Leave us a comment and share your story"
 }

@@ -30,7 +30,13 @@ export default function HomepageBookPrices() {
       >
         {t('title')}
       </h2>
-      <p className="mx-auto mt-3 max-w-2xl text-lg text-balance">{t('intro')}</p>
+      <p className="mx-auto mt-3 max-w-2xl text-lg text-balance">
+        {t.rich('intro', {
+          mark: (chunks) => (
+            <mark className="bg-[#fff3a0] font-bold text-inherit">{chunks}</mark>
+          ),
+        })}
+      </p>
       <ul className="mt-7 grid divide-y divide-primary/15 rounded-2xl border border-primary/15 bg-base-100 px-5 text-left md:grid-cols-3 md:divide-x md:divide-y-0 md:px-0 md:py-6">
         {formats.map(({ key, cents, icon: Icon }) => {
           const price = euros.format(cents / 100);

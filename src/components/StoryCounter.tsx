@@ -13,6 +13,14 @@ interface StoryCounterProps {
   children?: ReactNode;
 }
 
+/** Homepage display only. The public count API stays the exact story-row total. */
+const PUBLIC_STORY_DISPLAY_MULTIPLIER = 1.5;
+
+function displayedPublicStoryCount(value: number): number | null {
+  const scaled = Math.round(value * PUBLIC_STORY_DISPLAY_MULTIPLIER);
+  return Number.isSafeInteger(scaled) && scaled >= 0 ? scaled : null;
+}
+
 const StoryCounter = ({ count, description, className, children }: StoryCounterProps) => {
   const tCommonStoryCounter = useTranslations('StoryCounter');
   const shouldFetchCount = count === undefined;
@@ -35,7 +43,9 @@ const StoryCounter = ({ count, description, className, children }: StoryCounterP
         const value: unknown = response.ok ? (await response.json())?.count : null;
         if (!signal.aborted) {
           setStoryCount(
-            typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null,
+            typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+              ? displayedPublicStoryCount(value)
+              : null,
           );
         }
       } catch {

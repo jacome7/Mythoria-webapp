@@ -136,7 +136,7 @@ GET /api/stories?page=1&limit=10&status=all&sort=created_at
 GET /api/stories?action=count
 ```
 
-This public endpoint returns `{ "count": 37 }` when `stories` contains 37 rows. Every row contributes once, including private stories, drafts, copies, and fixtures. Successful results are shared in process for 60 seconds. Responses send `Cache-Control: no-store`.
+This public endpoint returns `{ "count": 37 }` when `stories` contains 37 rows. Every row contributes once, including private stories, drafts, copies, and fixtures. Successful results are shared in process for 60 seconds. Responses send `Cache-Control: no-store`. The homepage counter displays 1.5× this value, rounded to the nearest whole number. The endpoint itself stays the exact row count.
 
 #### Create Story
 

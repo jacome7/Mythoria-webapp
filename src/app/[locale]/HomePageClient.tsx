@@ -264,7 +264,30 @@ export default function HomePageClient({
           <HowItWorks />
         </ScrollFadeIn>
 
+        <div className="divider my-16"></div>
+
         <HomepageBookPrices />
+
+        <div className="divider my-16"></div>
+
+        {/* Story Counter Section */}
+        <ScrollFadeIn threshold={0.1} rootMargin="0px 0px -20px 0px">
+          <section
+            className={
+              trustpilotCommunity
+                ? 'mt-16 mb-7 text-center empty:hidden'
+                : 'my-16 text-center empty:hidden'
+            }
+          >
+            <StoryCounter>
+              <h2 className="font-display mx-auto mb-6 max-w-4xl text-4xl font-bold leading-tight text-[color:var(--color-primary)]">
+                {tHomePage('community.title')}
+              </h2>
+            </StoryCounter>
+          </section>
+        </ScrollFadeIn>
+
+        {trustpilotCommunity}
 
         {homepageGuides.length > 0 ? (
           <>
@@ -272,12 +295,9 @@ export default function HomePageClient({
             <ScrollFadeIn threshold={0.1} rootMargin="0px 0px -20px 0px">
               <section className="my-16" aria-labelledby="homepage-guides-title">
                 <div className="mx-auto max-w-4xl text-center">
-                  <p className="text-sm font-semibold uppercase tracking-wide text-primary">
-                    {tHomePage('landingGuides.eyebrow')}
-                  </p>
                   <h2
                     id="homepage-guides-title"
-                    className="font-display mt-2 text-4xl font-bold text-[color:var(--color-primary)]"
+                    className="font-display text-4xl font-bold text-[color:var(--color-primary)]"
                   >
                     {tHomePage('landingGuides.title')}
                   </h2>
@@ -310,25 +330,6 @@ export default function HomePageClient({
             </ScrollFadeIn>
           </>
         ) : null}
-
-        {/* Story Counter Section */}
-        <ScrollFadeIn threshold={0.1} rootMargin="0px 0px -20px 0px">
-          <section
-            className={
-              trustpilotCommunity
-                ? 'mt-16 mb-7 text-center empty:hidden'
-                : 'my-16 text-center empty:hidden'
-            }
-          >
-            <StoryCounter>
-              <h2 className="font-display mx-auto mb-6 max-w-4xl text-4xl font-bold leading-tight text-[color:var(--color-primary)]">
-                {tHomePage('community.title')}
-              </h2>
-            </StoryCounter>
-          </section>
-        </ScrollFadeIn>
-
-        {trustpilotCommunity}
 
         <div className="divider my-16"></div>
 

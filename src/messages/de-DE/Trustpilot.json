@@ -12,5 +12,12 @@
   "invitationSent": "Die Einladung wurde bereits versendet.",
   "invitationWithdrawn": "Ihre Erlaubnis wurde widerrufen.",
   "privacyLink": "Datenschutzerklärung",
-  "writeLink": "Bewerten Sie uns auf Trustpilot"
+  "writeLink": "Bewerten Sie uns auf Trustpilot",
+  "ratingExcellent": "Ausgezeichnet",
+  "ratingGreat": "Gut",
+  "ratingAverage": "Durchschnittlich",
+  "ratingPoor": "Mangelhaft",
+  "ratingBad": "Schlecht",
+  "scoreLine": "{score} von 5 • {count, plural, =1 {# Bewertung} other {# Bewertungen}}",
+  "reviewPrompt": "Hinterlassen Sie einen Kommentar und teilen Sie Ihre Geschichte"
 }

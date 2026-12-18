@@ -2,6 +2,6 @@
   "StoryCounter": {
     "error": "Fehler beim Laden",
     "notAvailable": "k. A.",
-    "description": "{count, plural, =1 {auf Mythoria begonnene Geschichte} other {auf Mythoria begonnene Geschichten}}"
+    "description": "{count, plural, =1 {geschriebene Geschichte} other {geschriebene Geschichten}}"
   }
 }

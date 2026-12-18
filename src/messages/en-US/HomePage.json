@@ -203,7 +203,7 @@
     },
     "bookPrices": {
       "title": "How much does it cost?",
-      "intro": "Your first standard eBook is completely free. Create it, edit the text yourself, read it online and share it.",
+      "intro": "Your first standard eBook is <mark>completely free</mark>. Create it, edit the text yourself, read it online and share it.",
       "from": "From {price}",
       "print": {
         "title": "Printed book",
@@ -257,8 +257,7 @@
       }
     },
     "landingGuides": {
-      "eyebrow": "Mythoria Guides",
-      "title": "Find the right story for every person and occasion",
+      "title": "Ideas for your next book",
       "intro": "Explore ideas and personalization options before starting your book.",
       "explore": "Explore {title}"
     },

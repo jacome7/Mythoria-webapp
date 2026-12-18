@@ -4,21 +4,21 @@ The public profile, the Review Collector and email collection are separate. No T
 
 ## What visitors see
 
-| WebApp runtime setting            | Default | Effect                                                                                                                                                                 |
-| --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the compact write and read actions after the community story counter. The localized footer link and canonical Organization identity stay available independently. |
-| `TRUSTPILOT_ESTABLISHED_PROFILE`  | `false` | Add hero and price links after manually confirming three published reviews of any rating. Reset below three.                                                           |
-| `TRUSTPILOT_COLLECTOR_ENABLED`    | `false` | Enable the official button for visitors who allow the Trustpilot embed. Direct links work independently.                                                               |
-| `TRUSTPILOT_INVITATIONS_ENABLED`  | `false` | Offer a separate unchecked permission to eligible creators. Existing grants remain withdrawable in the profile when paused.                                            |
-| `TRUSTPILOT_INVITATIONS_START_AT` | unset   | Use the same approved UTC activation timestamp in both services. Without a valid cutoff no new grants are possible.                                                    |
+| WebApp runtime setting            | Default | Effect                                                                                                                                                      |
+| --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRUSTPILOT_HOMEPAGE_ENABLED`     | `true`  | Show the review summary card after the community story counter. The localized footer link and canonical Organization identity stay available independently. |
+| `TRUSTPILOT_ESTABLISHED_PROFILE`  | `false` | Add hero and price links after manually confirming three published reviews of any rating. Reset below three.                                                |
+| `TRUSTPILOT_COLLECTOR_ENABLED`    | `false` | Enable the official button for visitors who allow the Trustpilot embed. Direct links work independently.                                                    |
+| `TRUSTPILOT_INVITATIONS_ENABLED`  | `false` | Offer a separate unchecked permission to eligible creators. Existing grants remain withdrawable in the profile when paused.                                 |
+| `TRUSTPILOT_INVITATIONS_START_AT` | unset   | Use the same approved UTC activation timestamp in both services. Without a valid cutoff no new grants are possible.                                         |
 
-The homepage groups both actions in a rounded mint panel. The upper action uses the localized invitation with the service name on its own line until the official Review Collector renders its own branding. A divider separates the permanent read link. All five languages reuse the same panel and consent controls.
+The homepage shows a white summary card after the story counter. `TRUSTPILOT_SCORE` and `TRUSTPILOT_REVIEW_COUNT` in `src/lib/trustpilot/public-rating.ts` are the only numbers to edit when new reviews are published. The card derives the Trustpilot word from the score and fills each star from that same number, so 4.7 leaves the last star partly green. It then shows the localized score line, the Trustpilot name, a review button, and a short invitation. The name links to the public profile. The button links to the review form until the official Review Collector replaces that button for visitors who allow the embed. The profile link stays visible. No JavaScript, an older cookie, refusal, a timeout or a blocked script leaves both links usable. The Organization schema does not include an aggregate rating.
 
-The three-review threshold is a manual presentation choice. Keep the flag off until the public profile shows at least three reviews. No local stars, score, customer quotes, standalone logo, review markup or endorsement claim may be added under this design. The server renders localized links to the review form and profile. With the collector enabled and explicit Trustpilot cookie permission (including a new Accept all choice), the official branded button replaces the form link once loaded near the viewport. The profile link stays visible. No JavaScript, an older cookie, refusal, a timeout or a blocked script leaves both links usable.
+The three-review threshold is a manual presentation choice. Keep the established hero and price links off until the public profile shows at least three reviews. All five languages reuse the same card and consent controls.
 
 The Trustpilot preference is independent of analytics, advertising, referrals and email invitations. Manage it in the footer cookie settings. Disabling it removes the frame, including in other tabs when they synchronize. Trustpilot-only changes preserve the existing consent timestamp and expiry. Third-party cookies already set can be removed in browser settings.
 
-The public `GET /api/stories?action=count` returns the number of rows in `stories`, including drafts, copies, reading proofs, and fixtures. Generation attempts leave the count at one per story row. The homepage labels the total “stories started on Mythoria.” The server shares successful results in process for 60 seconds. A failed request hides the counter.
+The public `GET /api/stories?action=count` returns the number of rows in `stories`, including drafts, copies, reading proofs, and fixtures. Generation attempts leave the count at one per story row. The homepage labels the displayed total “stories written” and shows 1.5× the returned count, rounded to the nearest whole number. The server shares successful results in process for 60 seconds. A failed request hides the counter.
 
 ## Permission and delivery
 

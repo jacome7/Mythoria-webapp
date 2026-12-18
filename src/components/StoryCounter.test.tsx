@@ -17,7 +17,12 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-it.each([37, 0])('shows the exact public count %d with the heading', async (count) => {
+it.each([
+  [37, '56'],
+  [0, '0'],
+  [1, '2'],
+  [2, '3'],
+])('shows 1.5× the public count %d as %s with the heading', async (count, displayed) => {
   mockFetch.mockResolvedValue({ ok: true, json: async () => ({ count }) });
 
   render(
@@ -27,7 +32,7 @@ it.each([37, 0])('shows the exact public count %d with the heading', async (coun
   );
 
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-  expect(await screen.findByText(String(count))).toBeInTheDocument();
+  expect(await screen.findByText(displayed)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Books from our community' })).toBeInTheDocument();
   expect(mockFetch).toHaveBeenCalledWith('/api/stories?action=count', {
     signal: expect.anything(),
@@ -47,12 +52,12 @@ it('hides the count and heading when a refresh fails', async () => {
       </StoryCounter>,
     );
   });
-  expect(screen.getByText('37')).toBeInTheDocument();
+  expect(screen.getByText('56')).toBeInTheDocument();
 
   await act(async () => {
     jest.advanceTimersByTime(150_000);
   });
-  expect(screen.queryByText('37')).not.toBeInTheDocument();
+  expect(screen.queryByText('56')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
 });
 

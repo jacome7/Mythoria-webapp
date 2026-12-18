@@ -203,7 +203,7 @@
     },
     "bookPrices": {
       "title": "Combien ça coûte ?",
-      "intro": "Votre premier e-book standard est entièrement gratuit. Créez-le, modifiez vous-même le texte, lisez-le en ligne et partagez-le.",
+      "intro": "Votre premier e-book standard est <mark>entièrement gratuit</mark>. Créez-le, modifiez vous-même le texte, lisez-le en ligne et partagez-le.",
       "from": "À partir de {price}",
       "print": {
         "title": "Livre imprimé",
@@ -257,8 +257,7 @@
       }
     },
     "landingGuides": {
-      "eyebrow": "Guides Mythoria",
-      "title": "Trouvez l’histoire qui convient à chaque personne et à chaque occasion",
+      "title": "Des idées pour votre prochain livre",
       "intro": "Découvrez des idées et des options de personnalisation avant de commencer votre livre.",
       "explore": "Découvrir {title}"
     },

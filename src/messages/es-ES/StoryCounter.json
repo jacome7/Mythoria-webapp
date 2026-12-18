@@ -2,6 +2,6 @@
   "StoryCounter": {
     "error": "Error al cargar",
     "notAvailable": "N/D",
-    "description": "{count, plural, =1 {historia iniciada en Mythoria} other {historias iniciadas en Mythoria}}"
+    "description": "{count, plural, =1 {historia escrita} other {historias escritas}}"
   }
 }

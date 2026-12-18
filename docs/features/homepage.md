@@ -36,7 +36,7 @@ The Homepage is the first-touch experience for Mythoria. It showcases what the p
 - **How it works timeline**
   - A step-by-step overview of the story creation process.
 - **Live community counter**
-  - A live-updating counter labeled “stories started on Mythoria.”
+  - A live-updating counter labeled “stories written.” The displayed total is 1.5× the story-row count, rounded to the nearest whole number.
 - **Sign-up call to action**
   - Only visible to signed-out visitors.
 - **Product Hunt badge**
@@ -123,11 +123,12 @@ Key UI sections and their sources:
   - Cards expand on click using local state in `WhyChooseMythoria`.
 - **How It Works timeline**
   - Data is fully driven by `HomePage.howItWorks.*` translations.
-  - The next section explains the free first standard eBook and shows catalog prices for print, print-ready PDFs and audio. Its link opens localized pricing.
+  - The next section explains the free first standard eBook and shows catalog prices for print, print-ready PDFs and audio. Its link opens localized pricing. A divider separates it from the community counter.
   - Uses DaisyUI timeline classes.
 - **Story Counter**
+  - Sits after the price section and before Mythoria Guides, with the Trustpilot card directly underneath. Dividers separate it from both neighbors.
   - `StoryCounter` polls `/api/stories?action=count` every 150 seconds.
-  - The API counts every row in `stories`, including drafts, copies, and fixtures. The UI displays the returned total.
+  - The API counts every row in `stories`, including drafts, copies, and fixtures. The homepage shows 1.5× that total, rounded to the nearest whole number. Profile counters that pass their own count stay exact.
   - The counter stays hidden while the initial request loads or if a request fails. Its label comes from `StoryCounter.json`.
 - **Signed-out CTA**
   - Wrapped in Clerk’s `SignedOut` to show only to anonymous users.

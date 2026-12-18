@@ -12,5 +12,12 @@
   "invitationSent": "La invitación ya se ha enviado.",
   "invitationWithdrawn": "Se ha retirado tu autorización.",
   "privacyLink": "Política de privacidad",
-  "writeLink": "Valóranos en Trustpilot"
+  "writeLink": "Valóranos en Trustpilot",
+  "ratingExcellent": "Excelente",
+  "ratingGreat": "Muy bien",
+  "ratingAverage": "Normal",
+  "ratingPoor": "Regular",
+  "ratingBad": "Malo",
+  "scoreLine": "{score} de 5 • {count, plural, =1 {# opinión} other {# opiniones}}",
+  "reviewPrompt": "Déjanos un comentario y comparte tu historia"
 }

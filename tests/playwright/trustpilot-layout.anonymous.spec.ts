@@ -1,4 +1,9 @@
 import { test, expect } from './support/fixtures';
+import {
+  TRUSTPILOT_REVIEW_COUNT,
+  TRUSTPILOT_SCORE,
+  trustpilotRatingLabelKey,
+} from '../../src/lib/trustpilot/public-rating';
 import en from '../../src/messages/en-US/Trustpilot.json';
 import pt from '../../src/messages/pt-PT/Trustpilot.json';
 import de from '../../src/messages/de-DE/Trustpilot.json';
@@ -61,13 +66,20 @@ for (const [locale, copy, host, width, intent] of [
       established ? 1 : 0,
     );
     await section.scrollIntoViewIfNeeded();
-    await expect(section).toHaveCSS('background-color', 'rgb(209, 250, 229)');
+    await expect(section).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(section).toHaveCSS('border-radius', '16px');
-    await expect(write.locator('..')).toHaveCSS('border-bottom-style', 'solid');
-    await expect(write.locator('..')).toHaveCSS('border-bottom-width', '1px');
     if (locale === 'en-US') {
-      await expect(page.getByText('stories started on Mythoria', { exact: true })).toBeVisible();
-      await expect(page.getByText('37', { exact: true })).toBeVisible();
+      const score = TRUSTPILOT_SCORE.toLocaleString('en-US', {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
+      const reviews =
+        TRUSTPILOT_REVIEW_COUNT === 1 ? '1 review' : `${TRUSTPILOT_REVIEW_COUNT} reviews`;
+      await expect(page.getByText('stories written', { exact: true })).toBeVisible();
+      await expect(page.getByText('56', { exact: true })).toBeVisible();
+      await expect(page.getByText(en[trustpilotRatingLabelKey(TRUSTPILOT_SCORE)])).toBeVisible();
+      await expect(page.getByText(`${score} out of 5 • ${reviews}`)).toBeVisible();
+      await expect(page.getByText(en.reviewPrompt)).toBeVisible();
     }
     if (locale === 'de-DE') {
       const heading = page.getByRole('heading', { name: deHome.HomePage.community.title });
@@ -88,7 +100,7 @@ for (const [locale, copy, host, width, intent] of [
     expect(panel.rightGutter).toBeGreaterThan(0);
     expect(panel.width).toBeLessThanOrEqual(352);
     expect(panel.horizontalOverflow).toBeLessThanOrEqual(1);
-    expect(panel.height).toBeLessThan(208);
+    expect(panel.height).toBeLessThan(360);
     expect(requests).toEqual([]);
     const path = testInfo.outputPath(`review-${locale}.png`);
     await section.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
