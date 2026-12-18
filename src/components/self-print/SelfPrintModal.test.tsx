@@ -39,6 +39,8 @@ function mockFetch(selfPrintBody: Record<string, unknown>, purchase: unknown = n
       return {
         ok: true,
         json: async () => ({
+          // JSDOM can follow an in-document redirect while the test completes checkout explicitly.
+          checkoutUrl: '#payment-return',
           order: {
             id: 'order-1',
             requestKey: JSON.parse(String(init?.body)).requestKey,
@@ -84,12 +86,14 @@ async function submit() {
     .mock.calls.find(([url]) => url === '/api/direct-payments/checkout');
   const key = JSON.parse(String(request?.[1]?.body)).requestKey;
   await waitFor(() => expect(loadCheckout(key)?.orderId).toBe('order-1'));
+  expect(window.location.hash).toBe('#payment-return');
   expect(mockTrackOpenAiAdsEvent).not.toHaveBeenCalled();
   await completeCheckout(loadCheckout(key)!, 'order-1');
 }
 
 beforeEach(() => mockTrackOpenAiAdsEvent.mockReset());
 afterEach(() => {
+  window.history.replaceState(null, '', '/');
   sessionStorage.clear();
   localStorage.clear();
   global.fetch = originalFetch;

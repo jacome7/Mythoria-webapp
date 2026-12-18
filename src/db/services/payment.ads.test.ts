@@ -198,7 +198,9 @@ describe('paymentService.completeOrder OpenAI Ads conversion', () => {
       select: jest.fn((fields: Record<string, unknown>) =>
         mockChain(Object.hasOwn(fields, 'value') ? [{ value: 1 }] : []),
       ),
+      transaction: jest.fn(),
     };
+    tx.transaction.mockImplementation(async (callback) => callback(tx));
     mockTransaction.mockImplementation(async (callback) => callback(tx));
     return tx;
   }
@@ -215,6 +217,8 @@ describe('paymentService.completeOrder OpenAI Ads conversion', () => {
 
     await paymentService.completeOrder(order(), { source: 'stripe' });
 
+    expect(tx.transaction).toHaveBeenCalledTimes(1);
+    expect(tx.insert).toHaveBeenCalledWith(analyticsOutbox);
     expect(mockEnqueueAdConversion).toHaveBeenCalledTimes(1);
     const [executor, input] = mockEnqueueAdConversion.mock.calls[0];
     expect(executor).toBe(tx);
