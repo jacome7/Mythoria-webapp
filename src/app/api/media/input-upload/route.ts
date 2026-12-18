@@ -11,13 +11,22 @@ export async function POST(request: NextRequest) {
   );
   const headers = { 'x-request-id': requestId };
   let stage = 'identity';
-  const respond = (body: unknown, status: number) => {
+  const respond = (body: unknown, status: number, invalid?: InvalidStoryInput) => {
     if (status >= 400) {
+      const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+      const size = Number(request.headers.get('content-length'));
       wizardMediaLogger.warn('wizard_media_request_failed', {
         requestId,
         operation: 'upload',
         stage,
         status,
+        ...(invalid && {
+          reason: invalid.reason,
+          mime: /^(image|audio)\/[a-z0-9.+-]{1,40}$|^application\/(json|octet-stream)$/.test(mime)
+            ? mime
+            : 'other',
+          bytes: invalid.byteLength ?? (Number.isSafeInteger(size) && size > 0 ? size : undefined),
+        }),
       });
     }
     return NextResponse.json(body, { status, headers });
@@ -35,7 +44,8 @@ export async function POST(request: NextRequest) {
         { error: 'File too large', code: 'file_too_large', maxBytes: storyInputMaxBytes },
         413,
       );
-    if (error instanceof InvalidStoryInput) return respond({ error: 'Invalid media upload' }, 400);
+    if (error instanceof InvalidStoryInput)
+      return respond({ error: 'Invalid media upload', code: error.reason }, 400, error);
     return respond({ error: 'Story media upload failed' }, stage === 'storage' ? 502 : 500);
   }
 }

@@ -306,3 +306,5 @@ Story creation events are tracked through `trackStoryCreation` in `src/lib/analy
 - [Edit Story](edit-story.md)
 - [Credits & Payments](credits-payments.md)
 - [Audiobook Forge](audiobook.md)
+
+For image decoding or MIME validation failures only, the wizard retries once with a browser-generated JPEG (2048 px maximum side), retaining the asset ID. Validation logs include reason, sanitized MIME and available byte count, never filenames or image data.

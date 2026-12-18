@@ -186,3 +186,18 @@ it('does not forward an unrecognized upstream error', async () => {
     body: { error: 'Story media analysis failed', code: 'analysis_failed', recovery: 'retry' },
   });
 });
+
+it('reports image decoding failures without storing or logging the payload', async () => {
+  const result = await upload(binary(new Uint8Array([0, 1, 2]), 'image/heic'));
+  expect(result).toMatchObject({ status: 400, body: { code: 'image_decode_failed' } });
+  expect(wizardMediaLogger.warn).toHaveBeenCalledWith('wizard_media_request_failed', {
+    requestId: expect.any(String),
+    stage: 'validation',
+    operation: 'upload',
+    status: 400,
+    reason: 'image_decode_failed',
+    mime: 'image/heic',
+    bytes: 3,
+  });
+  expect(mockSave).not.toHaveBeenCalled();
+});

@@ -459,6 +459,13 @@ export default function MediaCapture({
                                 {statusLabel(img.status)}
                               </span>
                             </div>
+                            {img.status === 'error' && !img.objectPath && !img.errorCode && (
+                              <p role="alert" className="text-error text-sm">
+                                {img.error === 'invalid_image'
+                                  ? t('alerts.invalidImageUpload')
+                                  : t('alerts.uploadError')}
+                              </p>
+                            )}
                             {img.status === 'error' && img.errorCode && (
                               <p className="text-xs text-error" role="status">
                                 {t(`imageAnalysis.errors.${img.errorCode}`)}
