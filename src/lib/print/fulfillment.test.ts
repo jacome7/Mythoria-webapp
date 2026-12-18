@@ -174,6 +174,7 @@ import {
   cancelSubmittedLuluOrder,
   correctSquareEdition,
   correctPrintShipping,
+  forceAcceptLayout,
   preparePrintOrderNow,
   printOrderView,
   processPrintProof,
@@ -2680,6 +2681,10 @@ describe('Versioned purchaser proof review', () => {
 
 describe('Editorial proof decisions', () => {
   const actor = 'editor@example.test';
+  const confirmation = {
+    justification: '  Compared the PDF pages with the manuscript and verified every paragraph.  ',
+    visualReviewConfirmed: true as const,
+  };
   const warning: CompletedProof = {
     ...proof,
     qaPassed: false,
@@ -2739,6 +2744,212 @@ describe('Editorial proof decisions', () => {
   function identity(current: ReturnType<typeof order>) {
     return { proofVersion: 1, proofIdentity: proofReviewIdentity(current.fulfillment, warning) };
   }
+  it('force accepts only the current missing-content finding, preserving evidence and starting normal purchaser review', async () => {
+    const current = blocked();
+    current.fulfillment.proof = reportedMissing;
+    current.request.printingOptions = { directOrderId: confirmationId };
+    current.fulfillment.emailVariables = { ...emailVariables, CreditCost: 0, PaidAmountCents: 500 };
+    current.fulfillment.authorId = id;
+    mockHasPurchaserPrintPayment.mockResolvedValueOnce(true);
+    expect(await printOrderView(current)).toMatchObject({
+      proof: { canForceAcceptLayout: true, canAcceptLayout: false, qaPassed: false },
+    });
+    const expected = identity(current);
+    const accepted = await forceAcceptLayout(current, expected, actor, confirmation);
+    const decision = {
+      ...expected,
+      actor,
+      runId: id,
+      acceptedAt: expect.any(String),
+      method: 'forced',
+      justification: confirmation.justification.trim(),
+      visualReviewConfirmed: true,
+    };
+    expect(accepted.fulfillment).toMatchObject({
+      status: 'pending',
+      proofVersion: 1,
+      runId: id,
+      proof: reportedMissing,
+      proofSentAt: null,
+      proofReviews: {},
+      layoutReviews: {
+        1: {
+          ...decision,
+          interior: reportedMissing.interior,
+          cover: reportedMissing.cover,
+          qaCriticalCount: reportedMissing.qaCriticalCount,
+          issues: reportedMissing.issues,
+          findings: reportedMissing.findings,
+        },
+      },
+    });
+    expect(mockVerifyProof).toHaveBeenCalledTimes(2);
+    expect(reviewedProof(accepted.fulfillment)).toMatchObject({
+      qaPassed: true,
+      qaCriticalCount: 0,
+      findings: reportedMissing.findings,
+      issues: reportedMissing.issues,
+    });
+    expect(await printOrderView(accepted)).toMatchObject({
+      proof: {
+        qaPassed: true,
+        findings: reportedMissing.findings,
+        canForceAcceptLayout: false,
+        layoutAccepted: decision,
+      },
+    });
+    const mail = jest.spyOn(global, 'fetch').mockResolvedValue(
+      Response.json({
+        success: true,
+        data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
+      }),
+    );
+    try {
+      const sent = await processPrintProof(id);
+      expect(sent.fulfillment).toMatchObject({
+        status: 'proof_ready',
+        proofVersion: 1,
+        proof: reportedMissing,
+        proofSentAt: expect.any(Date),
+        proofReviews: { 1: { proofIdentity: expected.proofIdentity } },
+      });
+      expect(getPrintProofReview(sent.fulfillment)).toMatchObject({
+        status: 'awaiting_response',
+        approvedAt: null,
+      });
+      expect(mockRecheck).not.toHaveBeenCalled();
+      expect(mockRender).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mail).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(mail.mock.calls[0][1]?.body))).toMatchObject({
+        proofVersion: 1,
+        purchaserReview: { windowHours: 24, automaticFulfillment: false },
+      });
+      expect(String(mail.mock.calls[0][1]?.body)).not.toContain(confirmation.justification.trim());
+    } finally {
+      mail.mockRestore();
+    }
+  });
+
+  it('invalidates forced acceptance when the version, run, provider, files or eligible evidence changes', async () => {
+    const current = blocked();
+    current.fulfillment.proof = reportedMissing;
+    const { fulfillment: row } = await forceAcceptLayout(
+      current,
+      identity(current),
+      actor,
+      confirmation,
+    );
+    for (const change of [
+      { runId: confirmationId },
+      { proofVersion: 2 },
+      { provider: 'lulu' },
+      { proof: { ...reportedMissing, cover: { ...proofFile, generation: '7' } } },
+      { proof: { ...reportedMissing, interior: { ...proofFile, sha256: 'f'.repeat(64) } } },
+      { proof: { ...reportedMissing, issues: [...reportedMissing.issues, 'unknown_defect'] } },
+      {
+        layoutReviews: {
+          1: { ...(row.layoutReviews as Record<number, object>)[1], justification: '' },
+        },
+      },
+      {
+        layoutReviews: {
+          1: { ...(row.layoutReviews as Record<number, object>)[1], visualReviewConfirmed: false },
+        },
+      },
+    ])
+      expect(reviewedProof({ ...row, ...change })?.qaPassed).toBe(false);
+  });
+
+  it.each([
+    warning,
+    { ...reportedMissing, findings: undefined },
+    { ...reportedMissing, qaCriticalCount: 2 },
+    { ...reportedMissing, qaPassed: true },
+    { ...reportedMissing, issues: [...reportedMissing.issues, 'unknown_defect'] },
+    {
+      ...reportedMissing,
+      findings: [
+        ...reportedMissing.findings!,
+        { code: 'unknown_warning', severity: 'warning' as const },
+      ],
+    },
+    ...[
+      'cover_geometry_invalid',
+      'unexpected_blank_page',
+      'interior_text_outside_safe_margins',
+      'unknown_critical',
+    ].map((code) => ({
+      ...reportedMissing,
+      qaCriticalCount: 2,
+      issues: [...reportedMissing.issues, code],
+      findings: [...reportedMissing.findings!, { code, severity: 'critical' as const }],
+    })),
+  ])('blocks force acceptance with ineligible or inconsistent QA (%#)', async (result) => {
+    const current = blocked();
+    current.fulfillment.proof = result;
+    expect(await printOrderView(current)).toMatchObject({ proof: { canForceAcceptLayout: false } });
+    await expect(
+      forceAcceptLayout(current, identity(current), actor, confirmation),
+    ).rejects.toMatchObject({
+      code: 'layout_blocked',
+    });
+    expect(mockVerifyProof).not.toHaveBeenCalled();
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([{ proofVersion: 2 }, { proofIdentity: 'f'.repeat(64) }])(
+    'requires the current proof version and identity (%#)',
+    async (change) => {
+      const current = blocked();
+      current.fulfillment.proof = reportedMissing;
+      await expect(
+        forceAcceptLayout(current, { ...identity(current), ...change }, actor, confirmation),
+      ).rejects.toMatchObject({
+        code: 'layout_unavailable',
+      });
+      expect(mockVerifyProof).not.toHaveBeenCalled();
+      expect(mockWrite).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { status: 'held' },
+    { status: 'cancelled' },
+    { status: 'preparing' },
+    { holdReason: 'Purchaser objection' },
+    { leaseId: id },
+    { proofSentAt: new Date() },
+    { luluExternalId: orderNumber },
+    { vendor: { id: 'existing' } },
+  ])('blocks force acceptance of locked or previously sent proofs (%#)', async (change) => {
+    const current = blocked();
+    current.fulfillment.proof = reportedMissing;
+    Object.assign(current.fulfillment, change);
+    await expect(
+      forceAcceptLayout(current, identity(current), actor, confirmation),
+    ).rejects.toMatchObject({
+      code: 'layout_unavailable',
+    });
+    expect(mockVerifyProof).not.toHaveBeenCalled();
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('requires both file integrity checks and an unchanged order before accepting', async () => {
+    const current = blocked();
+    current.fulfillment.proof = reportedMissing;
+    mockVerifyProof.mockRejectedValueOnce(new Error('PDF integrity check failed'));
+    await expect(
+      forceAcceptLayout(current, identity(current), actor, confirmation),
+    ).rejects.toThrow('PDF integrity check failed');
+    expect(mockWrite).not.toHaveBeenCalled();
+    mockWriteWhere.mockReturnValueOnce(false);
+    await expect(
+      forceAcceptLayout(current, identity(current), actor, confirmation),
+    ).rejects.toMatchObject({ code: 'stale_print_attempt' });
+    expect(current.fulfillment.layoutReviews).toEqual({});
+  });
+
   it('rechecks the same PDF and requires editorial acceptance before starting purchaser review', async () => {
     const current = blocked();
     current.fulfillment.proof = reportedMissing;
@@ -2747,7 +2958,12 @@ describe('Editorial proof decisions', () => {
     current.fulfillment.authorId = id;
     mockHasPurchaserPrintPayment.mockResolvedValueOnce(true);
     expect(await printOrderView(current)).toMatchObject({
-      proof: { canRecheckLayout: true, canAcceptLayout: false, qaPassed: false },
+      proof: {
+        canRecheckLayout: true,
+        canAcceptLayout: false,
+        canForceAcceptLayout: true,
+        qaPassed: false,
+      },
     });
     await expect(reviewLayout(current, identity(current), actor, false)).rejects.toMatchObject({
       code: 'layout_blocked',
@@ -2767,6 +2983,7 @@ describe('Editorial proof decisions', () => {
       proof: {
         canRecheckLayout: false,
         canAcceptLayout: true,
+        canForceAcceptLayout: false,
         qaPassed: false,
         findings: fontWarning.findings,
       },
@@ -2941,61 +3158,69 @@ describe('Editorial proof decisions', () => {
       code: 'square_revision_required',
     });
   });
-  it('resumes Lulu cover validation after rechecking and accepting the same proof', async () => {
-    const current = blocked();
-    current.fulfillment.provider = 'lulu';
-    current.fulfillment.proof = {
-      ...fulfillment.proof,
-      ...reportedMissing,
-      coverValidationId: undefined,
-    };
-    mockRecheck.mockResolvedValueOnce(fontWarning);
-    await recheckLayout(current, identity(current), actor);
-    expect(mockRecheck).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: 'lulu', runId: id }),
-      fulfillment.proof.coverDimensions,
-      undefined,
-    );
-    const approved = await reviewLayout(current, identity(current), actor, false);
-    expect(approved.fulfillment).toMatchObject({
-      proofVersion: 1,
-      quote: null,
-      proof: {
-        luluPreparation: { interiorValidationId: '111', renderedProof: { qaPassed: false } },
-      },
-    });
-    expect(mockRender).not.toHaveBeenCalled();
-    jest.replaceProperty(process, 'env', {
-      ...process.env,
-      LULU_PRINT_ENVIRONMENT: 'sandbox',
-      LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
-    });
-    try {
-      approved.fulfillment.creditsSpent = 10;
-      approved.fulfillment.authorId = id;
-      mockCurrentOrder = approved;
-      mockHasPurchaserPrintPayment.mockResolvedValue(true);
-      mockQuote.mockResolvedValue({ cheapest: express, options: [express] });
-      mockValidate.mockResolvedValue('new-cover-id');
-      const mail = jest.spyOn(global, 'fetch').mockResolvedValue(
-        Response.json({
-          success: true,
-          data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
-        }),
-      );
-      const sent = await processPrintProof(id);
-      expect(sent.fulfillment).toMatchObject({
-        status: 'proof_ready',
+  it.each([false, true])(
+    'resumes Lulu cover validation after accepting the same proof (forced: %s)',
+    async (force) => {
+      const current = blocked();
+      current.fulfillment.provider = 'lulu';
+      current.fulfillment.proof = {
+        ...fulfillment.proof,
+        ...reportedMissing,
+        coverValidationId: undefined,
+      };
+      if (!force) {
+        mockRecheck.mockResolvedValueOnce(fontWarning);
+        await recheckLayout(current, identity(current), actor);
+        expect(mockRecheck).toHaveBeenCalledWith(
+          expect.objectContaining({ provider: 'lulu', runId: id }),
+          fulfillment.proof.coverDimensions,
+          undefined,
+        );
+      }
+      const approved = force
+        ? await forceAcceptLayout(current, identity(current), actor, confirmation)
+        : await reviewLayout(current, identity(current), actor, false);
+      expect(approved.fulfillment).toMatchObject({
         proofVersion: 1,
-        proof: { qaPassed: false, coverValidationId: 'new-cover-id' },
-        proofSentAt: expect.any(Date),
+        quote: null,
+        proof: {
+          luluPreparation: { interiorValidationId: '111', renderedProof: { qaPassed: false } },
+        },
       });
-      expect(mockValidate).toHaveBeenCalledTimes(1);
-      expect(mockValidate.mock.calls[0][0]).toBe('cover');
       expect(mockRender).not.toHaveBeenCalled();
-      expect(mail).toHaveBeenCalledTimes(1);
-    } finally {
-      jest.restoreAllMocks();
-    }
-  });
+      jest.replaceProperty(process, 'env', {
+        ...process.env,
+        LULU_PRINT_ENVIRONMENT: 'sandbox',
+        LULU_PAPERBACK_POD_PACKAGE_ID: LULU_SKUS.paperback,
+      });
+      try {
+        approved.fulfillment.creditsSpent = 10;
+        approved.fulfillment.authorId = id;
+        mockCurrentOrder = approved;
+        mockHasPurchaserPrintPayment.mockResolvedValue(true);
+        mockQuote.mockResolvedValue({ cheapest: express, options: [express] });
+        mockValidate.mockResolvedValue('new-cover-id');
+        const mail = jest.spyOn(global, 'fetch').mockResolvedValue(
+          Response.json({
+            success: true,
+            data: { deliveryStatus: 'sent', sentAt: new Date().toISOString() },
+          }),
+        );
+        const sent = await processPrintProof(id);
+        expect(sent.fulfillment).toMatchObject({
+          status: 'proof_ready',
+          proofVersion: 1,
+          proof: { ...reportedMissing, coverValidationId: 'new-cover-id' },
+          proofSentAt: expect.any(Date),
+        });
+        expect(mockValidate).toHaveBeenCalledTimes(1);
+        expect(mockValidate.mock.calls[0][0]).toBe('cover');
+        expect(mockRender).not.toHaveBeenCalled();
+        expect(mail).toHaveBeenCalledTimes(1);
+        expect(reviewedProof(sent.fulfillment)?.qaPassed).toBe(true);
+      } finally {
+        jest.restoreAllMocks();
+      }
+    },
+  );
 });

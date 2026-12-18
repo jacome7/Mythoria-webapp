@@ -1,6 +1,12 @@
 import { proofReviewIdentity } from './proof-review';
 import { z } from 'zod';
-import { assetSchema, coverDimensionsSchema, proofSchema, type PrintQuote } from './contracts';
+import {
+  assetSchema,
+  coverDimensionsSchema,
+  forceLayoutConfirmationSchema,
+  proofSchema,
+  type PrintQuote,
+} from './contracts';
 import type { PremiumSquareEdition } from './premium-edition';
 
 const completedProofSchema = proofSchema.extend({
@@ -122,13 +128,37 @@ export function editorialOnly(proof: CompletedProof) {
     proof.issues.every((code) => advisory.has(code) || findings.some((f) => f.code === code))
   );
 }
+
+export function canForceAcceptMissingContent(proof: CompletedProof) {
+  const findings = proof.findings ?? [];
+  const critical = findings.filter(({ severity }) => severity === 'critical');
+  return (
+    !proof.qaPassed &&
+    critical.length > 0 &&
+    proof.qaCriticalCount === critical.length &&
+    findings.every(({ severity, code }) =>
+      severity === 'critical'
+        ? code === manuscriptMissingCode
+        : editorial.has(code) || advisory.has(code),
+    ) &&
+    proof.issues.every((code) => advisory.has(code) || findings.some((f) => f.code === code))
+  );
+}
+
 const proofDecisionSchema = z.object({
   actor: z.string(),
   proofIdentity: z.string(),
   runId: z.string(),
   proofVersion: z.number(),
 });
-const acceptedLayoutSchema = proofDecisionSchema.extend({ acceptedAt: z.iso.datetime() });
+const layoutAcceptanceSchema = proofDecisionSchema.extend({ acceptedAt: z.iso.datetime() });
+const acceptedLayoutSchema = z.union([
+  layoutAcceptanceSchema.extend({ method: z.undefined().optional() }),
+  layoutAcceptanceSchema.extend({
+    method: z.literal('forced'),
+    ...forceLayoutConfirmationSchema.shape,
+  }),
+]);
 const manuscriptRecheckSchema = proofDecisionSchema.extend({ checkedAt: z.iso.datetime() });
 
 export function layoutReviewEntry(row: ProofRow) {
@@ -150,7 +180,12 @@ function matchesProof(
 
 export function acceptedLayout(row: ProofRow, proof: CompletedProof) {
   const entry = acceptedLayoutSchema.safeParse(layoutReviewEntry(row)).data;
-  return entry && matchesProof(row, proof, entry) && editorialOnly(proof) ? entry : undefined;
+  if (!entry || !matchesProof(row, proof, entry)) return undefined;
+  const eligible =
+    entry.method === 'forced'
+      ? canForceAcceptMissingContent(proof)
+      : editorialOnly(withManuscriptRecheck(row, proof));
+  return eligible ? entry : undefined;
 }
 
 export function withManuscriptRecheck(row: ProofRow, proof: CompletedProof) {
@@ -175,10 +210,14 @@ export function withManuscriptRecheck(row: ProofRow, proof: CompletedProof) {
 export function reviewedProof(row: ProofRow, raw: unknown = row.proof) {
   const original = readCompletedProof(raw);
   if (!original) return null;
+  const acceptance = acceptedLayout(row, original);
+  if (acceptance?.method === 'forced') {
+    return { ...original, qaPassed: true, qaCriticalCount: 0 };
+  }
   const proof = withManuscriptRecheck(row, original);
   if (proof.qaCriticalCount || proof.findings?.some((f) => f.severity === 'critical'))
     return { ...proof, qaPassed: false };
   if (proof.findings?.some((f) => editorial.has(f.code)))
-    return { ...proof, qaPassed: !!acceptedLayout(row, proof) };
+    return { ...proof, qaPassed: !!acceptance };
   return proof;
 }

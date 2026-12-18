@@ -79,6 +79,10 @@ export const proofSchema = z.object({
     .object({ algorithm: z.string(), available: z.boolean(), attempts: z.array(z.string()) })
     .optional(),
 });
+export const forceLayoutConfirmationSchema = z.object({
+  justification: z.string().trim().min(1).max(1000),
+  visualReviewConfirmed: z.literal(true),
+});
 export const shippingSchema = z.object({
   name: z.string().trim().min(1).max(120),
   street1: z.string().trim().min(1).max(255),

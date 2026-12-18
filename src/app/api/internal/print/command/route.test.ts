@@ -1,5 +1,10 @@
 /** @jest-environment node */
-import { printOrderView, recheckLayout, withPrintTicket } from '@/lib/print/fulfillment';
+import {
+  forceAcceptLayout,
+  printOrderView,
+  recheckLayout,
+  withPrintTicket,
+} from '@/lib/print/fulfillment';
 import { sendPrinter } from '@/lib/print/partner-dispatch';
 import { createAdminPrintOrder } from '@/lib/print/staff-proof';
 import { POST } from './route';
@@ -8,6 +13,7 @@ jest.mock('@/db', () => ({ db: {} }));
 jest.mock('@/lib/premium-children-book/storage', () => ({}));
 jest.mock('@/lib/print/checkout', () => ({}));
 jest.mock('@/lib/print/fulfillment', () => ({
+  forceAcceptLayout: jest.fn(),
   printOrderView: jest.fn().mockResolvedValue({}),
   recheckLayout: jest.fn(),
   withPrintTicket: jest.fn(),
@@ -99,6 +105,62 @@ describe('saved proof manuscript recheck', () => {
     expect(withPrintTicket).toHaveBeenCalledWith(ids.printRequestId, ids.ticketId);
     expect(recheckLayout).toHaveBeenCalledWith(order, expected, actor.email);
     expect(printOrderView).toHaveBeenCalledWith(order);
+  });
+});
+
+describe('forced layout acceptance', () => {
+  const order = {} as Awaited<ReturnType<typeof withPrintTicket>>;
+  const ids = {
+    printRequestId: '12345678-1234-4234-8234-123456789015',
+    ticketId: '12345678-1234-4234-8234-123456789014',
+  };
+  const expected = { proofVersion: 1, proofIdentity: 'a'.repeat(64) };
+  const confirmation = {
+    justification: 'Verified all text against the manuscript.',
+    visualReviewConfirmed: true,
+  };
+
+  function send(overrides: Record<string, unknown> = {}) {
+    return POST(
+      new Request('http://localhost/api/internal/print/command', {
+        method: 'POST',
+        body: JSON.stringify({
+          actor,
+          operation: 'forceAcceptLayout',
+          input: { ...ids, ...expected, ...confirmation, ...overrides },
+        }),
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    jest.mocked(withPrintTicket).mockResolvedValue(order);
+    jest.mocked(forceAcceptLayout).mockReset().mockResolvedValue(order);
+  });
+
+  it('passes the normalized private justification and exact proof identity for the linked Admin ticket', async () => {
+    expect(
+      (await send({ justification: `  ${confirmation.justification}  `, actor: 'forged' })).status,
+    ).toBe(200);
+    expect(withPrintTicket).toHaveBeenCalledWith(ids.printRequestId, ids.ticketId);
+    expect(forceAcceptLayout).toHaveBeenCalledWith(order, expected, actor.email, confirmation);
+    expect(printOrderView).toHaveBeenCalledWith(order);
+  });
+
+  it.each([
+    { justification: undefined },
+    { justification: '   ' },
+    { justification: 'x'.repeat(1001) },
+    { visualReviewConfirmed: undefined },
+    { visualReviewConfirmed: false },
+    { proofVersion: 0 },
+    { proofIdentity: undefined },
+    { proofIdentity: 'unverified' },
+  ])('rejects invalid confirmation or proof identity (%#)', async (change) => {
+    const response = await send(change);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_print_command' } });
+    expect(forceAcceptLayout).not.toHaveBeenCalled();
   });
 });
 

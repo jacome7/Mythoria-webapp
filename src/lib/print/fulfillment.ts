@@ -41,6 +41,7 @@ import { luluOrderNumberPattern, printOrderNumber, printOrderNumberInUse } from 
 import {
   bindingSchema,
   emailVariablesSchema,
+  forceLayoutConfirmationSchema,
   luluPackageId,
   luluPageCountSupported,
   PrintError,
@@ -77,6 +78,7 @@ import {
   readCompletedProof,
   reviewedProof,
   acceptedLayout,
+  canForceAcceptMissingContent,
   editorialOnly,
   layoutReviewEntry,
   manuscriptMissingCode,
@@ -1053,7 +1055,8 @@ async function adminProofPreviews(order: Order, proof: PrintProof) {
 
 export async function printOrderView(order: Order) {
   const row = order.fulfillment;
-  const proof = row.status === 'cancelled' ? null : reviewedProof(row);
+  const original = row.status === 'cancelled' ? null : readCompletedProof(row.proof);
+  const proof = original && reviewedProof(row, original);
   const partner = assignmentOf(order);
   const quote = quoteSchema.safeParse(row.quote).data ?? null;
   const edition = readSquareEdition(order.request.printingOptions);
@@ -1166,8 +1169,9 @@ export async function printOrderView(order: Order) {
       proofIdentity: proofReviewIdentity(row, proof),
       findings: proof.findings,
       correction: proof.correction,
-      layoutAccepted: acceptedLayout(row, proof),
+      layoutAccepted: original ? acceptedLayout(row, original) : undefined,
       canAcceptLayout: canReviewLayout(order, proof) && editorialOnly(proof),
+      canForceAcceptLayout: canForceReviewLayout(order, original, proof),
       canRecheckLayout: canReviewLayout(order, proof) && canRecheckManuscript(proof),
       canFixLayout: canReviewLayout(order, proof) && canCorrect(proof),
       qaPassed: proof.qaPassed && !proof.qaCriticalCount,
@@ -1198,6 +1202,22 @@ function canReviewLayout(order: Order, proof: CompletedProof) {
     !row.proofSentAt &&
     !proof.qaPassed &&
     !readSquareEdition(order.request.printingOptions)
+  );
+}
+
+function canForceReviewLayout(
+  order: Order,
+  original: CompletedProof | null,
+  proof: CompletedProof,
+) {
+  const row = order.fulfillment;
+  return (
+    canReviewLayout(order, proof) &&
+    !readProofReview(row) &&
+    !row.approvedAt &&
+    !!original &&
+    canForceAcceptMissingContent(original) &&
+    canForceAcceptMissingContent(proof)
   );
 }
 function canCorrect(proof: CompletedProof) {
@@ -1348,19 +1368,55 @@ export async function reviewLayout(
   }
   if (!editorialOnly(proof))
     throw new PrintError('layout_blocked', 'This proof has a blocking defect.');
+  return acceptReviewedLayout(order, original, proof, actor);
+}
+
+export async function forceAcceptLayout(
+  order: Order,
+  expected: ExpectedLayoutProof,
+  actor: string,
+  confirmation: z.infer<typeof forceLayoutConfirmationSchema>,
+) {
+  const { original, proof } = requireCurrentLayoutProof(order, expected);
+  if (!canForceReviewLayout(order, original, proof))
+    throw new PrintError('layout_blocked', 'This proof has a blocking defect.');
+  return acceptReviewedLayout(
+    order,
+    original,
+    proof,
+    actor,
+    forceLayoutConfirmationSchema.parse(confirmation),
+  );
+}
+
+async function acceptReviewedLayout(
+  order: Order,
+  original: CompletedProof,
+  proof: CompletedProof,
+  actor: string,
+  force?: z.infer<typeof forceLayoutConfirmationSchema>,
+) {
+  const row = order.fulfillment;
   await Promise.all([
     verifyProofFile(proof.interior, renderInput(order), 'interior'),
     verifyProofFile(proof.cover, renderInput(order), 'cover'),
   ]);
   const acceptance = {
-    ...layoutReviewEntry(row),
-    ...expected,
+    manuscriptRecheck: layoutReviewEntry(row)?.manuscriptRecheck,
+    proofVersion: row.proofVersion,
+    proofIdentity: proofReviewIdentity(row, proof),
     actor,
     acceptedAt: new Date().toISOString(),
     runId: row.runId,
     interior: proof.interior,
     cover: proof.cover,
     findings: proof.findings,
+    ...(force && {
+      ...force,
+      method: 'forced',
+      qaCriticalCount: proof.qaCriticalCount,
+      issues: proof.issues,
+    }),
   };
   return editableUpdate(order, {
     ...resumeReviewedProof(order, original),

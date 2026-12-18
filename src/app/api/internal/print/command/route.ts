@@ -20,6 +20,7 @@ import { cancelPrintBeforeDispatch } from '@/lib/print/cancellation';
 import {
   readDirectPrintOrderId,
   bindingSchema,
+  forceLayoutConfirmationSchema,
   PrintError,
   providerSchema,
   shippingSchema,
@@ -27,6 +28,7 @@ import {
 } from '@/lib/print/contracts';
 import {
   cancelSubmittedLuluOrder,
+  forceAcceptLayout,
   recheckLayout,
   reviewLayout,
   correctPrintShipping,
@@ -95,6 +97,7 @@ const commandSchema = z.object({
     'cancel',
     'cancelBeforeDispatch',
     'acceptLayout',
+    'forceAcceptLayout',
     'fixLayout',
     'recheckLayout',
     'assignPrinter',
@@ -386,6 +389,15 @@ async function runCommand({ actor, operation, input }: z.infer<typeof commandSch
     }
     case 'recheckLayout':
       return printOrderView(await recheckLayout(order, layoutProof.parse(input), actor.email));
+    case 'forceAcceptLayout':
+      return printOrderView(
+        await forceAcceptLayout(
+          order,
+          layoutProof.parse(input),
+          actor.email,
+          forceLayoutConfirmationSchema.parse(input),
+        ),
+      );
     case 'fixLayout':
     case 'acceptLayout':
       return printOrderView(
