@@ -974,6 +974,10 @@ export const fiscalDocumentService = {
           productIdsByPackageKey: config.productIdsByPackageKey,
         });
 
+        // Validate before recording an irreversible submission attempt.
+        if (payload.CountryCode && !(await keyInvoiceClient.hasCountry(payload.CountryCode))) {
+          throw new Error('fiscal_country_not_configured');
+        }
         const mayInsert = await db.transaction(async (tx) => {
           await lockFiscalPayment(tx, order.orderId);
           const [current] = await tx
@@ -1137,7 +1141,7 @@ export const fiscalDocumentService = {
       return issued;
     } catch (error) {
       await markFailed(lockedDocument, error);
-      console.error('KeyInvoice fiscal document issuing failed:', error);
+      // The persisted fiscal event and outbox diagnostic replace raw provider error logging.
       return await getFiscalDocumentByOrderId(order.orderId);
     }
   },

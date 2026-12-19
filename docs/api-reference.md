@@ -605,3 +605,9 @@ The localized customer URL is `/{locale}/self-print/{storyId}?run={runId}`. For 
 ## Email campaign attribution recovery
 
 Authenticated POST `/api/email-campaign-attribution/link` skips database work without a valid receipt. It retries the scoped read or first-link-only update once on connection failures. The browser retries transient failures after one and five seconds while the author stays signed in. Database warnings include elapsed time and pool counts without SQL or parameters.
+
+### Fiscal review and analytics availability
+
+Country codes on final-consumer documents are checked against KeyInvoice before recording a submission. The payment fiscal outbox parks known country and tax holds in `review`. Inspect the fiscal event trail and provider series before manual recovery. A prior submission without a document number still requires reconciliation. Never clear the submission event to force a retry. The outbox review row does not block the protected fiscal recovery process.
+
+The attribution endpoint retries only fast transient receipt reads once. On continued transient unavailability it returns HTTP 202 with `captured: false` without attempting a write.

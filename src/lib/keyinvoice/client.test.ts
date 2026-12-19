@@ -36,6 +36,16 @@ describe('keyInvoiceClient', () => {
     }
   });
 
+  it('checks configured country codes before submission', async () => {
+    fetchMock
+      .mockResolvedValueOnce(mockJson({ Status: 1, Sid: 'sid-1' }))
+      .mockResolvedValue(
+        mockJson({ Status: 1, Data: { Countries: [{ Code: 'LU' }, { Code: 'Desconhecido' }] } }),
+      );
+    expect(await keyInvoiceClient.hasCountry('LU')).toBe(true);
+    expect(await keyInvoiceClient.hasCountry('PT')).toBe(false);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).method).toBe('listCountries');
+  });
   it('authenticates once and reuses the Sid for subsequent calls', async () => {
     fetchMock
       .mockResolvedValueOnce(mockJson({ Status: 1, Sid: 'sid-1' }))

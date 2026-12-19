@@ -402,6 +402,15 @@ export const keyInvoiceClient = {
     return callData('company', {}, companyResultSchema);
   },
 
+  async hasCountry(code: string) {
+    const data = await callData(
+      'listCountries',
+      {},
+      z.object({ Countries: z.array(z.object({ Code: z.string() })).min(1) }),
+    );
+    return data.Countries.some((country) => country.Code.trim().toUpperCase() === code);
+  },
+
   async getTaxes() {
     return callData('getTaxes', {}, taxesResultSchema);
   },

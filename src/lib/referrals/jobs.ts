@@ -296,6 +296,30 @@ export async function drainReferralOutbox() {
         if (row.kind === 'payment-fiscal-document') {
           const { fiscalDocumentService } = await import('@/db/services/fiscal-documents');
           const document = await fiscalDocumentService.issueForCompletedStripeOrder(order);
+          if (document?.status === 'failed' && !document.docNum) {
+            const reason = document.lastError?.startsWith(
+              'Direct Stripe VAT requires fiscal review:',
+            )
+              ? 'fiscal_tax_review_required'
+              : document.lastError === 'fiscal_country_not_configured'
+                ? 'fiscal_country_not_configured'
+                : document.lastError === 'O País indicado não existe'
+                  ? 'fiscal_country_reconciliation_required'
+                  : null;
+            if (reason) {
+              await db
+                .update(referralOutbox)
+                .set({ status: 'review', leaseUntil: null })
+                .where(eq(referralOutbox.outboxId, row.outboxId));
+              referralLogger.warn('fiscal_review_required', {
+                errorCode: reason,
+                orderId: order.orderId,
+                documentId: document.id,
+                attempt: row.attempts + 1,
+              });
+              continue;
+            }
+          }
           if (
             !document ||
             !['issued', 'credit_note_required', 'credit_note_issued'].includes(document.status)
@@ -376,6 +400,7 @@ export async function drainReferralOutbox() {
         'missing_referral_code',
         'missing_referral_terms',
         'notification_failed',
+        'fiscal_document_not_issued',
       ];
       referralLogger.error('outbox_retry', {
         errorCode:

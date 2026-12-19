@@ -111,9 +111,24 @@ describe('POST /api/analytics/attribution', () => {
       retry: false,
       errorType: 'Error',
       sqlState: '42P01',
+      lookupMs: expect.any(Number),
+      lookupRetried: false,
+      transient: false,
     });
   });
 
+  it('bounds transient receipt retries and fails open without writing', async () => {
+    mockSelect.mockImplementation(() => {
+      throw new Error('query', {
+        cause: Object.assign(new Error('private'), { code: 'ECONNRESET' }),
+      });
+    });
+    const response = await POST(request({ analyticsContext }, true));
+    expect(response.status).toBe(202);
+    expect(mockSelect).toHaveBeenCalledTimes(2);
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
   it('leaves consented receipt collection paused without reading or writing attribution', async () => {
     const env = jest.replaceProperty(process, 'env', {
       ...process.env,

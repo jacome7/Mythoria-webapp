@@ -149,12 +149,29 @@ function sqlState(error: unknown): string | undefined {
   );
 }
 
+function transientLookup(error: unknown) {
+  const state = sqlState(error);
+  if (state) return /^(08...|40001|40P01|55P03|57P0[123]|53300)$/.test(state);
+  const driver = (error as { cause?: unknown })?.cause ?? error;
+  return (
+    driver instanceof Error &&
+    (['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED'].includes(
+      (driver as NodeJS.ErrnoException).code ?? '',
+    ) ||
+      /timeout exceeded when trying to connect|connection terminated due to connection timeout/i.test(
+        driver.message,
+      ))
+  );
+}
+
 async function capture(
   request: NextRequest,
   diagnostics: { requestId: string; started: number },
   retryBody?: z.infer<typeof attributionSchema>,
 ): Promise<NextResponse> {
   let stage = 'consent';
+  let lookupStarted = 0;
+  let lookupRetried = false;
   try {
     if (analyticsPrivacyPaused()) return NextResponse.json({ captured: false }, { status: 202 });
     const cookie = request.cookies.get(CONSENT_COOKIE_NAME)?.value;
@@ -182,12 +199,26 @@ async function capture(
       .safeParse(request.cookies.get('mythoria_attribution')?.value);
     const lookupId = !retryBody && validExistingId.success ? validExistingId.data : candidate;
     stage = 'receipt_lookup';
+    const lookup = async (id: string) =>
+      db
+        .select()
+        .from(analyticsAttributions)
+        .where(and(eq(analyticsAttributions.attributionId, id)))
+        .limit(1);
+    lookupStarted = performance.now();
     const [priorRow] = lookupId
-      ? await db
-          .select()
-          .from(analyticsAttributions)
-          .where(and(eq(analyticsAttributions.attributionId, lookupId)))
-          .limit(1)
+      ? await lookup(lookupId).catch(async (error) => {
+          if (
+            !transientLookup(error) ||
+            request.signal.aborted ||
+            performance.now() - lookupStarted > 1500
+          )
+            throw error;
+          lookupRetried = true;
+          await new Promise((resolve) => setTimeout(resolve, 75));
+          if (request.signal.aborted) throw error;
+          return lookup(lookupId);
+        })
       : [];
     if (
       priorRow?.revokedAt &&
@@ -519,7 +550,13 @@ async function capture(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Invalid attribution data' }, { status: 400 });
     }
+    const unavailable = stage === 'receipt_lookup' && transientLookup(error);
     attributionLogger.error('Failed to capture analytics attribution', {
+      ...(stage === 'receipt_lookup' && {
+        lookupMs: Math.round(performance.now() - lookupStarted),
+        lookupRetried,
+        transient: unavailable,
+      }),
       severity: 'ERROR',
       requestId: diagnostics.requestId,
       stage,
@@ -528,6 +565,11 @@ async function capture(
       errorType: error instanceof Error ? error.constructor.name : typeof error,
       sqlState: sqlState(error),
     });
+    if (unavailable)
+      return NextResponse.json(
+        { captured: false },
+        { status: 202, headers: { 'x-request-id': diagnostics.requestId } },
+      );
     return NextResponse.json(
       { error: 'Attribution capture failed' },
       { status: 500, headers: { 'x-request-id': diagnostics.requestId } },
