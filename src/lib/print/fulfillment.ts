@@ -224,6 +224,13 @@ async function authorizeSquareLuluPreparation(
   return supplier;
 }
 
+// Preserve already pinned 32-page interiors when resuming older orders.
+function squarePrintCount(order: Order, edition: PremiumSquareEdition): 32 | 33 {
+  const saved =
+    readLuluPreparation(order.fulfillment.proof) ?? readCompletedProof(order.fulfillment.proof);
+  return edition.pageCount === 32 && saved?.pageCount === 32 ? 32 : 33;
+}
+
 function renderInput(order: Order) {
   const edition = readSquareEdition(order.request.printingOptions);
   const provider = providerSchema.parse(order.fulfillment.provider);
@@ -242,18 +249,22 @@ function renderInput(order: Order) {
     ...(edition
       ? {
           premiumBook: edition.premiumBook,
-          premiumPageCount: edition.pageCount,
+          premiumPageCount: squarePrintCount(order, edition),
           ...(provider === 'lulu' ? { podPackageId: edition.podPackageId } : {}),
         }
       : {}),
   };
 }
 
-function requireSquareProofPageCount(edition: PremiumSquareEdition | null, pageCount: number) {
-  if (edition && pageCount !== edition.pageCount)
+function requireSquareProofPageCount(
+  order: Order,
+  edition: PremiumSquareEdition | null,
+  pageCount: number,
+) {
+  if (edition && pageCount !== squarePrintCount(order, edition))
     throw new PrintError(
       'square_page_count_mismatch',
-      `The square hardcover proof must match the order’s ${edition.pageCount}-page edition.`,
+      `The square hardcover proof must match the order’s ${squarePrintCount(order, edition)}-page edition.`,
     );
 }
 
@@ -424,10 +435,10 @@ async function generateLuluProof(
     });
     return value;
   };
-  if (edition) await getQuote(podPackageId, edition.pageCount);
+  if (edition) await getQuote(podPackageId, squarePrintCount(order, edition));
   if (!stage) {
     const preliminary = await renderOrderProof(input);
-    requireSquareProofPageCount(edition, preliminary.pageCount);
+    requireSquareProofPageCount(order, edition, preliminary.pageCount);
     if (!edition && !luluPageCountSupported(input.binding, preliminary.pageCount)) {
       if (input.binding === 'hardcover') {
         throw new PrintError(
@@ -454,7 +465,7 @@ async function generateLuluProof(
       podPackageId,
     });
   }
-  requireSquareProofPageCount(edition, stage.pageCount);
+  requireSquareProofPageCount(order, edition, stage.pageCount);
   if (stage.podPackageId !== podPackageId) {
     throw new PrintError(
       'lulu_print_profile_changed',
@@ -541,7 +552,7 @@ async function generateLuluProof(
           : undefined,
       ),
     );
-    requireSquareProofPageCount(edition, rendered.pageCount);
+    requireSquareProofPageCount(order, edition, rendered.pageCount);
     if (
       rendered.pageCount !== stage.pageCount ||
       !sameProofAsset(rendered.interior, stage.interior)
@@ -738,6 +749,7 @@ export async function processPrintProof(id: string) {
         ({ order, proof } = await generateLuluProof(order, leaseId, edition, getQuote));
       } else {
         proof = proofSchema.parse(await renderOrderProof(renderInput(order)));
+        requireSquareProofPageCount(order, edition, proof.pageCount);
       }
       if (order.fulfillment.provider === 'manual') {
         const input = renderInput(order);
@@ -749,7 +761,7 @@ export async function processPrintProof(id: string) {
       order = await leaseUpdate(order, leaseId, { proof });
       proof = reviewedProof(order.fulfillment, proof)!;
     }
-    requireSquareProofPageCount(edition, proof.pageCount);
+    requireSquareProofPageCount(order, edition, proof.pageCount);
     if (!proof.qaPassed || proof.qaCriticalCount > 0) {
       return await leaseUpdate(order, leaseId, {
         status: 'manual_review',
@@ -1972,10 +1984,10 @@ export async function correctSquareEdition(
         'square_correction_stale',
         'The published correction does not follow this order’s current edition.',
       );
-    if (corrected.edition.pageCount !== edition.pageCount)
+    if (corrected.manifest.format.pageCount !== (edition.manuscriptPageCount ?? edition.pageCount))
       throw new PrintError(
         'square_correction_page_count_changed',
-        `The correction must keep the order’s ${edition.pageCount}-page format.`,
+        `The correction must keep the order’s ${edition.manuscriptPageCount ?? edition.pageCount}-page format.`,
       );
 
     const printingOptions = order.request.printingOptions as {
@@ -2941,7 +2953,7 @@ export async function reserveManualPrint(
   if (!provider)
     throw new PrintError('print_partner_unavailable', 'The manual print provider is unavailable.');
   const context = renderInput(order);
-  requireSquareProofPageCount(edition, proof.pageCount);
+  requireSquareProofPageCount(order, edition, proof.pageCount);
   await Promise.all([
     ensureProofFileAvailable(proof.interior, context, 'interior'),
     ensureProofFileAvailable(proof.cover, context, 'cover'),

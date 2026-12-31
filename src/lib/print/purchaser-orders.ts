@@ -326,7 +326,13 @@ function currentProof(row: OrderSummaryRow) {
   } catch {
     return null;
   }
-  if (edition && (binding !== 'hardcover' || proof.pageCount !== edition.pageCount)) return null;
+  if (
+    edition &&
+    (binding !== 'hardcover' ||
+      (proof.pageCount !== edition.pageCount &&
+        !(edition.pageCount === 32 && proof.pageCount === 33)))
+  )
+    return null;
   const quote = quoteSchema.nullable().safeParse(row.quote).data ?? null;
   if (provider === 'lulu' && !isReadyLuluProof(proof, edition, quote)) return null;
 

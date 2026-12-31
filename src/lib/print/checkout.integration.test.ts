@@ -903,7 +903,8 @@ import {
 
   it.each([32, 33])(
     'freezes an approved %i-page Lulu square purchase, rebinds a correction on hold, and releases once',
-    async (pageCount) => {
+    async (manuscriptPageCount) => {
+      const pageCount = 33;
       jest.clearAllMocks();
       jest.replaceProperty(process, 'env', {
         ...process.env,
@@ -922,7 +923,7 @@ import {
         LULU_PRINT_CLIENT_SECRET: 'test-only',
       });
       try {
-        const coverPageCount = pageCount === 33 ? 34 : pageCount;
+        const coverPageCount = 34;
         delete process.env.PREMIUM_SQUARE_PRINT_APPROVAL;
         const [author] = await mockDatabase
           .insert(authors)
@@ -1037,7 +1038,7 @@ import {
         expect(mockLoadPublished).not.toHaveBeenCalled();
         process.env.PREMIUM_SQUARE_PRINT_APPROVAL = 'sandbox:approval-record-fixture';
         mockLoadPublished.mockImplementation(async (_story, _author, features) => ({
-          format: { pageCount },
+          format: { pageCount: manuscriptPageCount },
           previousRevision:
             features.premiumBook.revision === replacement ? firstRevision : undefined,
         }));
@@ -1063,7 +1064,7 @@ import {
           extraChapters: 0,
           paidAmountCents: 6700,
           directOrderId: form.directOrderId,
-          premiumEdition: { premiumBook: originalMarker, pageCount },
+          premiumEdition: { premiumBook: originalMarker, pageCount, manuscriptPageCount },
         });
         const [squareAuthorAfterFirst] = await mockDatabase
           .select({ mobilePhone: authors.mobilePhone })

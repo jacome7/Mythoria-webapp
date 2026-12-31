@@ -582,7 +582,8 @@ describe('paid print checkout recovery', () => {
             extraChapters: 0,
             premiumEdition: {
               profile: 'premium_square_casewrap',
-              pageCount,
+              manuscriptPageCount: pageCount,
+              pageCount: 33,
               premiumBook,
             },
           }),

@@ -20,6 +20,7 @@ const editionSchema = z
     profile: z.literal(profile),
     podPackageId: squarePackageSchema.optional(),
     pageCount: z.literal([32, 33]),
+    manuscriptPageCount: z.literal([32, 33]).optional(),
     luluEnvironment: z.enum(['sandbox', 'production']).optional(),
     premiumBook: z.object({
       version: z.literal(1),
@@ -139,7 +140,8 @@ export async function getPublishedSquareEdition(
     const edition = editionSchema.parse({
       profile,
       ...supplier,
-      pageCount: manifest.format.pageCount,
+      manuscriptPageCount: manifest.format.pageCount,
+      pageCount: 33,
       premiumBook,
     });
     return { edition, manifest };

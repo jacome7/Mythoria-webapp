@@ -71,7 +71,8 @@ export function hasLuluFileValidation(
     (edition
       ? proof.squareLuluValidated &&
         proof.podPackageId === edition.podPackageId &&
-        proof.pageCount === edition.pageCount
+        (proof.pageCount === edition.pageCount ||
+          (edition.pageCount === 32 && proof.pageCount === 33))
       : proof.a5LuluValidated),
   );
 }

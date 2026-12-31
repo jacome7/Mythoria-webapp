@@ -785,11 +785,11 @@ describe('Lulu release safety', () => {
       quote: null,
     };
     mockCurrentOrder = staff;
-    mockRender.mockResolvedValue({ ...proof, pageCount: 32 });
+    mockRender.mockResolvedValue({ ...proof, pageCount: 33 });
     const email = jest.spyOn(global, 'fetch');
     const prepared = await processPrintProof(id);
     expect(mockRender).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: 'manual', binding: 'hardcover', premiumPageCount: 32 }),
+      expect.objectContaining({ provider: 'manual', binding: 'hardcover', premiumPageCount: 33 }),
     );
     expect(prepared.fulfillment).toMatchObject({ status: 'proof_ready', proofSentAt: null });
     expect(email).not.toHaveBeenCalled();
@@ -861,14 +861,15 @@ describe('Lulu release safety', () => {
   });
 
   it.each([
-    [32, 32],
+    [32, 34],
     [33, 33],
     [33, 34],
   ])(
     'validates a paid %i-page edition at %i pages before emailing its exact files',
-    async (pageCount, normalizedPageCount) => {
+    async (manuscriptPageCount, normalizedPageCount) => {
+      const pageCount = 33;
       process.env.LULU_PRINT_ENVIRONMENT = 'sandbox';
-      const pending = squareOrder({}, pageCount);
+      const pending = squareOrder({}, manuscriptPageCount);
       pending.fulfillment = {
         ...pending.fulfillment,
         status: 'pending',
@@ -1061,7 +1062,7 @@ describe('Lulu release safety', () => {
       expect(mockRender).toHaveBeenCalledTimes(1);
       expect(mockDimensions).not.toHaveBeenCalled();
       expect(mockValidate).not.toHaveBeenCalled();
-      expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount }));
+      expect(mockQuote).toHaveBeenCalledWith(expect.objectContaining({ pageCount: 33 }));
       expect(send).not.toHaveBeenCalled();
     },
   );
