@@ -1,3 +1,8 @@
+const mockCampaignLog = jest.fn();
+jest.mock('winston', () => ({
+  ...jest.requireActual('winston'),
+  createLogger: () => ({ log: (...args: unknown[]) => mockCampaignLog(...args) }),
+}));
 const recordCampaignClickMock = jest.fn();
 const getLeadByIdMock = jest.fn();
 const setLeadSessionMock = jest.fn();
@@ -71,11 +76,26 @@ describe('GET /api/e/c/campaign/[recipientRecordId]/[linkId]', () => {
     expect(res.cookies.get(EMAIL_CAMPAIGN_ATTRIBUTION_COOKIE)?.value).toBe(RECIPIENT_ID);
   });
 
-  it('rejects unknown link ids', async () => {
-    const res = await call('nope');
-    expect(res.status).toBe(400);
-    expect(recordCampaignClickMock).not.toHaveBeenCalled();
+  it.each(['dGVybXNBbm', 'termsAndConditions'])('routes %s to the localized terms', async (id) => {
+    const res = await call(id);
+    expect(res.headers.get('location')).toBe(BASE_URL + '/pt-PT/termsAndConditions');
+    expect(recordCampaignClickMock).toHaveBeenCalledWith(RECIPIENT_ID, 'termsAndConditions');
+    if (id !== 'termsAndConditions')
+      expect(mockCampaignLog).toHaveBeenCalledWith('info', 'campaign_link_validation', {
+        outcome: 'repaired_terms',
+        length: id.length,
+        validRecipientFormat: true,
+      });
   });
+
+  it.each(['nope', 'constructor', '__proto__', 'dGVybXNBbmX'])(
+    'rejects unknown link id %s',
+    async (id) => {
+      const res = await call(id);
+      expect(res.status).toBe(400);
+      expect(recordCampaignClickMock).not.toHaveBeenCalled();
+    },
+  );
 
   describe('survey link', () => {
     it('redirects a valid token to the invitation locale and records the click + cookie', async () => {

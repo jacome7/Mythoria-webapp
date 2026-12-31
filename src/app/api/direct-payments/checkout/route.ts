@@ -1,8 +1,9 @@
 import type { NextRequest } from 'next/server';
-import { privateJson, requireSameOrigin } from '@/lib/referrals/http';
+import { privateJson } from '@/lib/referrals/http';
+import { withPaymentGuard } from '@/lib/direct-payments/payment-guard';
 import { prepareDirectCheckout } from '@/lib/direct-purchase';
 import { readEmailCampaignAttribution } from '@/lib/email-campaign-attribution';
-import { directHttpError, directReturnUrl, requireDirectAuthor } from '@/lib/direct-payments/http';
+import { directReturnUrl } from '@/lib/direct-payments/http';
 import { checkoutLocale, directCheckoutInput } from '@/lib/direct-payments/order-input';
 import { publicDirectOrder, reserveDirectOrder } from '@/lib/direct-payments/orders';
 import { syncDirectStripeOrder } from '@/lib/direct-payments/stripe';
@@ -10,9 +11,7 @@ import { syncDirectStripeOrder } from '@/lib/direct-payments/stripe';
 export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
-  try {
-    requireSameOrigin(request);
-    const author = await requireDirectAuthor();
+  return withPaymentGuard(request, 'checkout', async (author) => {
     const body = await request.json();
     const input = directCheckoutInput.parse(body);
     if (!input.expected) return privateJson({ error: 'quote_required' }, 400);
@@ -57,7 +56,5 @@ export async function POST(request: NextRequest) {
       order: publicDirectOrder(updated.order),
       checkoutUrl: updated.checkoutUrl,
     });
-  } catch (error) {
-    return directHttpError(error);
-  }
+  });
 }

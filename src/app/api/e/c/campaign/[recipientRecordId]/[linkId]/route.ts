@@ -1,3 +1,4 @@
+import { createLogger, format, transports } from 'winston';
 import { NextRequest, NextResponse } from 'next/server';
 import { leadService } from '@/db/services/leads';
 import { setLeadSession } from '@/lib/lead-session';
@@ -10,6 +11,12 @@ import { normalizeLocale } from '@/utils/locale-utils';
 import { getInvitationLocale } from '@/db/services/survey-studies';
 import { verifySurveyToken } from '@/lib/surveys/tokens';
 import { surveyLogger } from '@/lib/surveys/logger';
+
+const campaignLogger = createLogger({
+  defaultMeta: { service: 'mythoria-webapp', component: 'campaign-links' },
+  format: format.combine(format.timestamp(), format.json()),
+  transports: [new transports.Console()],
+});
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DESTINATIONS: Record<string, string> = {
@@ -47,10 +54,20 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ recipientRecordId: string; linkId: string }> },
 ) {
-  const { recipientRecordId, linkId } = await params;
+  const { recipientRecordId, linkId: rawId } = await params;
+  // Only repair the exact truncated identifier observed in campaign traffic.
+  const repaired = rawId === 'dGVybXNBbm';
+  const linkId = repaired ? 'termsAndConditions' : rawId;
+  if (repaired || (!Object.hasOwn(DESTINATIONS, linkId) && linkId !== SURVEY_LINK_ID)) {
+    campaignLogger.log(repaired ? 'info' : 'warn', 'campaign_link_validation', {
+      outcome: repaired ? 'repaired_terms' : 'unknown_link',
+      length: rawId.length,
+      validRecipientFormat: UUID_PATTERN.test(recipientRecordId),
+    });
+    if (!repaired) return new NextResponse('Invalid link ID', { status: 400 });
+  }
   const isSurveyLink = linkId === SURVEY_LINK_ID;
   const destination = isSurveyLink ? '' : DESTINATIONS[linkId];
-  if (destination === undefined) return new NextResponse('Invalid link ID', { status: 400 });
 
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || request.nextUrl.origin;
   let locale = normalizeLocale();
